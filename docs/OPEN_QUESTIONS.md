@@ -1,43 +1,34 @@
-# Open Questions for the Business Owner (and CA)
+# Open Questions
 
-Ask in this order. **Bold** items block Phase 1 design; the rest can wait.
+Status: v1.0 (6 Dec 2026). Answered by the owner on 6 Dec: business profile, domestic + international, PDF/WhatsApp workflow, admin-controlled isolation, sales cannot see costs, instalment payments, GST module scope. Those questions are removed.
 
-## A. Business shape
-1. **What share of trips are domestic vs. international, and which top 5 destinations?** (decides catalog seed, currency, TCS priority)
-2. **B2C only, or also corporate/B2B clients and sub-agents?**
-3. How many staff will use the system in 6 months, by role (sales / ops / accounts)?
-4. Do you sell flights/trains, or only packages (hotel + cab + activities)?
-5. Do you work through DMCs for international trips (one supplier bill) or contract hotels directly?
+**Nothing here blocks development.** Each item has a default that ships as an admin-configurable setting unless noted.
 
-## B. Sales process
-6. **Walk us through the last 3 enquiries end to end: where did they come from, who replied, how was the quote made, how long did it take?**
-7. **Do you send one price ("₹54,000 per couple, all inclusive") or a breakdown? Is GST shown separately?**
-8. Do you send multiple options (3★ vs 4★) in one quote? (Q-SALES-3)
-9. Who can give discounts, and up to what limit? Is there a minimum margin you never go below?
-10. How does a customer "approve" today: WhatsApp message, advance payment, signed form?
-11. Quote validity period? Do prices get re-checked before booking?
+## A. Business owner (genuinely needed)
+| # | Question | Why it matters | Default if unanswered |
+|---|---|---|---|
+| O-1 | Can you share 2–3 real quotation PDFs you sent recently (names can be blurred)? | Matches the PDF layout, wording, inclusions/exclusions and terms to how customers already see them | Generic branded layout |
+| O-2 | Do customers see one all-inclusive price, or the price + GST shown separately? Per person or per package? | Quote and PDF presentation | All-inclusive package total, per-person shown if pax > 1 (setting) |
+| O-3 | Default maximum discount for sales staff, and a minimum margin below which you want to approve every quote? | Approval workflow thresholds | 0% discount without approval; margin floor unset (only discount triggers approval) |
+| O-4 | Typical instalment pattern (e.g. 30% advance, balance 15 days before travel)? Cancellation and refund policy text? | Default schedule and T&C | No default schedule; staff enter instalments manually |
+| O-5 | Where do hotel and transport rates live today (Excel, PDFs, WhatsApp)? Can we get one sample of each? | Import format and seasonal-rate structure | Manual entry screens |
+| O-6 | Do you quote international packages only in INR, or sometimes in USD/other currencies? | Quote-currency feature | INR only; foreign currency for supplier costs only |
+| O-7 | Existing customer list or past bookings to import? Format? | Phase 2 import task | No import |
+| O-8 | Brand assets: logo files, colours, contact block, standard T&C, bank details text | PDF and invoice templates | Placeholder until provided |
+| O-9 | WhatsApp: which number will the business use, and is it a WhatsApp Business account? Open to registering it on the official Business Platform later? | Phase 5 Cloud API decision | Manual share only |
+| O-10 | Should the owner approve hotel and transport rate changes made by managers, or are managers trusted? | `hotels.approve`/`transport.approve` workflow | No approval; full rate history kept |
 
-## C. Rates & suppliers
-12. **Where do hotel/cab rates live today (Excel, supplier PDFs, memory)? Can we get one sample sheet?**
-13. Seasonal pricing: how many seasons per destination? Weekend surcharges? Child/extra-bed rules?
-14. Do suppliers give you net rates (you add markup) or commissionable rates?
-
-## D. Money & tax (with the CA)
-15. **GSTIN(s), state, registration type; who is the CA and what accounting software do they use (Tally/Zoho Books)?**
-16. Default tax treatment: 5% package without ITC / 18% with ITC / service-fee (pure agent)? (FINANCIAL_AND_GST_RULES §8 has the full CA list)
-17. Payment terms: advance %, balance due how many days before travel? Accepted modes?
-18. Cancellation policy and refund practice.
-19. Invoice number format preference.
-
-## E. Team & access
-20. **Should sales executives see supplier cost and margin?** (Q-RBAC-1)
-21. Can sales see all customers or only their own?
-22. Who approves quotes, who confirms bookings, who records payments?
-23. Are there incentives or targets per employee you want tracked?
-
-## F. Data, documents, channels
-24. Do you collect passport/PAN copies? Where are they kept now?
-25. WhatsApp: personal numbers or a WhatsApp Business account? Is an official Business API number OK later?
-26. Existing data to import (customer list, past bookings)? In what format?
-27. Brand assets for PDFs (logo, colours, T&Cs, bank details text).
-28. Any must-have report the owner looks at every week today?
+## B. Chartered Accountant (blocks only the production-invoicing switch)
+Full list with context: FINANCIAL_AND_GST_RULES.md §9. Summary:
+1. GSTIN, state, registration type (regular / composition / unregistered).
+2. Default supply model: 5% package (no ITC), 18% package (ITC), or pure-agent service fee, and whether it differs for domestic vs international.
+3. Invoice wording and layout requirements (including the 5% scheme declaration).
+4. Place of supply and GST for international packages consumed abroad; foreign-currency costs.
+5. TCS on overseas packages: base (incl./excl. GST), timing on advances, PAN handling, return filing.
+6. Receipt vouchers for advances/instalments: required? On what value?
+7. Cancellations: GST on retained charges, credit notes, refunds.
+8. Rounding policy; e-invoicing applicability.
+9. Rate-change straddles (advance before a rate change, travel after).
+10. Supplier ITC documentation needed from the system.
+11. Bill of supply vs tax invoice if composition or under threshold.
+12. Accounting software used (Tally / Zoho Books / other) for export format.

@@ -9,7 +9,9 @@ Research date: 6 Dec 2026. Every rate below is stored as effective-dated data in
 
 ## 1. Principles (non-negotiable)
 
-1. **Money is integer paise** (`BigInt` in Postgres/Prisma, `bigint`/branded type in TS). Percentages are stored as basis points ×100 (e.g. 5% = `50000` "milli-bps"), or as `Decimal(9,6)`. No JS floats anywhere in money paths.
+1. **Money is integer minor units**: paise for INR (`BigInt` in Postgres/Prisma, branded `bigint` type in TS); foreign amounts in their own minor units plus a currency code. **All rates are integer basis points** (1% = 100, 5% = 500, 18% = 1800, 2% TCS = 200). FX rates are `Decimal(18,8)`. No JS floats anywhere in money paths (D-022).
+1a. **Separation (D-025):** the itinerary builder holds no prices or tax logic. `pricing` (cost → markup → sell) and `tax` (GST/TCS from TaxRule data) are pure server-side modules. The frontend displays numbers the API returns and never computes totals.
+1b. **Sole proprietorship does not decide GST treatment.** Treatment depends on registration type, the nature of each supply, place of supply and the provisions in force. All of these are configuration (`GstRegistration`, `TaxSetting`, `TaxRule`), not code.
 2. **Rates are data.** `TaxRule { code, taxType (GST|TCS), sac, rateBps, itcAllowed, valuationMethod, conditions JSON, effectiveFrom, effectiveTo, notificationRef, approvedBy, approvedAt }`.
 3. **Snapshot on issue.** When a quotation version is sent or an invoice is issued, the exact rules, rates, costs and FX used are copied into it. Later rule changes never alter issued documents.
 4. **Immutable documents.** Issued invoices/receipts are never edited — corrections go through credit/debit notes and new quotation revisions.
@@ -72,16 +74,41 @@ For each quotation line, then aggregated:
 
 Two pricing entry modes: **cost-plus** (above) and **target price / "all-inclusive ₹X"** where the engine back-solves markup and reports resulting margin.
 
-Multi-currency (outbound): supplier cost may be in USD/THB/AED etc. Store original currency + amount + FX rate + FX source/date; convert to INR at the quotation snapshot. Add a configurable FX buffer %.
+### 5a. Multi-currency (international packages)
+- Supplier cost lines keep **original currency + original amount (minor units)**. On pricing, each is converted with the `ExchangeRate` chosen for the quotation (latest manual or provider rate as of quote date, plus the org `fxBufferBps`). The line stores `fxRate`, `fxRateDate`, `fxSource` and the **converted INR cost in paise** (half-up at conversion).
+- `QuotationVersion.fxSnapshot` stores every rate used. **Old versions are never re-priced at today's rate.** A revision creates a new version, which may use a fresh rate; the sales user chooses "keep previous rates" or "refresh rates" (refresh is visible in the diff).
+- **Quote currency** is INR by default. If the org allows a foreign quote currency, the selling price is computed in INR first and then presented in the quote currency at a stored presentation rate. Invoices and GST are always in INR.
+- Exchange gain/loss between quote and supplier payment is reported (Phase 6), not hidden in margin.
 
-## 6. Ledger-level records (Phase 2+, design now)
+### 5b. Discounts, overrides and approvals
+- Discount is entered by sales as an amount or %. The server checks `discountBps ≤ employee.maxDiscountBps` and `resulting marginBps ≥ org.marginFloorBps`. If either fails, the version goes to `PENDING_APPROVAL` with reason codes. The margin floor itself is not revealed to users without `sensitive.margins`.
+- Manual price overrides on a line (`isPriceOverride`) always require a reason and trigger approval (`PRICE_OVERRIDE`).
+- Approvers need `quotations.approve` within scope. `forbidSelfApproval` is on by default.
 
-- Customer receivables: invoice → receipts (partial/advance) → balance; advances carry their own GST/TCS treatment.
-- Supplier payables: supplier bills (with their GST), payments, ITC eligibility flag.
-- Credit/debit notes for cancellations, with cancellation-fee taxation per CA guidance.
-- Exports for the accountant: GSTR-1-ready CSV (B2B / B2C large / B2C small / HSN-SAC summary), TCS register, sales/purchase registers. **We do not replace Tally/accounting software in MVP**; we export to it.
+## 6. Payments, instalments, refunds (confirmed requirement)
 
-## 7. Mandatory worked-example tests (seed for the test suite)
+- A booking has a **total** (from the accepted quotation version) and an **instalment schedule** with any number of instalments (advance, 2nd, …, balance), each with a due date. The schedule must sum to the total. Changing it creates a new schedule revision (audited).
+- **Every payment is its own row** (receipt number, amount, method, reference, date, recorded by). Rows are never edited or deleted.
+- **Correction:** the original stays; a `REVERSAL` row cancels it, a new `RECEIPT` records the right values, and a reason is mandatory. Both are audited and both are visible in history.
+- **Refund:** `RefundRequest` (amount, cancellation charge, reason) → approval (`finance.approve`) → `OUT_REFUND` payment → credit note where an invoice exists.
+- **Adjustment:** write-off, rounding or goodwill entries are signed, need approval, and are audited.
+- **Derived status:** `received = receipts − reversals − refunds`; `outstanding = total + adjustments − received` → UNPAID / PARTIALLY_PAID / PAID / OVERPAID / (PARTIALLY_)REFUNDED. Worked example: ₹60,000 total, ₹20,000 advance → received ₹20,000, outstanding ₹40,000, PARTIALLY_PAID.
+- **Reminders:** an outbox job creates PAYMENT_REMINDER tasks and (optionally) WhatsApp/email messages before and after due dates. Offsets are configured in Settings.
+- **Visibility:** amounts, receipts and modes need `sensitive.customer_payments`. Other users with booking access see only the payment status.
+- **TCS on overseas packages** is computed per receipt (rule effective on the receipt date) and shown separately from the package price.
+- **Advances and GST:** whether a receipt voucher with GST is required at the time of an advance depends on the supply model. The engine supports issuing a `ReceiptVoucher`, and the CA decides (§9 Q9).
+
+## 7. Ledger-level records (Phase 5)
+
+- Customer receivables: invoice → receipts → balance.
+- Supplier payables: supplier bills (with their GST), supplier payments (append-only, reversal rule), ITC eligibility flag.
+- Credit/debit notes for cancellations and refunds, with cancellation-fee taxation per CA guidance.
+- Exports for the accountant: GSTR-1-ready CSV (B2B / B2C large / B2C small / HSN-SAC summary), TCS register, sales/purchase registers, receipts register. **We do not replace the CA's accounting software**; we export to it (D-011).
+
+## 7a. Organisation financial settings (admin-configured)
+Legal business name, trade name, GSTIN(s) with state and registration type, registered address, contact details, invoice/receipt/credit-note prefixes per document type, financial year (Apr–Mar), bank details printed on invoices, invoice terms, default supply model, air valuation election, TCS on/off, rounding mode, quote tax presentation (inclusive total vs separate GST line), margin floor, FX buffer.
+
+## 7b. Mandatory worked-example tests (seed for the test suite)
 
 | # | Scenario | Expected |
 |---|---|---|
@@ -95,8 +122,16 @@ Multi-currency (outbound): supplier cost may be in USD/THB/AED etc. Store origin
 | T8 | Pure-agent hotel booking ₹20,000 + service fee ₹1,500 | GST 18% only on ₹1,500 |
 | T9 | "All-inclusive ₹50,000" target price, Model A | back-solved markup; GST = 50,000 × 5/105 |
 | T10 | Rounding: 3 lines with fractional paise | deterministic half-up; totals reconcile |
+| T11 | Thailand hotel THB 3,500/night × 4, rate 2.45 INR/THB on 1 Dec, buffer 150 bps; re-open on 20 Dec at 2.60 | v1 keeps 2.45; v2 "refresh rates" uses 2.60; v1 totals unchanged |
+| T12 | Booking ₹60,000; receipts ₹20,000 then ₹25,000; wrong ₹25,000 reversed and re-entered as ₹15,000 | outstanding ₹25,000, PARTIALLY_PAID, 4 payment rows |
+| T13 | Cancellation: ₹45,000 received, cancellation charge ₹10,000 | refund ₹35,000, REFUNDED-partial status, credit note per CA rule |
+| T14 | Sales discount 6% with max 5% | PENDING_APPROVAL, reason DISCOUNT_ABOVE_LIMIT |
+| T15 | Discount within limit but margin below floor | PENDING_APPROVAL, reason BELOW_MARGIN_FLOOR; sales response has no margin value |
 
-## 8. Open questions for the CA (blocking for invoicing, not for CRM/itinerary work)
+## 8. Production invoicing gate
+`TaxSetting.productionInvoicingEnabled` stays **false** until (a) every TaxRule used is `APPROVED` with the CA's name and date, (b) the invoice/receipt-voucher/credit-note PDF formats are signed off, and (c) tests T1–T15 pass against the approved rules. Until then quotations show GST **estimates** labelled as such, and invoice PDFs carry a "DRAFT – NOT A TAX INVOICE" watermark. Only the owner can flip the flag, and the change is audited.
+
+## 9. Open questions for the CA (blocking production invoicing only, not development)
 
 1. Which GSTIN(s)/state does Ghar Beyond hold? Regular or composition scheme? Turnover band?
 2. Default supply model: 5% package without ITC, 18% with ITC, or pure-agent service fee? Different for B2B?
@@ -106,3 +141,8 @@ Multi-currency (outbound): supplier cost may be in USD/THB/AED etc. Store origin
 6. Cancellation charges and refunds — GST on retained amount, credit-note practice.
 7. Rounding/round-off policy; e-invoicing applicability (turnover threshold).
 8. Rate-change straddle (advance received before a rate change, service after).
+9. Advances: must a receipt voucher with GST be issued at the time of each advance/instalment? On what value?
+10. International packages: GST place of supply and rate when the package is consumed abroad by an Indian resident; treatment of foreign-currency supplier costs; whether a foreign-currency quote is acceptable.
+11. If the registration is composition or the turnover is below threshold: bill of supply vs tax invoice, and what the quotation should show.
+12. Supplier GST: which supplier invoices (hotels, transporters, DMCs) are eligible for ITC under the chosen model, and what documentation the CA needs from the system.
+13. Required invoice fields and layout (sole proprietor name vs trade name, SAC per line, declaration text for the 5% scheme).

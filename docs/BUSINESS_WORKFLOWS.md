@@ -1,46 +1,69 @@
 # Business Workflows
 
-Owner: Orchestrator. These are **proposed** workflows based on typical Indian holiday-agency practice. Each one must be confirmed with the business owner (see OPEN_QUESTIONS.md).
+Owner: Orchestrator. Status: v1.0. Workflows marked *(confirmed)* reflect the owner's stated process; anything else is a proposed default and is configurable where noted.
 
 ## 1. End-to-end journey
 ```
-Lead captured ──► Customer (dedupe by phone/email) ──► Enquiry ──► Follow-ups
-   ──► Itinerary (draft → versions) ──► Quotation (version N sent)
-   ──► Customer approval ──► Booking ──► Supplier confirmations (ops)
-   ──► Invoice ──► Payments (advance / balance) ──► Vouchers ──► Travel ──► Trip completed ──► Feedback
+Enquiry captured (customer found or created as PROSPECT) ──► assigned to sales ──► follow-ups
+  ──► itinerary option(s) ──► quotation version (finalize → internal approval if needed)
+  ──► branded PDF ──► shared on WhatsApp ──► customer accepts / declines / asks for changes (new version)
+  ──► booking ──► supplier confirmations (ops) ──► instalment schedule ──► advance + instalments + balance
+  ──► invoice / receipts (after CA sign-off) ──► vouchers & final itinerary on WhatsApp ──► travel ──► completed
 ```
 
-## 2. Enquiry state machine
-`NEW → CONTACTED → QUALIFIED → ITINERARY_IN_PROGRESS → QUOTED → NEGOTIATION → WON | LOST | ON_HOLD`
-- LOST needs a reason (price, date change, booked elsewhere, no response, other).
-- WON is set automatically when a quotation version is approved and a booking is created.
-- Every transition writes an ActivityEvent; moving to QUOTED requires a sent quotation version.
-- Every open enquiry must have a next follow-up (enforced softly: warning plus dashboard flag).
+## 2. Customer, Lead and Enquiry (D-019)
+- **Customer** = a permanent person or company record. Found by phone (normalised +91…) before creating; **never duplicated** *(confirmed)*. Lifecycle PROSPECT → ACTIVE (first booking) → INACTIVE.
+- **Enquiry** = one travel request. A customer has many enquiries over time *(confirmed)*. "Lead" is not a separate record: an enquiry in `NEW`/`CONTACTED` is a lead.
+- **Quotation** belongs to an enquiry (one per itinerary option) and has numbered versions. **Booking** is created from one accepted quotation version. These four stay distinct *(confirmed)*.
+- Dedupe when the existing customer belongs to another employee: the lookup says "customer exists, owned by another team member" without revealing details, and offers "request access", which notifies the admin or owner.
 
-## 3. Lead capture & dedupe
-Sources: walk-in, phone, WhatsApp, website form (existing ghar-beyond site), Instagram/Facebook, referral, repeat customer.
-Dedupe on normalised phone (E.164) and email; if a match is found, attach the enquiry to the existing customer. Assignment is manual in MVP and round-robin later.
+## 3. Enquiry state machine
+`NEW → CONTACTED → REQUIREMENTS_CAPTURED → ITINERARY_IN_PROGRESS → QUOTED → NEGOTIATION → WON | LOST | ON_HOLD`
+- LOST needs a reason. WON is set when a booking is created from one of its quotations. QUOTED is set automatically on the first SENT quotation version.
+- Every transition and reassignment writes an ActivityEvent and AuditLog row (assignment history *(confirmed)*).
 
-## 4. Itinerary → Quotation
-1. Sales creates an itinerary for an enquiry: destination(s), dates, pax (adults/children with ages/infants), rooms.
-2. Day-wise plan: each day has items (HOTEL_STAY, TRANSFER, SIGHTSEEING, ACTIVITY, MEAL, FREE_TEXT). Hotel items carry room category, meal plan (EP/CP/MAP/AP), number of rooms and nights.
-3. Prices are pulled from effective rate cards and can be overridden (override needs a reason and is logged).
-4. "Generate quotation" snapshots the itinerary into **ItineraryVersion n** and **QuotationVersion n** with full costing.
-5. Any change after sending creates version n+1. Customers always see a numbered version, and versions can be compared.
-6. Discounts above the role threshold or margins below the org floor need approval (`quotation.approve`).
+## 4. Itinerary *(confirmed capabilities)*
+1. Start from blank, a template or a copy of another itinerary; give it an option label (e.g. "Option A – 4★").
+2. Set starting location, destinations (one or many), dates, days/nights, adults, children with ages, infants, room split, hotel category, meal preference.
+3. Edit day by day: add/remove/reorder days; per day add hotel stays (hotel → room category → meal plan → rooms/nights), vehicles/transfers, sightseeing, activities, meals, free text. Pickers show **no prices** to sales (selection projection).
+4. Save versions; restore an older version as a new draft.
+5. Including an item **never** reserves or confirms anything with a supplier *(confirmed)*.
 
-## 5. Approval → Booking → Operations
-- Customer approval is recorded manually in MVP (WhatsApp/email "OK" logged against the version) and via a share link later.
-- Booking is created from **exactly one approved quotation version**. Each component becomes a BookingService with its own supplier and status: `PENDING → REQUESTED → CONFIRMED | WAITLISTED | FAILED → CANCELLED`.
-- Ops records confirmation numbers, then generates vouchers (hotel, transport) and a final itinerary PDF.
-- Changes after booking: a new quotation version plus a booking amendment, which may trigger a credit/debit note.
+## 5. Quotation lifecycle (D-021)
+```
+DRAFT ──finalize──► (policy OK) APPROVED ──send──► SENT ──► ACCEPTED ──► (booking)
+   │                (policy breach) PENDING_APPROVAL ──approve──► APPROVED
+   │                                                 └─reject──► REJECTED ──revise──► new DRAFT version
+   └─ any SENT/APPROVED version ──revise──► new DRAFT version (older SENT becomes SUPERSEDED when the new one is sent)
+SENT ──► DECLINED | EXPIRED (validUntil passed, nightly job)
+```
+- **Finalize** re-prices on the server, snapshots rules/rates/FX, and locks the version (immutable from here).
+- **Internal approval** is required when: discount > employee's max discount; resulting margin < org margin floor; any manual line price override; or the user requests it manually. Thresholds are configurable by the admin *(confirmed: configurable approval workflow)*.
+- **Customer acceptance** (ACCEPTED) is recorded by staff with the channel ("WhatsApp reply", "call", "advance paid"). It is separate from internal APPROVED, which was ambiguous in v0.1.
+- A revision never overwrites. Old versions and their PDFs remain accessible *(confirmed)*.
 
-## 6. Money flow
-- **Advance** (e.g. 30–50%) at booking; **balance** before travel (e.g. 7–15 days prior). These are configurable payment schedules.
-- Receipts are recorded against the booking/invoice with mode (UPI, bank transfer, card, cash) and a reference.
-- TCS is computed on each receipt for overseas packages (FINANCIAL_AND_GST_RULES §3).
-- Supplier payments are tracked per BookingService (Phase 2).
-- Cancellation: apply the cancellation policy, then issue a credit note and record the refund.
+## 6. PDF & WhatsApp *(confirmed)*
+- PDF is rendered from the version's **customer view** only. Branding and default inclusions, exclusions, terms and payment terms come from Settings and are editable per version.
+- **Phase 4 (manual, safe):** "Send on WhatsApp" opens a `wa.me/<customer phone>?text=…` link with a pre-filled message and a short-lived PDF link (or the user downloads the PDF and attaches it). The staff member confirms "shared". Logged as `SHARED_MANUALLY`.
+- **Phase 5+ (official):** WhatsApp Business Platform (Cloud API or approved BSP) with approved templates for quotation share, booking confirmation, payment reminder and follow-up. Sent / delivered / read / failed statuses come from webhooks.
+- No unofficial automation (browser bots, unofficial libraries) *(confirmed)*.
 
-## 7. Trip completion
-After the return date, the booking moves to COMPLETED, a feedback request is queued, and the timeline is closed. Repeat-customer signals feed the CRM.
+## 7. Booking & operations
+- Created only from an ACCEPTED version. BookingServices are generated from quotation lines; ops requests and confirms each one with the supplier (PENDING → REQUESTED → CONFIRMED / WAITLISTED / FAILED / CANCELLED).
+- Changes after booking go through a new quotation version + booking amendment (financial differences handled by payments/credit notes).
+
+## 8. Payments *(confirmed)*
+- On booking: accounts (or the owner) sets the instalment schedule (any number of instalments with due dates) summing to the booking total.
+- Each payment received is recorded as its own transaction (method: UPI, bank transfer, cash, card, other configurable; reference; date), allocated to instalments.
+- Status is derived: e.g. total ₹60,000, received ₹20,000 → outstanding ₹40,000, **Partially Paid**.
+- Mistakes: reverse + re-enter with a reason (never edit). Refunds: request → approval → refund payment → credit note if invoiced. Adjustments need approval.
+- Reminders before and after due dates create tasks and (optionally) WhatsApp/email messages.
+- Sales sees payment **status** only unless the admin grants `sensitive.customer_payments`.
+
+## 9. Supplier master maintenance *(confirmed)*
+- Hotel managers maintain their **assigned** hotels: details, rooms, meal plans, seasonal rates, contracts, availability. Rate changes create new rate rows; history is never overwritten.
+- Transport managers maintain their assigned vendors, vehicle types, rates (per day/km/transfer), extra charges and availability.
+- Optional admin setting: rate changes require approval (`hotels.approve` / `transport.approve`).
+
+## 10. Trip completion
+After the return date the booking moves to COMPLETED (nightly job, or manually by ops), a feedback task is created, and the customer lifecycle stays ACTIVE.

@@ -30,6 +30,7 @@ Node.js 22 + TypeScript (strict), NestJS (modular monolith), PostgreSQL 16, Pris
 - Multi-tenant-ready: every business table carries `organizationId`, even though there is one tenant now.
 
 ## Read before working
+For anything touching authorization, visibility or costs: `docs/EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md` (relevant sections only). Permission keys come from `@ghar/contracts`; never hard-code them.
 Only what the task names. Usually: relevant parts of `docs/DATABASE_DESIGN.md`, `docs/API_CONTRACTS.md`, `docs/RBAC_PERMISSION_MATRIX.md`, and for money work `docs/FINANCIAL_AND_GST_RULES.md`.
 
 ## Report format (return this, nothing longer)

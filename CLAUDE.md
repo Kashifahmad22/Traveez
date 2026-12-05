@@ -19,8 +19,10 @@ Travel-agency ERP for Ghar Beyond (India). Modular monolith: `apps/api` (NestJS)
 ## Hard rules
 - Money in integer paise; no floats. Tax/TCS rates are effective-dated `TaxRule` data, never constants.
 - Issued quotations/invoices are immutable.
-- Every mutating endpoint: auth, permission + scope, Zod validation, audit.
-- Don't start Phase 2 invoicing until `docs/FINANCIAL_AND_GST_RULES.md` §8 is answered by the CA.
+- Every endpoint: `@Requires`/`@Public`, scoped repository, per-audience serializer, Zod validation; mutations audited. Read `docs/EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md` before any API work.
+- Never return supplier costs, rates, margins or payment amounts without the matching `sensitive.*` key. Never let the frontend compute totals.
+- Quotations, invoices and payments are never edited after finalisation; use versions, reversals and credit notes.
+- Production invoicing stays off until the CA signs off (`docs/FINANCIAL_AND_GST_RULES.md` §8–9).
 
 ## Commands (after ORC-001)
 `pnpm i` · `pnpm dev` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:int` · `pnpm e2e` · `docker compose up -d`

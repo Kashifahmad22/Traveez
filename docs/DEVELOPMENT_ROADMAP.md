@@ -1,44 +1,40 @@
 # Development Roadmap & Task Board
 
-Owner: Orchestrator. Estimates assume one part-time human developer plus agents; adjust after Sprint 0.
+Owner: Orchestrator. Status: **v1.0**, re-sequenced to the owner's priority order (6 Dec 2026). Week estimates assume one part-time human plus agents; recalibrate after Phase 1.
 
-## Phase gates
+## Phases
 | Phase | Theme | Exit criteria |
 |---|---|---|
-| **0. Foundations** (wk 1–2) | Monorepo, CI, auth, RBAC, employees, audit, contracts package, design shell | Login with TOTP; roles enforce on a sample endpoint; CI green |
-| **1. Sell** (wk 3–8) — **MVP** | Customers + timeline, enquiries, follow-ups, catalog (hotels/rates/transport/activities/suppliers), itinerary builder, pricing engine (cost → markup → margin → GST preview), quotation versions + PDF + WhatsApp share, approvals, dashboard v1 | Sales team runs all new enquiries through the system for 2 weeks; quote time measured |
-| **2. Deliver & collect** (wk 9–14) | Bookings, ops statuses, vouchers, invoices (after CA sign-off), receipts, TCS, payment schedules, credit notes, GST/TCS exports, website lead form, Razorpay links | First real invoice issued and reconciled by the CA |
-| **3. Measure** (wk 15–20) | Employee performance analytics, supplier payments, reports, BI basics, WhatsApp API automation | Owner uses reports for a monthly review |
-| **4. Extend** | Customer portal, multi-option quotes, AI itinerary drafting, Tally sync, mobile PWA polish | As prioritised |
+| **0. Architecture corrections** | Confirmed requirements folded into docs; access model, data model and contracts final | ✅ Done 6 Dec 2026 (this revision) |
+| **1. Foundation** (wk 1–4) | Monorepo, CI/CD, database, auth (sessions + TOTP), employees, departments, per-employee permissions + templates, assignments framework, audit log, admin dashboard shell | Owner can create employees, grant/revoke access, see the audit log; AC-01, AC-18–AC-20, AC-23, AC-24 pass in CI |
+| **2. CRM** (wk 5–8) | Customers + dedupe, Customer 360 timeline, travellers, interactions, notes (private/record), enquiries + state machine, follow-up tasks, assignment history | Sales staff run all new enquiries in the system; AC-02–AC-04, AC-16, AC-17, AC-21 pass |
+| **3. Supplier management** (wk 9–12) | Hotels (rooms, meal plans, seasonal rates with history, contracts, availability), transport (vehicle types, vendors, rates per day/km/transfer, charges, availability), other suppliers, destinations, exchange rates, employee-specific assignments | Hotel and transport managers maintain their assigned masters; AC-05–AC-08 pass |
+| **4. Travel & quotation engine** (wk 13–20) | Catalog selection API, itinerary builder (multi-destination, alternatives, templates, versions), pricing engine, tax estimate engine (pending-CA rules), quotation versions + approval workflow, branded PDF, WhatsApp manual share + message log | Enquiry → PDF on WhatsApp in < 15 min; T1–T11, T14, T15 and AC-09–AC-13, AC-25 pass |
+| **5. Booking & financial operations** (wk 21–28) | Booking from accepted version, ops service confirmations, instalment schedules, receipts, reversals, refunds, adjustments, reminders, GST invoicing + receipt vouchers + credit notes, TCS, supplier bills/payments, exports, WhatsApp Cloud API (optional) | CA signs off rules and formats → `productionInvoicingEnabled`; T12, T13, AC-15, AC-22 pass |
+| **6. Analytics & automation** | Employee performance, department reports, revenue, conversion, profitability, FX gain/loss, AI assistance, automations | Owner's monthly review runs from the system |
 
-Invoicing is deliberately in Phase 2, so the CA's answers (FINANCIAL_AND_GST_RULES §8) do not block Phase 1. Quotations show a GST **estimate** in Phase 1, computed by the same engine with seed rules marked "pending CA approval".
+CA questions block only the Phase 5 production-invoicing switch, not development. Owner questions with configurable answers do not block anything; we ship sensible defaults that the admin can change.
 
-## Phase 0–1 task list
-Model column: H = Haiku subagent; O = orchestrator does it or reviews it line-by-line.
+## Task board — Phase 1 (detailed); later phases are listed at epic level and get detailed tasks when their phase starts
+Agent: O = orchestrator, BE/FE = Haiku subagents. "O review" = line-by-line orchestrator review before merge.
 
-| ID | Objective | Agent | Model | Depends | Acceptance / tests | Status |
+| ID | Objective | Agent | Depends | Files | Acceptance / tests | Status |
 |---|---|---|---|---|---|---|
-| ORC-001 | Monorepo scaffold (pnpm, turbo, tsconfig, eslint boundaries, prettier, docker-compose: pg, mailpit, minio), CI workflow | Orchestrator | O | — | `pnpm lint typecheck test build` green in CI | Todo |
-| ORC-002 | `packages/contracts` v0: error envelope, pagination, enums, permission keys, `/me` schema | Orchestrator | O | 001 | Types compile in web + api | Todo |
-| ORC-003 | `packages/money`: paise type, en-IN formatter, rounding helpers + tests | Orchestrator | O | 001 | 100% branch coverage | Todo |
-| BE-001 | NestJS app skeleton: config, pino logging, problem+json, health, Prisma client, Testcontainers harness | backend | H | 001 | `/health` test; integration test boots DB | Todo |
-| BE-002 | Prisma schema v1: platform + CRM + catalog entities; seed | backend | H→O review | 001, DB design | Migration applies cleanly; seed loads | Todo |
-| BE-003 | Auth: sessions, Argon2id, login throttle, TOTP, CSRF | backend | **O** | BE-001 | Security tests: brute force, session revoke, CSRF | Todo |
-| BE-004 | RBAC: permission guard, scope resolver, scoped repositories, audit interceptor | backend | **O** | BE-003 | Matrix-driven Supertest suite | Todo |
-| FE-001 | Web skeleton: Vite, Tailwind, shadcn, router, Query client, api client, auth flow, app shell, permission-aware nav | frontend | H | ORC-002 | Login E2E; nav hides by permission | Todo |
-| BE-005 | Employees, departments, roles API | backend | H | BE-004 | CRUD + RBAC tests | Todo |
-| FE-002 | Employees & roles screens | frontend | H | BE-005 contract | Component tests + E2E happy path | Todo |
-| BE-006 | Customers, travellers, interactions, timeline (ActivityEvent), dedupe lookup | backend | H | BE-004 | Scope tests; dedupe tests | Todo |
-| FE-003 | Customer list + Customer 360 | frontend | H | BE-006 contract | States covered; timeline infinite scroll | Todo |
-| BE-007 | Enquiries + state machine + follow-ups + reminders | backend | H | BE-006 | Transition table tests | Todo |
-| FE-004 | Enquiry pipeline (list + kanban), follow-ups "today" view | frontend | H | BE-007 contract | E2E: create → follow-up → transition | Todo |
-| BE-008 | Catalog: destinations, suppliers, hotels, rooms, rate cards (effective-dated, no overlap), transport, activities, typeahead | backend | H | BE-004 | Overlap constraint tests | Todo |
-| FE-005 | Catalog screens + rate card editor | frontend | H | BE-008 contract | Form validation tests | Todo |
-| BE-009 | **Pricing + tax engine (pure)** with TaxRule seed (pending CA) and the T1–T10 worked examples | backend | **O** | ORC-003 | All worked examples pass; property tests | Todo |
-| BE-010 | Itinerary draft/versions + preview-price endpoint | backend | H→O review | BE-008, BE-009 | Conflict (409) tests | Todo |
-| FE-006 | Itinerary builder | frontend | H→O review | BE-010 contract | E2E build a 5-day Goa trip | Todo |
-| BE-011 | Quotations: snapshot, versions, approvals, send, acceptance, PDF render via outbox | backend | H→O review | BE-010 | Immutability tests; idempotency tests | Todo |
-| FE-007 | Quotation screens, approval, PDF preview, WhatsApp share | frontend | H | BE-011 contract | E2E quote → send | Todo |
-| BE-012 / FE-008 | Dashboard summary | both | H | all above | Numbers reconcile with fixtures | Todo |
+| ORC-001 | Monorepo scaffold: pnpm workspaces, Turborepo, TS base config, ESLint (flat) + boundaries, Prettier, EditorConfig, docker-compose (Postgres 16, Mailpit, MinIO), `.env.example`, GitHub Actions CI, workspace placeholders | O | — | root configs, `packages/{contracts,money}` placeholders, `.github/` | `pnpm check` (format, lint, typecheck, test, build) green locally ✔; compose file validated ✔ (services not started: no Docker daemon in build env); CI runs on first push | **Done** (6 Dec 2026) |
+| ORC-002 | `packages/contracts` v1: errors, pagination, enums, permission keys/modules/actions/scopes, sensitive keys, `/me`, access-admin schemas, route-inventory type | O | 001 | `packages/contracts` | Unit tests; generated from RBAC matrix | Next |
+| ORC-003 | `packages/money`: Paise/minor-unit types, bps math, half-up rounding, FX conversion, en-IN formatter | O | 001 | `packages/money` | 100% branch coverage; T10 rounding cases | Todo |
+| BE-001 | NestJS skeleton: config, pino + PII redaction, problem+json, health, Prisma client, Testcontainers harness, `@Requires`/`@Public` decorators + route-inventory assertion | BE | 001, 002 | `apps/api` | Boot test; unguarded-route test fails as expected | Todo |
+| BE-002 | Prisma schema: §1–2 of DATABASE_DESIGN (org, settings, identity, access, audit), migrations, seed (owner, departments, templates) | BE → O review | BE-001 | `prisma/` | Migration applies; seed loads; append-only DB role grants | Todo |
+| BE-003 | Auth: sessions, Argon2id, throttling, TOTP, CSRF, invite/activate, deactivate → revoke sessions | **O** | BE-002 | `apps/api/src/auth` | AC-19, AC-20, brute-force and CSRF tests | Todo |
+| BE-004 | Access core: principal loader, permission guard, scope resolver → Prisma where builder, category rule, serializer selector, audit interceptor, delegation guard | **O** | BE-003 | `apps/api/src/access` | Matrix-driven tests scaffold; AC-01, AC-18, AC-24 | Todo |
+| BE-005 | Employees, departments, memberships, templates, access admin API, assignments API, audit-log API, access review | BE → O review | BE-004 | `apps/api/src/{employees,departments,access}` | AC-23; CRUD + authz tests | Todo |
+| FE-001 | Web skeleton: Vite, Tailwind, shadcn, router, Query, API client (CSRF, problem+json), login + TOTP, app shell with grant-driven nav, 403/404 handling | FE | ORC-002 | `apps/web` | Login E2E; nav hidden without grants | Todo |
+| FE-002 | Admin: employees list/detail, Access tab grid, sensitive toggles, templates, departments, assignments, audit viewer, access review | FE → O review | BE-005 contract | `apps/web/src/features/admin` | Component tests + E2E grant → effect | Todo |
+| BE-006/FE-003 | Admin dashboard v1 (headcount, recent audit events, pending invites) | BE/FE | BE-005 | — | Scoped counts | Todo |
 
-**Parallelism rule:** an FE task starts once its BE task's **contract** is merged in `packages/contracts` (not the implementation). FE builds against MSW mocks generated from the contract. This is where parallel work actually saves time without duplicating context.
+**Epics for later phases** (expanded at phase start): CRM-1..6 (customers, timeline, travellers/notes/interactions, enquiries, tasks, assignment history) · SUP-1..6 (hotels, hotel rates/contracts/availability, transport, transport rates/charges, suppliers, FX) · ENG-1..8 (selection API, itinerary builder, templates/versions, pricing, tax estimate, quotation lifecycle + approvals, PDF, WhatsApp manual share + message log) · FIN-1..8 (booking + ops, schedules, payments/reversals, refunds/adjustments, reminders, invoicing + vouchers + credit notes, TCS, supplier bills/payments, exports, CA gate) · ANA-1..4.
+
+## Working rules
+- **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE builds against MSW mocks generated from it.
+- **Small prompts:** each delegation names the task ID, the files in scope, the doc sections to read and the test command. Never ask an agent to "review the whole app".
+- **Security-critical code** (auth, access core, pricing, tax, payments) is written by the orchestrator or merged only after line-by-line review.

@@ -1,56 +1,68 @@
 # Product Requirements — Ghar Beyond ERP
 
-Owner: Orchestrator. Status: v0.1 draft (pre-discovery with business owner). Open items: `docs/OPEN_QUESTIONS.md`.
+Owner: Orchestrator. Status: **v1.0**, updated with the business owner's confirmed requirements (6 Dec 2026). Items marked *(confirmed)* came directly from the owner; everything else is a proposal.
 
-## 1. Problem
-Ghar Beyond is an Indian travel agency (brand line: "Jahan se safar shuru hota hai"). Today, leads, itineraries, quotes, supplier rates and payments are spread across WhatsApp, spreadsheets and memory. That makes quoting slow, margins invisible and follow-ups easy to drop, and leaves no record of customer history.
+## 1. Business profile *(confirmed)*
+- Ghar Beyond, an Indian **sole proprietorship** travel agency.
+- Sells **customised domestic and international packages**: hotels, transportation, sightseeing, activities, meals, other travel services.
+- Today, quotations are prepared as **PDFs** (destination, days/nights, day-wise itinerary, hotels, transport, inclusions, exclusions, pricing, other info) and **shared on WhatsApp**.
+- Payments are collected in **instalments** (advance, further instalments, balance).
+- **One primary administrator** (the owner) controls the system and decides exactly what each employee can access.
 
-## 2. Goals (12 months)
-1. **Quote faster:** enquiry → branded, costed quotation in < 15 minutes for a standard domestic package.
-2. **Never lose a lead:** every enquiry has an owner, a status and a next follow-up date.
-3. **Know the margin:** every quotation and booking shows cost, markup, taxes and gross margin before it is sent.
-4. **Tax-correct documents:** GST/TCS computed from CA-approved, effective-dated rules.
-5. **One customer record:** full history of interactions, quotes, revisions, bookings, payments and documents.
-6. **Controlled access:** staff see and edit only what their role and assignment allow; finance data is restricted.
+## 2. Problem
+Quotes are slow and manual, there is no single customer history, supplier rates live in scattered files, and the owner cannot safely give staff a system without exposing supplier costs, margins and each other's customers.
 
-## 3. Users (personas)
+## 3. Goals
+1. **Admin-controlled access:** employees get only what the admin grants. Hotel staff cannot see transport costs and vice versa; sales cannot see supplier costs or margins. All of this is enforced by the server. *(confirmed, highest priority)*
+2. **Quote faster:** enquiry → branded PDF quotation shared on WhatsApp, with no copy-pasting between tools.
+3. **One permanent customer record** across many enquiries, with a full Customer 360 timeline. *(confirmed)*
+4. **Know the money:** cost, selling price, margin and instalment status per booking, visible to the owner and authorised accounts staff. *(confirmed)*
+5. **Tax-correct documents:** GST/TCS from CA-approved, effective-dated rules; production invoicing switched on only after CA sign-off. *(confirmed)*
+6. **Accountability:** audit trail for every permission, assignment, pricing and payment change. *(confirmed)*
+
+## 4. Users
 | Persona | Needs |
 |---|---|
-| Owner / Admin | Pipeline, revenue, margin, team performance; configure markups, taxes, roles |
-| Sales executive | Capture leads fast (often on phone), build itineraries, send quotes on WhatsApp, follow up |
-| Operations executive | Confirm hotels/cabs, vouchers, driver/guest details, day-of-travel issues |
-| Accounts | Invoices, receipts, supplier payments, GST/TCS exports for the CA |
-| (Later) Customer | View/approve quote, pay online, download vouchers |
+| Owner / Primary Admin | Full visibility; configure employees, departments, permissions, assignments, pricing policy, tax settings; approve exceptions; performance & profitability |
+| Sales | Enquiries, customer requirements, itineraries, quotations at **selling price only**, discounts within their limit, WhatsApp sharing, follow-ups, quotation status *(confirmed)* |
+| Hotel Management | Assigned hotels, room categories, meal plans, seasonal rates, contracts, availability *(confirmed)* |
+| Transportation Management | Assigned transport vendors, vehicle types, per-day/km/transfer rates, extra charges, availability *(confirmed)* |
+| Operations | Booking services, supplier confirmations, vouchers |
+| Accounts | Payments, refunds, invoices, GST/TCS, supplier payments, financial reports (if granted) *(confirmed)* |
 
-## 4. Scope by module (MVP = Phase 1 unless marked)
-| # | Module | MVP scope | Later |
-|---|---|---|---|
-| 1 | Dashboard | My follow-ups today, open enquiries by stage, quotes sent/converted, bookings this month | BI, forecasting |
-| 2 | Customer CRM | Customers, contacts/travellers, tags, source, timeline, documents | Segmentation, campaigns |
-| 3 | Enquiries / Leads | Capture (manual + website form), pipeline stages, assignment, lost reasons | Lead scoring, auto-assignment |
-| 4 | Follow-ups | Tasks with due date/time, reminders, outcome logging | WhatsApp auto-nudges |
-| 5 | Itinerary builder | Destinations, dates, pax, day-wise plan, hotels + room category + meal plan, transport, activities, notes, versions, templates | Maps, AI drafting, image library |
-| 6 | Hotels | Hotel master, room categories, seasonal rate cards, meal plans | Allotments, contracts |
-| 7 | Transport | Vehicle types, route/day rates, suppliers | Driver app |
-| 8 | Suppliers | Supplier master, contacts, tax profile (GSTIN), bank details (encrypted) | Supplier portal |
-| 9 | Quotation & pricing | Costed quotation from itinerary, markup rules, discounts with approval, versions/compare, PDF, share link/WhatsApp | Multi-option quotes, dynamic packages |
-| 10 | GST & finance | Tax rule engine, proforma/tax invoice, receipts, balance due, GST/TCS exports | Supplier bills, ledgers, Tally sync |
-| 11 | Bookings & operations | Convert approved quote → booking; per-service confirmation status; vouchers; travel-day checklist | Ops calendar, live trip tracking |
-| 12 | Employees | Employee profiles, departments, reporting lines, activation | Attendance, targets, incentives |
-| 13 | RBAC | Roles × module × action × scope; field-level gating of cost/margin | Custom role builder UI |
-| 14 | Performance analytics | Per-employee: leads, conversion, revenue, margin, response time | Leaderboards, incentives |
-| 15 | BI | — | Destination/season/channel analysis |
+Departments are configurable; these are the seeded defaults *(confirmed)*.
 
-## 5. Non-functional requirements
-- **Financial accuracy:** integer paise, snapshotted rules, immutable issued documents, audit log (see FINANCIAL_AND_GST_RULES.md).
-- **Security:** sessions + Argon2id, TOTP for admin/finance, record-level authorisation, PII encryption, DPDP Act 2023 compliance (consent, purpose limitation, erasure vs. tax retention).
-- **Performance:** list pages < 1 s at 50k customers; quotation recompute < 500 ms.
-- **Availability:** business hours critical; daily backups + point-in-time restore; data hosted in India.
-- **Usability:** mobile-usable for sales staff; Indian number/date formats; English UI first (Hindi labels later).
-- **Maintainability:** modular monolith, typed contracts shared front/back, automated tests on money paths.
+## 5. Scope by module and phase (phases per DEVELOPMENT_ROADMAP)
+| Module | Confirmed requirements | Phase |
+|---|---|---|
+| Employees, departments, permissions, assignments, audit, admin dashboard | Per-employee module × action × scope grants; 8 sensitive-field permissions; department isolation; assignment history; audit log | 1 |
+| Customer CRM & Customer 360 | Permanent profile: personal/contact details, preferences, enquiries, follow-ups, assignments, quotations and revisions, bookings, payments, documents, communication history, internal notes; no duplicates | 2 |
+| Enquiries & follow-ups | Multiple enquiries per customer; assignment history; follow-up tasks; private tasks | 2 |
+| Hotel management | Hotel info, destinations, star category, room categories, meal plans, seasonal rates, supplier contacts, tax info, contract validity, availability; rate history | 3 |
+| Transport management | Configurable vehicle types (car, SUV, tempo traveller, mini bus, bus…), seating, per-day/per-km/per-transfer pricing, vendor details, availability, extra charges; rate history | 3 |
+| Other suppliers | Activities, DMCs, others; contacts; tax info | 3 |
+| Itinerary builder | Destinations (multi), starting location, dates, days/nights, adults, children with ages, hotel category, room types, transport, activities, meal preferences; day-wise editing; add/remove days; alternatives; templates; versions; never auto-reserves suppliers | 4 |
+| Quotation & PDF | Inclusions/exclusions; server-side pricing; preview; configurable approval for discounts and pricing exceptions; branded PDF (contents per §6); WhatsApp sharing; status tracking; immutable versions | 4 |
+| WhatsApp | Share quotation/itinerary PDFs, booking confirmations, payment reminders, follow-ups. Official WhatsApp Business Platform only; message log with timestamps, recipients, delivery status where available | 4 (manual share) / 5 (API) |
+| Bookings & operations | Booking from accepted version; per-service confirmation | 5 |
+| Payments | Total, advance, multiple instalments, balance, due dates, reminders, receipts, status, refunds, adjustments, corrections with audit; configurable methods | 5 |
+| GST & invoicing | Org settings (legal/trade name, GSTIN, address, state, contacts, prefixes, FY, tax config, bank, terms); CGST/SGST/IGST; place of supply; ITC considerations; TCS on overseas packages; receipts/advance receipts; credit notes; refunds; immutable snapshots | 5 |
+| International | Foreign destinations, suppliers in any currency, FX rate + date stored, INR conversion, quote currency; historical rates never recalculated | 3–5 |
+| Employee performance & reports | Enquiries assigned, follow-ups done, quotations generated/accepted, bookings, revenue, tasks, conversion; department reports; permission-respecting | 6 |
+| BI, AI assistance, automation | — | 6 |
 
-## 6. Out of scope (for now)
-Flight/hotel live inventory booking (GDS/API), B2B agent portal, customer mobile app, full double-entry accounting (export to the CA's software instead), payroll.
+## 6. Quotation PDF contents *(confirmed)*
+Ghar Beyond branding, customer information, destination, travel dates, days and nights, number of travellers, day-wise itinerary, hotel details, transportation details, inclusions, exclusions, terms and conditions, final package price, payment terms, contact details. **Never** supplier purchase prices or agency margins.
 
-## 7. Success metrics
-Quote turnaround time, % enquiries with a scheduled follow-up, enquiry→booking conversion, average gross margin %, number of quote revisions per booking, invoice error/credit-note rate.
+## 7. Non-functional requirements
+- **Security:** backend-enforced authorization on every endpoint; deny by default; cross-employee isolation tests in CI; sessions + Argon2id + TOTP for admin/accounts; PII encryption; DPDP Act compliance.
+- **Financial integrity:** integer money, basis-point rates, server-side calculation, immutable quotations, invoices and payments, historical rates and FX preserved, automated worked-example tests.
+- **Performance:** list pages < 1 s at 50k customers; price preview < 500 ms.
+- **Usability:** mobile-usable for sales; Indian formats; English first.
+- **Simplicity:** modular monolith, no microservices; Redis only when justified.
+
+## 8. Out of scope (unless the owner asks)
+Live GDS/hotel inventory booking, B2B agent portal, customer self-service portal, payroll, full double-entry accounting (export to the CA's software instead), unofficial WhatsApp automation.
+
+## 9. Success metrics
+Time from enquiry to quotation sent; % enquiries with a scheduled follow-up; enquiry → booking conversion; outstanding balances past due; quote revisions per booking; zero authorization-test failures; invoice correction (credit note) rate.

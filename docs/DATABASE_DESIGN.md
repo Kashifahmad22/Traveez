@@ -1,68 +1,119 @@
 # Database Design (logical model)
 
-Owner: backend-engineer (maintains), orchestrator (approves). Status: v0.1 logical model. The Prisma schema is written in task BE-002, not before.
-Sources: agent-reports/backend-analysis.md and FINANCIAL_AND_GST_RULES.md.
+Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0**, final logical model for Prisma schema work (BE-002). Access rules: EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md. Money and tax: FINANCIAL_AND_GST_RULES.md.
 
 ## Conventions
-- PostgreSQL 16; Prisma. `id` = UUIDv7 (time-sortable). Every business table has `organizationId`, `createdAt`, `updatedAt`, `createdById`.
-- Money is a `BigInt` paise column with the suffix `…Paise`. Rates are `Int` basis points (`…Bps`, 5% = 500) or `Decimal(9,4)` where finer precision is needed.
-- Calendar dates use `date` (travel dates) and instants use `timestamptz`. Business timezone is Asia/Kolkata.
-- Masters are soft-deleted with `archivedAt`. Financial documents are never deleted.
-- Encrypted columns (`…Enc`, bytea): PAN, passport number, supplier bank account. Aadhaar is never stored.
-- The audit log is append-only; the app DB role has no UPDATE/DELETE on `AuditLog` or `ActivityEvent`.
+- PostgreSQL 16, Prisma. `id` = UUIDv7. Every business table has `organizationId`, `createdAt`, `updatedAt`, `createdById`.
+- **Scoped tables** also carry `ownerId` (Employee) and `departmentId`. These are customers, enquiries, followups/tasks, itineraries, quotations, bookings, hotels, transport vendors and suppliers.
+- **Money:** `BigInt` minor units. INR is paise (`…Paise`). Foreign amounts are stored as `amountMinor BigInt` + `currency CHAR(3)`, using ISO-4217 exponents (JPY 0, KWD/BHD/OMR 3).
+- **Rates/percentages:** `Int` basis points (`…Bps`, 1% = 100, 5% = 500, 18% = 1800). Used everywhere: tax, markup, discount, FX buffer.
+- **FX rates:** `Decimal(18,8)` = INR per 1 unit of foreign currency, plus `fxRateDate` and `fxSource`. Never a float.
+- Calendar dates use `date`; instants use `timestamptz`; the business timezone is Asia/Kolkata.
+- Masters are soft-deleted (`archivedAt`). **Financial rows are never updated after finalisation and never deleted.** Corrections are new rows (reversal, credit note, new version).
+- Encrypted columns (`…Enc`, AES-256-GCM): PAN, passport number, bank account numbers. **Aadhaar is never stored.**
+- `AuditLog`, `ActivityEvent`, `Payment`, `MessageLog` are append-only (the app DB role is denied UPDATE/DELETE where noted).
 
-## Entity groups
-**Platform**
-- Organization (name, legal name, branding, defaults: supplyModel, markup, payment schedule, rounding)
-- GstRegistration (organizationId, gstin, stateCode, address, isDefault)
-- User (email, phone, passwordHash, totpSecretEnc, status) — Employee (userId, departmentId, managerId, designation, joinDate)
-- Department; Role; Permission (key, e.g. `quotation.approve`); RolePermission (roleId, permissionKey, scope); UserRole
-- Session (tokenHash, userId, expiresAt, ip, userAgent); AuditLog (actorId, action, entity, entityId, before/after JSON, at)
+## 1. Organisation & settings
+- **Organization**: `legalName`, `tradeName`, `businessStructure` (SOLE_PROPRIETORSHIP | …), `contactEmail`, `contactPhone`, `website`, `logoDocId`, `brandColors`, `defaultQuoteTerms`, `defaultInclusions[]`, `defaultExclusions[]`, `defaultPaymentTerms`, `quoteTaxPresentation` (INCLUSIVE_TOTAL | SEPARATE_LINE), `roundingMode`, `marginFloorBps`, `forbidSelfApproval`, `fxBufferBps`
+- **GstRegistration**: `gstin`, `stateCode`, `registeredAddress`, `registrationType` (REGULAR | COMPOSITION | UNREGISTERED), `effectiveFrom`, `isDefault`
+- **InvoiceSeries**: `prefix`, `documentType` (TAX_INVOICE | RECEIPT_VOUCHER | REFUND_VOUCHER | CREDIT_NOTE | DEBIT_NOTE | PAYMENT_RECEIPT | QUOTATION | BOOKING), `fyFormat`, `gstRegistrationId?`, `nextNumber` (row-locked, gapless per FY)
+- **BankAccount** (org's own, printed on invoices): `bankName`, `accountNameEnc`, `accountNumberEnc`, `ifsc`, `upiId`, `isDefault`
+- **PaymentMethod**: configurable list (UPI, BANK_TRANSFER, CASH, CARD, CHEQUE, OTHER…), `isActive`
+- **FinancialYear**: `label` (2026-27), `startDate`, `endDate`, `isLocked`
 
-**CRM**
-- Customer (type INDIVIDUAL|CORPORATE, name, phoneE164 [unique per org], email, city, stateCode, gstin?, source, tags[], ownerId, panEnc?)
-- Traveller (customerId, name, dob, gender, passportNoEnc, passportExpiry, relation) — family members travel together
-- Enquiry (customerId, ownerId, status, source, destinations[], travelStart, travelEnd, flexibleDates, adults, children[ages], infants, budgetPaise?, lostReason)
-- FollowUp (enquiryId, assigneeId, dueAt, type CALL|WHATSAPP|EMAIL|MEETING, outcome, doneAt)
-- ActivityEvent (customerId, enquiryId?, type, actorId, payload JSON, occurredAt) — the timeline, append-only
+## 2. Identity & access
+- **User**: `email`, `phoneE164`, `passwordHash` (Argon2id), `totpSecretEnc`, `status` (INVITED | ACTIVE | SUSPENDED | DEACTIVATED), `isOwner`, `permissionsVersion Int`, `lastLoginAt`
+- **Employee** (1:1 User): `employeeCode`, `name`, `designation`, `primaryDepartmentId`, `managerId?`, `joinDate`, `maxDiscountBps`
+- **Department**: `name`, `code`, `isSystem`, `archivedAt`
+- **DepartmentMembership**: `employeeId`, `departmentId` (the primary is also a row)
+- **EmployeePermission**: `employeeId`, `module`, `action`, `scope` (OWN | ASSIGNED | DEPARTMENT | ALL), unique on (employee, module, action). **This is the authoritative grant.**
+- **EmployeeSensitivePermission**: `employeeId`, `key` (enum of the 8 sensitive keys), unique
+- **PermissionTemplate** + **PermissionTemplateItem** (module, action, scope) + **PermissionTemplateSensitive**: presets only
+- **ResourceAssignment**: `resourceType` (CUSTOMER | ENQUIRY | HOTEL | TRANSPORT_VENDOR | SUPPLIER | BOOKING | ITINERARY | QUOTATION), `resourceId`, `employeeId`, `role` (PRIMARY | SECONDARY | OPS), `assignedById`, `assignedAt`, `unassignedAt?` (history kept, never deleted)
+- **Session**: `tokenHash`, `userId`, `permissionsVersion`, `expiresAt`, `lastSeenAt`, `ip`, `userAgent`, `revokedAt`
+- **AuditLog**: see EMPLOYEE_ACCESS §10
 
-**Catalog**
-- Destination (name, country, state, parentId)
-- Supplier (type HOTEL|TRANSPORT|ACTIVITY|DMC|AIRLINE_CONSOLIDATOR|OTHER, name, gstin?, stateCode, contacts JSON, bankEnc?, taxProfile)
-- Hotel (supplierId, destinationId, starRating, address) — RoomCategory (hotelId, name, maxOccupancy)
-- RateCard (supplierId, subject HOTEL_ROOM|VEHICLE|ACTIVITY, subjectId, mealPlan?, validFrom, validTo, currency, netPaise, extraAdultPaise, childWithBedPaise, childNoBedPaise, supplierTaxRuleCode, isTaxInclusive)
-- VehicleType (name, seats) — TransportRate (supplierId, vehicleTypeId, routeOrCity, basis PER_DAY|PER_TRANSFER|PER_KM, netPaise, validity)
-- Activity (destinationId, name, duration, supplierId) + RateCard
+## 3. CRM
+**Lead vs Enquiry (D-019):** there is **no separate Lead table.** A *lead* is an `Enquiry` in status `NEW`/`CONTACTED` whose customer may be a minimally captured `Customer` (`lifecycle = PROSPECT`). This keeps one customer record across many enquiries and avoids a lead → customer conversion step that duplicates data.
+- **Customer** (scoped): `type` (INDIVIDUAL | CORPORATE), `lifecycle` (PROSPECT | ACTIVE | INACTIVE; set ACTIVE on first booking), `displayName`, `phoneE164` (unique per org), `altPhones[]`, `email`, `city`, `stateCode`, `country`, `gstin?`, `panEnc?`, `source`, `tags[]`, `preferences JSON` (hotel category, meal, budget band, interests, special needs)
+- **Traveller**: `customerId`, `name`, `dob?`, `gender?`, `nationality`, `passportNoEnc?`, `passportExpiry?`, `relation`
+- **Enquiry** (scoped): `customerId`, `status` (see BUSINESS_WORKFLOWS §2), `source`, `tripType` (DOMESTIC | INTERNATIONAL | MIXED), `destinations[]`, `startingLocation`, `travelStart?`, `travelEnd?`, `flexibleDates`, `days?`, `nights?`, `adults`, `childAges Int[]`, `infants`, `budgetPaise?`, `hotelCategoryPref`, `mealPref`, `requirements` (text), `lostReason?`
+- **Note**: `parentType`, `parentId`, `body`, `visibility` (PRIVATE | RECORD), `authorId`
+- **Interaction** (communication history, `crm` module): `customerId`, `enquiryId?`, `channel` (CALL | WHATSAPP | EMAIL | MEETING | OTHER), `direction`, `summary`, `occurredAt`, `employeeId`, `messageLogId?`
+- **Task / FollowUp** (scoped): `enquiryId?`, `customerId?`, `bookingId?`, `assigneeId`, `type` (FOLLOW_UP | OPS | PAYMENT_REMINDER | GENERAL), `title`, `dueAt`, `isPrivate`, `status`, `outcome`, `completedAt`
+- **ActivityEvent** (Customer 360 timeline, append-only): `customerId`, `enquiryId?`, `entityType`, `entityId`, `eventType`, `actorId`, `payload JSON`, `sensitivity` (NORMAL | FINANCIAL | COST), `occurredAt`. Timeline reads filter by the viewer's scope and sensitive permissions, e.g. FINANCIAL events need `sensitive.customer_payments`.
 
-**Itinerary & Quotation**
-- Itinerary (enquiryId, title, status DRAFT|ARCHIVED, draftJson, revisionToken) — a mutable working copy
-- ItineraryVersion (itineraryId, versionNo, snapshot JSON of days/items, createdById) — immutable
-- ItineraryDay / ItineraryItem (normalised form of the draft for querying: dayNo, type, refId, qty, nights, mealPlan, notes, overrideNetPaise?, overrideReason?)
-- Quotation (enquiryId, customerId, number, status DRAFT|SENT|APPROVED|REJECTED|EXPIRED|SUPERSEDED, currentVersionId)
-- QuotationVersion (quotationId, versionNo, itineraryVersionId, supplyModel, totals: costPaise, nonCreditableTaxPaise, markupPaise, discountPaise, sellExTaxPaise, gstPaise, tcsPaise, grandTotalPaise, marginPaise, marginBps; ruleSnapshot JSON; engineVersion; validUntil; sentAt; approvedAt; approvedVia) — immutable
-- QuotationLine (versionId, component, description, supplierId, qty, netCostPaise, supplierTaxPaise, markupPaise, sellExTaxPaise, taxRuleCode)
-- TaxLine (versionId | invoiceId, taxType CGST|SGST|IGST|TCS, ruleCode, rateBps, taxablePaise, amountPaise)
-- Approval (quotationVersionId, requestedById, approverId, reason, status, decidedAt)
+## 4. Catalog (hotels, transport, suppliers)
+- **Destination**: `name`, `type` (COUNTRY | STATE | CITY | AREA), `parentId`, `countryCode`, `isDomestic`
+- **Supplier** (scoped): `category` (HOTEL | TRANSPORT | ACTIVITY | DMC | GUIDE | VISA | INSURANCE | OTHER), `name`, `legalName`, `gstin?`, `stateCode?`, `country`, `currency`, `taxProfile JSON`, `paymentTerms`
+- **SupplierContact**: `supplierId`, `name`, `role`, `phone`, `email`, `whatsapp`
+- **SupplierBankAccount**: `supplierId`, `accountNumberEnc`, `ifsc`/`swift`, `upiId` (needs `sensitive.supplier_payments`)
+- **SupplierContract**: `supplierId`, `validFrom`, `validTo`, `documentId?`, `notes`, `status`
+- **Hotel** (scoped): `supplierId` (category HOTEL), `destinationId`, `name`, `starCategory`, `address`, `description`, `amenities[]`, `checkInTime`, `checkOutTime`, `images[]`
+- **RoomCategory**: `hotelId`, `name`, `maxAdults`, `maxChildren`, `maxOccupancy`, `bedType`
+- **MealPlan** (reference): EP, CP, MAP, AP, AI (+ custom)
+- **HotelRate** (history kept; never overwritten): `hotelId`, `roomCategoryId`, `mealPlan`, `seasonName`, `validFrom`, `validTo`, `weekdayMask?`, `currency`, `singleMinor`, `doubleMinor`, `extraAdultMinor`, `childWithBedMinor`, `childNoBedMinor`, `isTaxInclusive`, `supplierTaxRuleCode`, `contractId?`, `version`, `supersededById?`. Exclusion constraint: no overlapping validity for the same (room, mealPlan, weekdayMask) **among active rows**. An edit creates a new row and closes or supersedes the old one.
+- **HotelAvailability**: `hotelId`, `roomCategoryId?`, `dateFrom`, `dateTo`, `status` (AVAILABLE | ON_REQUEST | STOP_SALE), `note`
+- **VehicleType** (configurable): `name` (Sedan, SUV, Tempo Traveller 12-seater, Mini bus, Bus…), `seatingCapacity`, `luggageCapacity`, `acAvailable`
+- **TransportVendor** (scoped) = a Supplier with category TRANSPORT plus `operatingDestinations[]`
+- **Vehicle** (optional, per vendor): `vendorId`, `vehicleTypeId`, `registrationNo?`, `driverName?`, `driverPhone?`
+- **TransportRate** (history kept): `vendorId`, `vehicleTypeId`, `destinationId?`, `routeFrom?`, `routeTo?`, `basis` (PER_DAY | PER_KM | PER_TRANSFER | PACKAGE), `currency`, `rateMinor`, `includedKmPerDay?`, `extraKmMinor?`, `minKmPerDay?`, `validFrom`, `validTo`, `supplierTaxRuleCode`, `version`
+- **TransportCharge** (additional): `transportRateId`, `type` (DRIVER_ALLOWANCE | NIGHT_CHARGE | TOLL | PARKING | STATE_PERMIT | OTHER), `basis`, `amountMinor`
+- **TransportAvailability**: like HotelAvailability, per vendor/vehicleType
+- **Activity**: `destinationId`, `supplierId?`, `name`, `durationMinutes`, `description`, `images[]` + **ActivityRate** (per adult, per child, per group; currency; validity; history)
+- **ExchangeRate**: `currency`, `rateToInr Decimal(18,8)`, `rateDate`, `source` (MANUAL | RBI_REF | PROVIDER), `enteredById`. Quotations snapshot the rate they used.
 
-**Booking & Finance**
-- Booking (quotationVersionId [unique], customerId, number, status CONFIRMED|IN_PROGRESS|COMPLETED|CANCELLED, travelStart, travelEnd, opsOwnerId)
-- BookingService (bookingId, quotationLineId, supplierId, status PENDING|REQUESTED|CONFIRMED|WAITLISTED|FAILED|CANCELLED, confirmationRef, notes)
-- PaymentSchedule (bookingId, label, dueDate, amountPaise)
-- Invoice (bookingId, number, series, fy, type PROFORMA|TAX_INVOICE, gstRegistrationId, placeOfSupplyState, totals, snapshot JSON, issuedAt, status) — immutable once issued
-- InvoiceSequence (organizationId, series, fy, nextNo) — gapless, row-locked
-- CreditNote / DebitNote (invoiceId, reason, totals, snapshot)
-- Receipt (customerId, bookingId, invoiceId?, amountPaise, mode, reference, receivedAt, tcsPaise, idempotencyKey [unique])
-- SupplierBill / SupplierPayment (Phase 2)
-- TaxRule (code, taxType, sac, rateBps, itcAllowed, valuationMethod, posMethod, conditions JSON, effectiveFrom, effectiveTo, notificationRef, approvedById, approvedAt, version)
+## 5. Itineraries
+- **ItineraryTemplate**: `name`, `destinations[]`, `days`, `nights`, `tripType`, `templateJson` (days/items without dates or prices), `tags[]`, `isActive`
+- **Itinerary** (scoped): `enquiryId`, `optionLabel` ("Option A – 4★", "Option B – 3★"), `status` (DRAFT | ARCHIVED), `revisionToken`, `startingLocation`, `destinations[]`, `travelStart`, `travelEnd`, `days`, `nights`, `adults`, `childAges[]`, `infants`, `rooms JSON` (room split), `hotelCategoryPref`, `mealPref`, `templateId?`. Many itineraries per enquiry = alternatives (D-024).
+- **ItineraryDay**: `itineraryId`, `dayNo`, `date?`, `destinationId`, `title`, `description`, `overnightDestinationId?`
+- **ItineraryItem**: `dayId`, `sortOrder`, `type` (HOTEL_STAY | TRANSFER | VEHICLE_DAY | SIGHTSEEING | ACTIVITY | MEAL | FLIGHT_INFO | FREE_TEXT | OTHER_SERVICE), `refType`, `refId?` (hotel/roomCategory/vehicleType/activity), `nights?`, `rooms?`, `mealPlan?`, `qty`, `paxAdults`, `paxChildren`, `notes`, `isOptional`, `customerVisibleText`, `supplierId?`
+- **ItineraryVersion** (immutable): `itineraryId`, `versionNo`, `snapshot JSON`, `createdById`. Created when a quotation is generated or on manual "save version".
+- The itinerary holds **no prices and no tax logic**. Pricing reads the itinerary and returns results (D-025).
 
-**Documents & messaging**
-- Document (ownerType, ownerId, kind, storageKey, sha256, mime, size, uploadedById)
-- OutboxMessage (channel EMAIL|WHATSAPP|PDF_RENDER, payload, status, attempts, nextAttemptAt, lastError)
+## 6. Quotations
+- **Quotation** (scoped): `enquiryId`, `itineraryId`, `customerId`, `number`, `currentVersionId`, `status` (mirrors the latest version's state)
+- **QuotationVersion** (immutable once finalised):
+  - meta: `versionNo`, `itineraryVersionId`, `state` (DRAFT | PENDING_APPROVAL | APPROVED | REJECTED | SENT | ACCEPTED | DECLINED | EXPIRED | SUPERSEDED), `validUntil`
+  - customer content: `inclusions[]`, `exclusions[]`, `termsText`, `paymentTermsText`, `notesToCustomer`
+  - pricing: `supplyModel`, `quoteCurrency` (INR default), `fxSnapshot JSON`, `ruleSnapshot JSON`, `engineVersion`, `costPaise`, `nonCreditableTaxPaise`, `markupPaise`, `discountPaise`, `discountBps`, `sellExTaxPaise`, `taxPaise`, `tcsEstimatePaise`, `grandTotalPaise`, `marginPaise`, `marginBps`
+  - approval: `approvalReasons[]` (DISCOUNT_ABOVE_LIMIT | BELOW_MARGIN_FLOOR | PRICE_OVERRIDE | MANUAL_REQUEST)
+  - lifecycle stamps: `finalizedAt`, `sentAt`, `acceptedAt`, `acceptedVia`, `declinedReason`
+- **QuotationLine**: `versionId`, `itineraryItemId?`, `category` (HOTEL | TRANSPORT | ACTIVITY | OTHER | SERVICE_FEE | FLIGHT), `customerDescription`, `supplierId?`, `qty`, `costCurrency`, `costMinor`, `fxRate`, `costPaise`, `supplierTaxPaise`, `nonCreditableTaxPaise`, `markupBps`, `markupPaise`, `sellExTaxPaise`, `taxRuleCode`, `isPriceOverride`, `overrideReason?`
+- **TaxLine**: `ownerType` (QUOTATION_VERSION | INVOICE | CREDIT_NOTE | RECEIPT_VOUCHER), `ownerId`, `taxType` (CGST | SGST | IGST | TCS), `ruleCode`, `rateBps`, `taxablePaise`, `amountPaise`
+- **ApprovalRequest**: `subjectType` (QUOTATION_VERSION | REFUND | PAYMENT_CORRECTION | PAYMENT_ADJUSTMENT | RATE_CHANGE), `subjectId`, `reasons[]`, `requestedById`, `decidedById?`, `decision` (PENDING | APPROVED | REJECTED), `comment`, `decidedAt`
+- **GeneratedDocument**: `subjectType`, `subjectId`, `kind` (QUOTATION_PDF | ITINERARY_PDF | INVOICE_PDF | RECEIPT_PDF | VOUCHER_PDF), `documentId`, `sha256`, `templateVersion`
 
-## Key indexes and constraints
-- `(organizationId, phoneE164)` unique on Customer; trigram index on customer name for search.
-- `(organizationId, status, ownerId)` on Enquiry; `(assigneeId, dueAt) WHERE doneAt IS NULL` on FollowUp.
-- `(customerId, occurredAt DESC)` on ActivityEvent.
-- `(organizationId, series, fy, number)` unique on Invoice.
-- RateCard lookups `(subject, subjectId, validFrom, validTo)` with an exclusion constraint against overlapping validity per subject + mealPlan.
-- `(code, effectiveFrom)` unique on TaxRule; overlapping validity forbidden.
+## 7. Bookings & payments
+- **Booking** (scoped): `quotationVersionId` (unique; must be ACCEPTED), `customerId`, `enquiryId`, `number`, `status` (CONFIRMED | IN_PROGRESS | COMPLETED | CANCELLED), `travelStart`, `travelEnd`, `totalPaise` (from the accepted version), `opsOwnerId`. A booking is created only after acceptance; including an item in an itinerary never reserves anything.
+- **BookingService**: `bookingId`, `quotationLineId`, `supplierId`, `category`, `status` (PENDING | REQUESTED | CONFIRMED | WAITLISTED | FAILED | CANCELLED), `confirmationRef`, `serviceDates`, `notes`
+- **PaymentSchedule / Installment**: `bookingId`, `seq`, `label` ("Advance", "2nd instalment", "Balance"), `dueDate`, `amountPaise`, `status` (derived). Unlimited instalments; their sum must equal the booking total. Changes create a new schedule revision.
+- **Payment** (append-only, independently identifiable): `number` (receipt no.), `bookingId`, `customerId`, `direction` (IN | OUT_REFUND), `kind` (RECEIPT | REFUND | REVERSAL), `amountPaise` (>0), `methodId`, `reference` (UTR/UPI ref/cheque no.), `receivedAt`, `recordedById`, `reversesPaymentId?`, `refundRequestId?`, `idempotencyKey` (unique), `tcsCollectedPaise`, `notes`. **Corrections:** a wrong entry gets a REVERSAL row plus a new correct RECEIPT, both linked and both audited, with a reason required. No UPDATE.
+- **PaymentAllocation**: `paymentId`, `installmentId`, `amountPaise` (one payment can cover several instalments)
+- **RefundRequest**: `bookingId`, `amountPaise`, `reason`, `cancellationChargePaise`, `status`, `approvalRequestId`. It is completed by an OUT_REFUND payment and, where needed, a credit note.
+- **PaymentAdjustment**: `bookingId`, `type` (WRITE_OFF | ROUNDING | GOODWILL | OTHER), `amountPaise` (signed), `reason`, `approvalRequestId`
+- **Booking financial status** (derived, never stored as the source of truth): `received = Σ RECEIPT − Σ REVERSAL − Σ REFUND`; `outstanding = total + Σ adjustments − received`; status UNPAID | PARTIALLY_PAID | PAID | OVERPAID | REFUNDED | PARTIALLY_REFUNDED. Example: total ₹60,000, received ₹20,000 → outstanding ₹40,000 → PARTIALLY_PAID.
+
+## 8. Invoicing & tax (enabled for production only after CA sign-off; see FINANCIAL §8)
+- **Invoice**: `seriesId`, `number`, `fy`, `type` (TAX_INVOICE | BILL_OF_SUPPLY), `bookingId`, `customerSnapshot JSON` (name, address, GSTIN, state), `gstRegistrationId`, `placeOfSupplyState`, `supplyModel`, `lines JSON`, totals, `snapshot JSON` (rules, rates, FX), `status` (DRAFT | ISSUED | CANCELLED), `issuedAt`. Immutable once ISSUED.
+- **ReceiptVoucher** (GST document for advances): `paymentId`, `number`, tax lines per the CA's rules
+- **CreditNote / DebitNote**: `invoiceId`, `number`, `reason`, lines, tax lines, `issuedAt`
+- **SupplierBill**: `supplierId`, `bookingServiceId?`, `billNo`, `billDate`, `currency`, `amountMinor`, `gstPaise`, `itcEligible`, `status` + **SupplierPayment** (append-only, same reversal rules as Payment)
+- **TaxRule**: `code`, `taxType` (GST | TCS), `sac`, `rateBps`, `itcPolicy` (NONE | FULL | SAME_LINE_ONLY), `valuationMethod` (FULL_VALUE | AIR_DEEMED_DOMESTIC_5PCT | AIR_DEEMED_INTL_10PCT | SERVICE_FEE_ONLY | TARIFF_SLAB), `posMethod`, `conditions JSON` (e.g. tariff slab bounds), `effectiveFrom`, `effectiveTo`, `notificationRef`, `status` (DRAFT | PENDING_CA | APPROVED | RETIRED), `approvedById`, `approvedAt`, `caApprovalNote`, `version`
+- **TaxSetting** (org-level elections): `defaultSupplyModel`, `airValuationOption`, `tcsEnabled`, `invoiceFormatVersion`, `productionInvoicingEnabled` (false until the CA signs off)
+
+## 9. Messaging & documents
+- **Document**: `ownerType`, `ownerId`, `kind` (PASSPORT_COPY | PAN_COPY | TICKET | VOUCHER | CONTRACT | PDF | OTHER), `storageKey`, `sha256`, `mime`, `size`, `sensitivity` (NORMAL | PII), `uploadedById`
+- **MessageTemplate**: `channel`, `purpose` (QUOTATION_SHARE | ITINERARY_SHARE | BOOKING_CONFIRMATION | PAYMENT_REMINDER | FOLLOW_UP), `language`, `body`, `providerTemplateName?`, `providerStatus?`
+- **MessageLog** (append-only status history): `channel` (WHATSAPP | EMAIL), `provider` (MANUAL_SHARE | WHATSAPP_CLOUD | SMTP), `purpose`, `customerId`, `recipient`, `templateId?`, `documentIds[]`, `sentById`, `createdAt`, `providerMessageId?` + **MessageStatusEvent** (`QUEUED | SENT | DELIVERED | READ | FAILED | SHARED_MANUALLY`, `at`, raw webhook payload). Manual shares are logged with status `SHARED_MANUALLY`, since delivery status is only available through the official API.
+- **OutboxMessage**: job queue (PDF render, email, WhatsApp API, reminders)
+
+## Key indexes & constraints
+- Every scoped table: `(organizationId, ownerId)`, `(organizationId, departmentId)`. `ResourceAssignment (resourceType, employeeId) WHERE unassignedAt IS NULL` and `(resourceType, resourceId)`.
+- Customer `(organizationId, phoneE164)` unique; trigram index on `displayName`.
+- Enquiry `(organizationId, status, ownerId)`; Task `(assigneeId, dueAt) WHERE status='OPEN'`.
+- ActivityEvent `(customerId, occurredAt DESC)`.
+- Invoice/Payment/CreditNote `(seriesId, fy, number)` unique.
+- Rate tables: exclusion constraints on active validity ranges.
+- TaxRule `(code, effectiveFrom)` unique; no overlapping APPROVED ranges per code.
+- QuotationVersion `(quotationId, versionNo)` unique; Booking `quotationVersionId` unique.

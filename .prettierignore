@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+**/dist
+**/coverage
+.turbo
+# Docs are hand-formatted (wide tables).
+docs/
+*.md

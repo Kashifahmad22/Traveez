@@ -23,6 +23,7 @@ React 18 + TypeScript (strict) + Vite, Tailwind CSS, shadcn/ui, React Router, Ta
 If you need a new endpoint, field, dependency, or a contract change, STOP and report it under "Dependencies on other agents". Never invent endpoints, business rules, tax logic or money calculations in the UI. Display money values exactly as the API returns them (amounts are integer paise in the API; format with the shared formatter).
 
 ## Read before working
+For anything touching authorization, visibility or costs: `docs/EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md` (relevant sections only). Permission keys come from `@ghar/contracts`; never hard-code them.
 Only the docs your task names. Usually: `docs/UI_UX_SPECIFICATION.md`, the relevant section of `docs/API_CONTRACTS.md`, `docs/RBAC_PERMISSION_MATRIX.md` (for what to hide/disable). Do not read the whole docs folder.
 
 ## Standards

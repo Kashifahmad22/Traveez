@@ -1,37 +1,117 @@
 # API Contracts
 
-Owner: Orchestrator (source of truth = Zod schemas in `packages/contracts`; this doc is the human-readable index). Status: v0.1 conventions + MVP endpoint list. Request/response schemas are defined per task before implementation.
+Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contracts`; this doc is the human-readable index. Status: **v1.0** conventions + endpoint inventory. Per-endpoint request/response schemas are written in `packages/contracts` at the start of each task, before implementation.
 
 ## Conventions
-- Base path `/api/v1`. JSON. Plural kebab-case resources; actions as sub-resources (`POST /quotations/{id}/send`).
-- **Auth:** session cookie `gb_session` (httpOnly, Secure, SameSite=Lax). Web and API are served from the same site (`app.<domain>` + `/api`) so cookies work without CORS credentials complexity. CSRF uses the double-submit token header `X-CSRF-Token` on mutations.
-- **Money:** integer paise as JSON numbers (safe below 2^53; ≈ ₹90 trillion). Field suffix `Paise`. Rates are `…Bps` integers.
-- **Dates:** calendar dates `YYYY-MM-DD`; instants ISO-8601 UTC. The UI renders in IST.
-- **Pagination (D-015):** list/admin screens use `?page=&pageSize=` (max 100) and return `{ items, page, pageSize, total }`. Feeds (timeline, activity, audit) use `?cursor=&limit=` and return `{ items, nextCursor }`.
-- **Filtering/sorting:** whitelisted `?filter[status]=QUOTED&sort=-updatedAt`.
-- **Errors:** RFC 9457 `application/problem+json` = `{ type, title, status, code, detail, fieldErrors?, correlationId }`. `409 VERSION_CONFLICT` includes `currentRevision`, `updatedBy` and `updatedAt`.
-- **Concurrency:** mutable drafts carry `revisionToken`; send it in `If-Match`.
-- **Idempotency:** `Idempotency-Key` header is required on `POST /receipts`, `POST /invoices/{id}/issue`, `POST /quotations/{id}/send`.
-- **Permissions in responses:** entities include `allowedActions: string[]` (computed server-side) so the UI never hard-codes state transitions. Cost and margin fields are **omitted** (not nulled) without `pricing.view_cost`.
-- `GET /me` returns user, roles, permission keys with scope, org settings needed by the UI, and session expiry.
+- Base path `/api/v1`. JSON. Plural kebab-case resources; state changes as action sub-resources (`POST /quotations/{id}/versions/{n}/send`).
+- **Auth:** session cookie `gb_session` (httpOnly, Secure, SameSite=Lax). Web and API share a site (`app.<domain>`, API under `/api`). Mutations require `X-CSRF-Token` (double-submit).
+- **Authorization:** every route declares `@Requires('<module>.<action>')` or `@Public()`, and the route inventory is exported to `packages/contracts/src/route-permissions.ts` for tests. Out-of-scope records return **404**; missing module/action returns **403** (EMPLOYEE_ACCESS §8).
+- **Money:** INR as integer paise in JSON numbers (`…Paise`). Foreign amounts as `{ currency, amountMinor }`. Rates as integer `…Bps`. FX rates as decimal **strings** (`"2.45000000"`). The API never sends floats for money.
+- **Dates:** `YYYY-MM-DD` for calendar dates; ISO-8601 UTC for instants. The UI renders in IST.
+- **Pagination (D-015):** lists use `?page=&pageSize=` (max 100) → `{ items, page, pageSize, total }`. Feeds (timeline, audit, message log) use `?cursor=&limit=` → `{ items, nextCursor }`. `total` counts only records within the caller's scope.
+- **Filters/sort/expand:** whitelisted per endpoint (`?filter[status]=QUOTED&sort=-updatedAt`). Unknown params → 400. Filters can never widen scope.
+- **Errors:** RFC 9457 `application/problem+json` `{ type, title, status, code, detail, fieldErrors?, correlationId }`. `409 VERSION_CONFLICT` carries `{ currentRevision, updatedBy, updatedAt }`.
+- **Concurrency:** drafts carry `revisionToken`, sent back via `If-Match`.
+- **Idempotency:** `Idempotency-Key` header is required on every endpoint that creates a financial row or sends a message (payments, refunds, reversals, invoice issue, quotation send, message send).
+- **View models (field-level security):** endpoints that can expose costs return a **different schema per audience** (EMPLOYEE_ACCESS §6). The schema is selected server-side from the caller's sensitive permissions, and the response carries `view: "customer" | "sales" | "costing"`. Restricted fields are absent from the schema, not null.
+- `allowedActions: string[]` on entities (computed server-side from grants, scope and state) drives which buttons the UI shows.
 
-## MVP endpoints (Phase 1)
-| Area | Endpoints |
-|---|---|
-| Auth | `POST /auth/login`, `POST /auth/logout`, `POST /auth/totp/verify`, `GET /me`, `POST /auth/password/change` |
-| Reference | `GET /reference/enums`, `GET /reference/states` (GST state codes) |
-| Employees/RBAC | `GET/POST /employees`, `GET/PATCH /employees/{id}`, `GET /roles`, `PUT /employees/{id}/roles`, `GET/POST /departments` |
-| Customers | `GET/POST /customers`, `GET/PATCH /customers/{id}`, `GET /customers/{id}/timeline`, `POST /customers/{id}/interactions`, `GET/POST /customers/{id}/travellers`, `GET /customers/lookup?phone=` (dedupe) |
-| Enquiries | `GET/POST /enquiries`, `GET/PATCH /enquiries/{id}`, `POST /enquiries/{id}/transition`, `POST /enquiries/{id}/assign` |
-| Follow-ups | `GET /follow-ups?assignee=me&due=today`, `POST /enquiries/{id}/follow-ups`, `PATCH /follow-ups/{id}`, `POST /follow-ups/{id}/complete` |
-| Catalog | `GET/POST /destinations`, `GET/POST /suppliers`, `GET/POST /hotels`, `GET/POST /hotels/{id}/room-categories`, `GET/POST /rate-cards`, `GET/POST /vehicle-types`, `GET/POST /transport-rates`, `GET/POST /activities`, `GET /catalog/search?type=&q=` (typeahead) |
-| Itinerary | `POST /enquiries/{id}/itineraries`, `GET /itineraries/{id}`, `PUT /itineraries/{id}/draft` (If-Match), `POST /itineraries/{id}/preview-price` (stateless), `GET /itineraries/{id}/versions`, `POST /itineraries/{id}/versions/{n}/restore` |
-| Quotation | `POST /itineraries/{id}/quotations` (snapshot → version), `GET /quotations/{id}`, `GET /quotations/{id}/versions/{n}?view=internal|customer`, `POST /quotations/{id}/versions` (revise), `POST /quotations/{id}/submit-approval`, `POST /approvals/{id}/decide`, `POST /quotations/{id}/send`, `POST /quotations/{id}/versions/{n}/record-acceptance`, `GET /quotations/{id}/versions/{n}/pdf` (signed URL) |
-| Dashboard | `GET /dashboard/summary` |
+## Endpoint inventory (permission key in brackets)
 
-Phase 2: bookings, booking-services, payment schedules, invoices, credit notes, receipts, tax-rules admin, exports, public lead endpoint, WhatsApp share. Phase 3: reports/performance, BI.
+### Platform & access — Phase 1
+- `POST /auth/login` [public], `POST /auth/totp/verify` [public, pending session], `POST /auth/logout`, `POST /auth/password/change`, `GET /me` [authenticated: user, isOwner, departments, grants, sensitive keys, maxDiscountBps, permissionsVersion, org display settings]
+- `GET/POST /departments`, `PATCH /departments/{id}` [employees.view/create/edit]
+- `GET/POST /employees`, `GET/PATCH /employees/{id}`, `POST /employees/{id}/deactivate`, `POST /employees/{id}/invite` [employees.*]
+- `GET /employees/{id}/access` → `{ grants[], sensitive[], maxDiscountBps, templateAppliedId }` [employees.view]
+- `PUT /employees/{id}/access` (full replacement, requires `reason`; delegation guard) [employees.edit + owner or delegated admin]
+- `POST /employees/{id}/access/apply-template` (`templateId`, `reason`) [employees.edit]
+- `GET/POST /permission-templates`, `PATCH /permission-templates/{id}`, `POST /permission-templates/{id}/reapply` [employees.edit]
+- `GET /employees/{id}/assignments`, `POST /assignments` (resourceType, resourceId, employeeId, role), `POST /assignments/{id}/end`, `POST /assignments/bulk-transfer` (fromEmployee → toEmployee, resourceTypes) [<module>.assign for the resource's module]
+- `GET /access-review/record?type=&id=` (who can see), `GET /access-review/employee/{id}` (summary) [owner only]
+- `GET /audit-logs` (cursor; filters actor, entityType, entityId, action, date) [owner; or explicit `settings.view` + `reports.view` all]
+- `GET /settings/organization`, `PATCH /settings/organization` [settings.view/edit]
+- `GET /reference/enums`, `GET /reference/states`, `GET /reference/currencies` [authenticated]
+
+### CRM — Phase 2
+- `GET/POST /customers`, `GET/PATCH /customers/{id}`, `POST /customers/{id}/archive` [customers.*]
+- `GET /customers/lookup?phone=` → `{ exists, customer?: minimal-if-in-scope }`. This is for dedupe: it reveals existence without details when the customer is out of scope, so staff can request reassignment instead of creating a duplicate [customers.create]
+- `GET /customers/{id}/timeline` (cursor; events filtered by scope and sensitivity) [customers.view]
+- `GET/POST /customers/{id}/travellers`, `PATCH /travellers/{id}` [customers.edit]
+- `GET/POST /customers/{id}/interactions` [crm.view/create]
+- `GET/POST /notes?parentType=&parentId=`, `PATCH /notes/{id}` (visibility PRIVATE | RECORD) [crm.view/create/edit]
+- `GET/POST /enquiries`, `GET/PATCH /enquiries/{id}`, `POST /enquiries/{id}/transition` (to, reason?), `GET /enquiries/{id}/assignment-history` [enquiries.*]
+- `GET /tasks?assignee=me&due=today&status=open`, `POST /tasks`, `PATCH /tasks/{id}`, `POST /tasks/{id}/complete` [followups.*]
+- `POST /public/enquiries` (website form; rate-limited + captcha) [public]
+
+### Suppliers — Phase 3
+- Hotels [hotels.*]: `GET/POST /hotels`, `GET/PATCH /hotels/{id}`, `GET/POST /hotels/{id}/room-categories`, `GET/POST /hotels/{id}/rates` (rates schema needs `sensitive.hotel_rates`; without it the hotels module shows rate *validity* only), `POST /hotel-rates/{id}/supersede`, `GET/POST /hotels/{id}/availability`, `GET/POST /hotels/{id}/contracts`
+- Transport [transport.*]: `GET/POST /transport/vendors`, `GET/PATCH /transport/vendors/{id}`, `GET/POST /vehicle-types`, `GET/POST /transport/vendors/{id}/vehicles`, `GET/POST /transport/vendors/{id}/rates` (+ charges; needs `sensitive.transport_costs`), `GET/POST /transport/vendors/{id}/availability`
+- Other suppliers [suppliers.*]: `GET/POST /suppliers` (categories other than HOTEL/TRANSPORT unless the caller holds those modules), `GET/PATCH /suppliers/{id}`, `GET/POST /suppliers/{id}/contacts`, `GET/PUT /suppliers/{id}/bank` [+ sensitive.supplier_payments], `GET/POST /activities`, `GET/POST /activities/{id}/rates` [+ sensitive.supplier_costs]
+- `GET/POST /destinations` [itineraries.view / settings.edit]
+- `GET/POST /exchange-rates` [finance.view/create]
+
+### Travel & quotation engine — Phase 4
+- Catalog selection (cost-free projection, EMPLOYEE_ACCESS §4.6) [itineraries.create or itineraries.edit]: `GET /catalog/selection/hotels?destinationId=&star=&q=`, `GET /catalog/selection/hotels/{id}` (rooms, meal plans), `GET /catalog/selection/vehicle-types?destinationId=`, `GET /catalog/selection/activities?destinationId=`
+- `GET/POST /itinerary-templates`, `PATCH /itinerary-templates/{id}` [itineraries.*]
+- `POST /enquiries/{id}/itineraries` (blank | fromTemplate | copyOf; optionLabel) [itineraries.create]
+- `GET /itineraries/{id}`, `PUT /itineraries/{id}/draft` (If-Match), `POST /itineraries/{id}/days`, `DELETE /itineraries/{id}/days/{dayNo}`, `POST /itineraries/{id}/versions`, `GET /itineraries/{id}/versions`, `POST /itineraries/{id}/versions/{n}/restore` [itineraries.*]
+- `POST /itineraries/{id}/price-preview` (stateless; `view` chosen by permissions) [itineraries.view]
+- `POST /itineraries/{id}/quotations` (creates Quotation + DRAFT version from an itinerary version; options: fxMode, supplyModel) [quotations.create]
+- `GET /quotations?filter…`, `GET /quotations/{id}` [quotations.view]
+- `GET /quotations/{id}/versions/{n}` → sales or costing view by permission. `?view=customer` is always allowed; `?view=costing` is **403** without a relevant sensitive key.
+- `PATCH /quotations/{id}/versions/{n}` (DRAFT only: inclusions, exclusions, terms, discount, line overrides) [quotations.edit]
+- `POST /quotations/{id}/versions/{n}/finalize` (re-prices and locks; → APPROVED or PENDING_APPROVAL) [quotations.edit]
+- `POST /quotations/{id}/versions/{n}/request-approval` (manual) [quotations.edit]
+- `GET /approvals?status=PENDING`, `POST /approvals/{id}/decide` (APPROVED | REJECTED, comment) [<subject module>.approve]
+- `POST /quotations/{id}/revise` (new DRAFT version from the latest; keepFx | refreshFx) [quotations.edit]
+- `POST /quotations/{id}/versions/{n}/pdf` (render; idempotent by hash) → `{ documentId, url (signed, 15 min) }` [quotations.view]
+- `POST /quotations/{id}/versions/{n}/send` (`channel: WHATSAPP_MANUAL | WHATSAPP_API | EMAIL`; marks SENT, supersedes older SENT versions, logs MessageLog) → for manual WhatsApp, returns `{ waLink, shareText, pdfUrl }` [quotations.edit]
+- `POST /quotations/{id}/versions/{n}/record-response` (ACCEPTED | DECLINED, via, note) [quotations.edit]
+- `GET /quotations/{id}/compare?from=&to=` [quotations.view]
+
+### Booking & finance — Phase 5
+- `POST /quotations/{id}/versions/{n}/book` (version must be ACCEPTED) [bookings.create]
+- `GET /bookings`, `GET /bookings/{id}` (sales vs finance view), `PATCH /bookings/{id}` (ops fields), `POST /bookings/{id}/transition` [bookings.*]
+- `GET/PATCH /bookings/{id}/services/{sid}` (status, confirmationRef) [operations.edit]
+- `GET /bookings/{id}/payment-summary` → `{ status }` always; amounts only with `sensitive.customer_payments` [bookings.view]
+- `GET/PUT /bookings/{id}/schedule` (instalments; PUT creates a revision, requires reason) [finance.edit]
+- `GET /bookings/{id}/payments`, `POST /bookings/{id}/payments` (receipt), `POST /payments/{id}/reverse` (reason; optional replacement) [finance.view/create + sensitive.customer_payments]
+- `POST /bookings/{id}/refund-requests`, `POST /refund-requests/{id}/complete` [finance.create/approve]
+- `POST /bookings/{id}/adjustments` [finance.create; approval]
+- `POST /bookings/{id}/invoices` (draft from booking), `POST /invoices/{id}/issue` (blocked unless `productionInvoicingEnabled`, else watermarked draft), `POST /invoices/{id}/credit-notes`, `GET /invoices/{id}/pdf` [finance.*, gst.view]
+- `GET/POST /tax-rules`, `POST /tax-rules/{id}/submit-for-ca`, `POST /tax-rules/{id}/approve` (owner, records the CA approval note) [gst.edit/approve]
+- `GET/PATCH /settings/tax` [gst.edit]
+- `GET /exports/gstr1?period=`, `/exports/tcs?period=`, `/exports/receipts?period=` [gst.export / finance.export + sensitive.financial_reports]
+- Supplier bills and payments: `GET/POST /supplier-bills`, `POST /supplier-bills/{id}/payments`, `POST /supplier-payments/{id}/reverse` [finance.* + sensitive.supplier_payments]
+
+### Messaging (Phases 4–5)
+- `GET /message-templates`, `POST/PATCH /message-templates` [settings.edit]
+- `POST /messages` (purpose, customerId, templateId, documentIds, channel) [module of purpose: quotations.edit / bookings.edit / finance.edit / followups.create]
+- `GET /customers/{id}/messages` (cursor) [crm.view]
+- `POST /webhooks/whatsapp` [public, signature-verified; Phase 5+ when the Cloud API is connected]
+
+### Analytics — Phase 6
+- `GET /dashboard/summary` (scoped counts) [dashboard.view]
+- `GET /reports/employee-performance?employeeId=&from=&to=` (scope-checked; own by default) [reports.view]
+- `GET /reports/department?departmentId=` [reports.view department/all]
+- `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
+
+## Open contract items (resolve in ORC-002 or at the start of the owning phase)
+Raised by the frontend agent while updating UI_UX_SPECIFICATION v0.2. None of these change the architecture; they are schema details.
+1. Payment summary/list schemas: field names and status enum, sourced from DATABASE_DESIGN §7 (Phase 5).
+2. Manual WhatsApp share confirmation: `POST /messages/{id}/confirm-shared` (Phase 4).
+3. Approval reason codes → display text in `reference/enums` (Phase 4).
+4. `GET /quotations/{id}/versions` list endpoint (Phase 4).
+5. `GET /bookings/{id}/refund-requests`, `GET /bookings/{id}/adjustments` (Phase 5).
+6. `GET /customers/{id}/payments` (needs `sensitive.customer_payments`) and `GET /customers/{id}/assignment-history` (Phase 2/5).
+7. Settings split: `/settings/organization`, `/settings/invoicing` (series, FY), `/settings/bank-accounts`, `/settings/tax` (view: gst.view, edit: gst.edit) (Phase 1 org; Phase 5 tax).
+8. `POST /employees/{id}/access/copy-from` (sourceEmployeeId, reason) (Phase 1, ORC-002).
+9. `GET/PUT /employees/{id}/departments` (memberships) (Phase 1, ORC-002).
+10. `GET /audit-logs/export` (CSV) (Phase 1).
+11. Selection endpoints accept `dateFrom/dateTo` to compute the availability flag (Phase 4).
+12. Costing view line fields `fxRate`, `fxRateDate`, `costCurrency`; quotation `quoteCurrency` (Phase 4).
 
 ## Contract change process
-1. A backend or frontend agent proposes the change in its report (field, reason, consumers).
-2. The orchestrator updates `packages/contracts` and this file in one commit and logs it in DECISION_LOG if it is breaking.
-3. Both sides implement against the new schema. Contract tests fail if the controller output drifts.
+1. An agent proposes a change in its report (field, reason, consumers).
+2. The orchestrator edits `packages/contracts` + this file in one commit; breaking changes are logged in DECISION_LOG.
+3. Both sides implement against it. Contract tests fail on drift; authz tests fail on unguarded routes.

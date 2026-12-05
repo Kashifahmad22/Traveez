@@ -1,46 +1,67 @@
 # RBAC Permission Matrix
 
-Owner: Orchestrator. Status: v0.1 — default roles to be confirmed with the owner.
+Owner: Orchestrator. Status: **v1.0**. The model and enforcement rules are in `EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md`. This file lists the permission keys and the **default templates** (presets the admin applies and then edits per employee). Templates are starting points, not rules. Permission keys are generated into `packages/contracts/src/permissions.ts` from this list.
 
-## Model
-`Permission = module.action` with `scope ∈ { own, assigned, team, all }`.
-- **own**: records the user created/owns. **assigned**: records assigned to the user (enquiry owner, booking ops owner). **team**: records owned by users in the same department or below in the reporting line (D-008: team = reporting line, falling back to department). **all**: whole organisation.
-- A user can hold multiple roles; the effective scope is the widest granted.
-- The scope is resolved server-side; repositories always filter. Out-of-scope reads return **404**.
-- **Field gates** (separate permissions): `pricing.view_cost` (supplier cost, margin, markup), `customer.view_sensitive` (PAN, passport), `finance.view_supplier_bank`.
+## Keys
+**Module actions** (`<module>.<action>`, each with scope own | assigned | department | all):
 
-## Permission keys (MVP)
-`dashboard.view` · `customer.read|create|update|archive|export` · `enquiry.read|create|update|assign|close` · `followup.read|create|update` · `itinerary.read|create|update` · `quotation.read|create|update|send|approve|discount_above_limit` · `catalog.read|manage` (hotels, rates, transport, suppliers) · `booking.read|create|update|cancel` · `invoice.read|create|issue|cancel` · `payment.read|record|refund` · `finance.tax_rules_manage|tax_override|export` · `employee.read|manage` · `role.manage` · `report.performance|business` · `audit.read` · `settings.manage`
+| Module | Valid actions |
+|---|---|
+| dashboard | view |
+| crm | view, create, edit, delete, export |
+| customers | view, create, edit, delete, export, assign |
+| enquiries | view, create, edit, delete, export, assign |
+| followups | view, create, edit, delete, assign |
+| hotels | view, create, edit, delete, approve, export, assign |
+| transport | view, create, edit, delete, approve, export, assign |
+| suppliers | view, create, edit, delete, approve, export, assign |
+| itineraries | view, create, edit, delete, export, assign |
+| quotations | view, create, edit, delete, approve, export, assign |
+| bookings | view, create, edit, delete, approve, export, assign |
+| operations | view, create, edit, assign |
+| finance | view, create, edit, approve, export |
+| gst | view, edit, approve, export |
+| employees | view, create, edit, delete, assign |
+| reports | view, export |
+| settings | view, edit |
 
-## Default roles
-| Permission | Owner/Admin | Sales Manager | Sales Exec | Ops Exec | Accounts |
-|---|---|---|---|---|---|
-| dashboard.view | all | team | own | assigned | all |
-| customer.read | all | team | assigned | assigned | all |
-| customer.create/update | all | team | assigned | — | — |
-| customer.export | all | — | — | — | all |
-| enquiry.read/update | all | team | assigned | — | read all |
-| enquiry.assign | all | team | — | — | — |
-| followup.* | all | team | own | own | — |
-| itinerary.* | all | team | assigned | read assigned | read all |
-| quotation.create/update/send | all | team | assigned | — | — |
-| quotation.approve / discount_above_limit | all | team | — | — | — |
-| pricing.view_cost (field) | ✓ | ✓ | configurable* | — | ✓ |
-| catalog.read | all | all | all | all | all |
-| catalog.manage | all | — | — | all | — |
-| booking.read | all | team | assigned | assigned | all |
-| booking.update (ops status) | all | — | — | assigned | — |
-| booking.cancel | all | team | — | — | — |
-| invoice.create/issue/cancel | all | — | — | — | all |
-| payment.record | all | — | — | — | all |
-| payment.refund | all | — | — | — | all (2-person rule later) |
-| finance.tax_rules_manage | ✓ | — | — | — | ✓ (with owner approval) |
-| finance.export | ✓ | — | — | — | ✓ |
-| employee.manage / role.manage | ✓ | — | — | — | — |
-| report.performance | all | team | own | own | — |
-| audit.read | ✓ | — | — | — | ✓ |
+`delete` = archive. Financial documents are never deletable regardless of grants.
+`quotations.delete` applies only to never-sent DRAFT versions.
 
-\*Owner decision: many agencies hide the true supplier cost from junior sales staff. See OPEN_QUESTIONS Q-RBAC-1.
+**Sensitive (boolean):** `sensitive.supplier_costs`, `sensitive.hotel_rates`, `sensitive.transport_costs`, `sensitive.margins`, `sensitive.profit`, `sensitive.financial_reports`, `sensitive.customer_payments`, `sensitive.supplier_payments`
 
-## Enforcement tests
-The Supertest suite is table-driven from this matrix. Every (role, endpoint) pair asserts allow/deny, and scope tests assert that a user cannot read another user's records.
+**Per-employee limits:** `maxDiscountBps` (0 = no discount without approval).
+
+The earlier key names `pricing.view_cost`, `customer.*`, `enquiry.*` (D-017 and v0.1 of this file) are **superseded** by D-023.
+
+## Default templates
+Legend: V view · C create · E edit · D delete · Ap approve · X export · As assign. The letter after the slash is the scope: o own, a assigned, d department, * all. A dash means no access.
+
+| Module | Sales Executive | Sales Manager | Hotel Manager | Transport Manager | Operations | Accounts |
+|---|---|---|---|---|---|---|
+| dashboard | V/o | V/d | V/o | V/o | V/a | V/* |
+| crm | V C E/a | V C E X/d | — | — | V/a | — |
+| customers | V C E/a | V C E As X/d | — | — | V/a | V/* |
+| enquiries | V C E/a | V C E As X/d | — | — | V/a | — |
+| followups | V C E/o | V C E As/d | V C E/o | V C E/o | V C E/o | V C E/o |
+| hotels | — | — | V C E As/a, D/a | — | V/* (no rates) | — |
+| transport | — | — | — | V C E As/a, D/a | V/* (no rates) | — |
+| suppliers | — | — | — | — | V/* | V/* |
+| itineraries | V C E/a | V C E As/d | — | — | V/a | — |
+| quotations | V C E/a | V C E Ap As X/d | — | — | V/a | V/* |
+| bookings | V/a | V C As/d | V/a | V/a | V C E As/a | V Ap X/* |
+| operations | — | V/d | V E/a | V E/a | V C E As/d | — |
+| finance | — | — | — | — | — | V C E Ap X/* |
+| gst | — | — | — | — | — | V X/* |
+| employees | — | V/d (public profile) | — | — | — | — |
+| reports | V/o | V X/d | V/o | V/o | V/o | V X/* |
+| settings | — | — | — | — | — | — |
+| **sensitive** | none | `margins`? (owner to decide) | `hotel_rates` | `transport_costs` | none | all eight |
+| maxDiscount | 0–5% (owner sets) | 10%? | — | — | — | — |
+
+The Owner/Admin has no template and holds everything implicitly. "Operations V/* (no rates)" means module view without the sensitive rate key: ops can see which hotel or vendor is booked and its contacts, but not rates.
+
+Hotel/transport "assigned hotels / vendors" use `ResourceAssignment`; managers get `assigned` scope, so each sees only the hotels or vendors the admin assigned to them unless widened.
+
+## Test generation
+`apps/api/test/authz/matrix.spec.ts` (BE-004) loads the route inventory (route → required key) and the fixture employees from EMPLOYEE_ACCESS §11, and asserts allow or deny for every (fixture, route) pair. A route missing from the inventory fails the test.
