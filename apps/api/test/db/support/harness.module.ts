@@ -4,7 +4,10 @@
  * integration tests prove, over real HTTP, that the REAL AuthGuard + DB-loaded principal + access core
  * enforce hotel/transport isolation and cost-field omission. Supplier rows here are fixed data.
  */
-import { Controller, Get, Module, NotFoundException, Param } from "@nestjs/common";
+import { Controller, Get, Inject, Module, NotFoundException, Param } from "@nestjs/common";
+import type { ResourceType } from "@ghar/contracts";
+import { AssignmentLookupService } from "../../../src/access/assignment-lookup.service";
+import { canAccessRecord } from "../../../src/access/access-core";
 import { Authenticated, Requires } from "../../../src/access/decorators";
 import {
   projectFields,
@@ -84,6 +87,86 @@ class HarnessController {
   }
 }
 
-@Module({ controllers: [HarnessController] })
+/** Resources whose visibility comes from REAL ResourceAssignment rows (assigned scope). */
+export const HARNESS_HOTELS = [
+  "0193a9f2-6c1e-7b3a-9f00-00000000b001",
+  "0193a9f2-6c1e-7b3a-9f00-00000000b002",
+];
+export const HARNESS_VENDORS = [
+  "0193a9f2-6c1e-7b3a-9f00-00000000c001",
+  "0193a9f2-6c1e-7b3a-9f00-00000000c002",
+];
+
+@Controller("test/assigned")
+class AssignedHarnessController {
+  constructor(@Inject(AssignmentLookupService) private readonly lookup: AssignmentLookupService) {}
+
+  private async one(
+    a: RequestAuth,
+    type: ResourceType,
+    key: "hotels.view" | "transport.view",
+    ids: string[],
+    id: string,
+  ) {
+    if (!ids.includes(id)) throw new NotFoundException();
+    const assignees = await this.lookup.activeAssigneeIds(a.principal.organizationId, type, id);
+    const ok = canAccessRecord(a.principal, key, {
+      organizationId: a.principal.organizationId,
+      ownerId: null,
+      createdById: null,
+      departmentId: null,
+      activeAssigneeIds: assignees,
+    });
+    if (!ok) throw new NotFoundException();
+    return { id, type };
+  }
+
+  private async list(
+    a: RequestAuth,
+    type: ResourceType,
+    key: "hotels.view" | "transport.view",
+    ids: string[],
+  ) {
+    const mine = new Set(await this.lookup.assignedResourceIds(a.principal, type));
+    const visible: string[] = [];
+    for (const id of ids) {
+      const ok = canAccessRecord(a.principal, key, {
+        organizationId: a.principal.organizationId,
+        ownerId: null,
+        createdById: null,
+        departmentId: null,
+        activeAssigneeIds: mine.has(id) ? [a.principal.employeeId] : [],
+      });
+      if (ok) visible.push(id);
+    }
+    return { items: visible };
+  }
+
+  @Get("hotels")
+  @Requires("hotels.view")
+  hotels(@Auth() a: RequestAuth) {
+    return this.list(a, "HOTEL", "hotels.view", HARNESS_HOTELS);
+  }
+
+  @Get("hotels/:id")
+  @Requires("hotels.view")
+  hotel(@Auth() a: RequestAuth, @Param("id") id: string) {
+    return this.one(a, "HOTEL", "hotels.view", HARNESS_HOTELS, id);
+  }
+
+  @Get("vendors")
+  @Requires("transport.view")
+  vendors(@Auth() a: RequestAuth) {
+    return this.list(a, "TRANSPORT_VENDOR", "transport.view", HARNESS_VENDORS);
+  }
+
+  @Get("vendors/:id")
+  @Requires("transport.view")
+  vendor(@Auth() a: RequestAuth, @Param("id") id: string) {
+    return this.one(a, "TRANSPORT_VENDOR", "transport.view", HARNESS_VENDORS, id);
+  }
+}
+
+@Module({ controllers: [HarnessController, AssignedHarnessController] })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class HarnessModule {}
