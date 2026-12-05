@@ -19,10 +19,19 @@ import {
   problemSchema,
   zodIssuesToFieldErrors,
 } from "@ghar/contracts";
-import { PermissionDeniedException, TooManyRequestsException } from "../access/exceptions";
+import { AuthRequiredException } from "../access/auth-exceptions";
+import {
+  InvalidInputException,
+  PermissionDeniedException,
+  TooManyRequestsException,
+  VersionConflictException,
+} from "../access/exceptions";
 
 type ProblemExtra = Partial<
-  Pick<Problem, "detail" | "fieldErrors" | "requiredPermission" | "retryAfterSeconds">
+  Pick<
+    Problem,
+    "detail" | "fieldErrors" | "requiredPermission" | "retryAfterSeconds" | "currentRevision"
+  >
 >;
 
 const PROBLEM_CONTENT_TYPE = "application/problem+json; charset=utf-8";
@@ -59,6 +68,8 @@ export class ProblemFilter implements ExceptionFilter {
       ? parsed.data
       : this.build(500, "INTERNAL_ERROR", "Internal server error", correlationId);
     res.status(body.status);
+    if (body.retryAfterSeconds !== undefined)
+      res.setHeader("Retry-After", String(body.retryAfterSeconds));
     res.setHeader("Content-Type", PROBLEM_CONTENT_TYPE);
     res.end(JSON.stringify(body));
   }
@@ -68,6 +79,19 @@ export class ProblemFilter implements ExceptionFilter {
       return this.build(400, "VALIDATION_FAILED", "Validation failed", correlationId, {
         fieldErrors: this.nonEmpty(zodIssuesToFieldErrors(exception)),
       });
+    }
+    if (exception instanceof InvalidInputException) {
+      return this.build(400, "VALIDATION_FAILED", "Validation failed", correlationId, {
+        fieldErrors: this.nonEmpty(exception.fieldErrors),
+      });
+    }
+    if (exception instanceof VersionConflictException) {
+      return this.build(409, "VERSION_CONFLICT", "Version conflict", correlationId, {
+        currentRevision: exception.currentRevision,
+      });
+    }
+    if (exception instanceof AuthRequiredException) {
+      return this.build(401, exception.code, "Unauthenticated", correlationId);
     }
     if (exception instanceof PermissionDeniedException) {
       return this.build(403, "FORBIDDEN", "Forbidden", correlationId, {

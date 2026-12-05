@@ -9,6 +9,19 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.string().min(1),
   APP_ORIGIN: z.url(),
+  /** HMAC key for CSRF tokens. Generate with `openssl rand -base64 48`. */
+  SESSION_SECRET: z.string().min(32, { error: "must be at least 32 characters" }),
+  /** AES-256-GCM key for encrypted columns (TOTP secrets): base64 of exactly 32 bytes. */
+  FIELD_ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, "base64").length === 32, { error: "must be base64 of 32 bytes" }),
+  /** Secure flag on cookies. Only disable for local http testing. */
+  COOKIE_SECURE: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  /** Absolute session lifetime in hours. */
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24).default(12),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -3,7 +3,11 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { DiscoveryModule } from "@nestjs/core";
 import { LoggerModule } from "nestjs-pino";
 import type { Env } from "./config/env";
-import { PlaceholderAuthGuard } from "./access/placeholder-auth.guard";
+import { AuthGuard } from "./access/auth.guard";
+import { AuthModule } from "./auth/auth.module";
+import { DatabaseModule } from "./db/database.module";
+import { EmployeesModule } from "./employees/employees.module";
+import { EnvModule } from "./config/env.module";
 import { RouteInventory } from "./access/route-inventory";
 import { ProblemFilter } from "./common/problem.filter";
 import { buildPinoHttpOptions } from "./logging/logger.config";
@@ -33,12 +37,14 @@ export class AppModule {
         DiscoveryModule,
         HealthModule,
         ...(options.extraModules ?? []),
-        // TODO(BE-002): DatabaseModule + PrismaService go here. Blocked: the Prisma engine cannot run in
-        // this environment yet, so no Prisma dependency is installed in BE-001.
+        EnvModule.forRoot(options.env),
+        DatabaseModule,
+        AuthModule,
+        EmployeesModule,
       ],
       providers: [
-        // PLACEHOLDER: replaced by the real AuthGuard in ORC-003 (c/d). Deny by default.
-        { provide: APP_GUARD, useClass: PlaceholderAuthGuard },
+        // The single global guard: session, second factor, CSRF, permission (EMPLOYEE_ACCESS §8).
+        { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },
         RouteInventory,
       ],

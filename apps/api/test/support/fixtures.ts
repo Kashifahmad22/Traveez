@@ -71,6 +71,10 @@ export function testEnv(overrides: Partial<Record<keyof Env, string>> = {}): Env
     NODE_ENV: "test",
     DATABASE_URL: "postgresql://ghar:not-a-real-password@localhost:5432/ghar_test",
     APP_ORIGIN: "http://localhost:5173",
+    // Test-only values; never used outside the test suite.
+    SESSION_SECRET: "test-session-secret-not-for-production-use-0001",
+    FIELD_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+    COOKIE_SECURE: "false",
     ...overrides,
   });
 }
