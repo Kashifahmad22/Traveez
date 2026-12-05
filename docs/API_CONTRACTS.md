@@ -1,12 +1,12 @@
 # API Contracts
 
-Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contracts`; this doc is the human-readable index. Status: **v1.0** conventions + endpoint inventory. Per-endpoint request/response schemas are written in `packages/contracts` at the start of each task, before implementation.
+Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contracts`; this doc is the human-readable index. Status: **v1.1**. Conventions and common/access/me schemas are implemented in `packages/contracts` (ORC-002); the endpoint inventory is still the plan. Per-endpoint request/response schemas are written in `packages/contracts` at the start of each task, before implementation.
 
 ## Conventions
 - Base path `/api/v1`. JSON. Plural kebab-case resources; state changes as action sub-resources (`POST /quotations/{id}/versions/{n}/send`).
 - **Auth:** session cookie `gb_session` (httpOnly, Secure, SameSite=Lax). Web and API share a site (`app.<domain>`, API under `/api`). Mutations require `X-CSRF-Token` (double-submit).
 - **Authorization:** every route declares `@Requires('<module>.<action>')` or `@Public()`, and the route inventory is exported to `packages/contracts/src/route-permissions.ts` for tests. Out-of-scope records return **404**; missing module/action returns **403** (EMPLOYEE_ACCESS §8).
-- **Money:** INR as integer paise in JSON numbers (`…Paise`). Foreign amounts as `{ currency, amountMinor }`. Rates as integer `…Bps`. FX rates as decimal **strings** (`"2.45000000"`). The API never sends floats for money.
+- **Money (D-033):** every amount is an **integer string in minor units**: INR in paise (`"totalPaise": "6000000"` = ₹60,000.00), foreign amounts as `{ "currency": "THB", "amountMinor": "350000" }`. Rates are integer `…Bps` JSON numbers (5% = 500). FX rates are decimal strings with ≤ 8 fraction digits (`"2.45"`). Schemas: `paiseSchema`, `moneySchema`, `bpsSchema`, `fxRateSchema` in `@ghar/contracts`. The API never sends floats or JSON numbers for money.
 - **Dates:** `YYYY-MM-DD` for calendar dates; ISO-8601 UTC for instants. The UI renders in IST.
 - **Pagination (D-015):** lists use `?page=&pageSize=` (max 100) → `{ items, page, pageSize, total }`. Feeds (timeline, audit, message log) use `?cursor=&limit=` → `{ items, nextCursor }`. `total` counts only records within the caller's scope.
 - **Filters/sort/expand:** whitelisted per endpoint (`?filter[status]=QUOTED&sort=-updatedAt`). Unknown params → 400. Filters can never widen scope.
@@ -96,6 +96,17 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
 
+## Implemented in `@ghar/contracts` (ORC-002)
+| Area | Exports |
+|---|---|
+| Permission registry | `MODULES`, `ACTIONS`, `MODULE_ACTIONS`, `PERMISSION_KEYS`, `PermissionKey`, `SCOPES`, `SENSITIVE_PERMISSIONS`, `isPermissionKey`, `scopeRank`, schemas |
+| Money | `paiseSchema`, `nonNegativePaiseSchema`, `moneySchema`, `currencyCodeSchema`, `CURRENCY_EXPONENTS`, `bpsSchema`, `percentBpsSchema`, `fxRateSchema`, `fxSnapshotSchema`, `serializePaise`/`parsePaise` |
+| Common | `idSchema`, dates, `pageQuerySchema`, `cursorQuerySchema`, `pageResultSchema()`, `cursorResultSchema()`, `sortParamSchema()`, `filterSchema()`, `okResponseSchema`, `createdResponseSchema` |
+| Errors | `problemSchema`, `validationErrorSchema`, `unauthorizedErrorSchema`, `forbiddenErrorSchema`, `notFoundErrorSchema` (+ fixed `NOT_FOUND_DETAIL`), `conflictErrorSchema`, `zodIssuesToFieldErrors` |
+| Access | `permissionGrantSchema`, `permissionGrantListSchema`, `employeeAccessConfigSchema`, `updateEmployeeAccessRequestSchema`, `applyTemplateRequestSchema`, `copyAccessFromRequestSchema`, `permissionTemplateSchema`, departments and memberships, `resourceAssignmentSchema`, `createAssignmentRequestSchema`, `bulkTransferAssignmentsRequestSchema`, `RESOURCE_TYPE_MODULE`, `permissionChangeSchema`, `diffAccess()` |
+| Current user | `currentUserSchema` (strict: credential fields rejected), `hasPermission`, `scopeFor`, `hasSensitive` |
+| Routes | `RouteRequirement`, `RouteGuard` (route inventory for AC-24) |
+
 ## Open contract items (resolve in ORC-002 or at the start of the owning phase)
 Raised by the frontend agent while updating UI_UX_SPECIFICATION v0.2. None of these change the architecture; they are schema details.
 1. Payment summary/list schemas: field names and status enum, sourced from DATABASE_DESIGN §7 (Phase 5).
@@ -105,8 +116,8 @@ Raised by the frontend agent while updating UI_UX_SPECIFICATION v0.2. None of th
 5. `GET /bookings/{id}/refund-requests`, `GET /bookings/{id}/adjustments` (Phase 5).
 6. `GET /customers/{id}/payments` (needs `sensitive.customer_payments`) and `GET /customers/{id}/assignment-history` (Phase 2/5).
 7. Settings split: `/settings/organization`, `/settings/invoicing` (series, FY), `/settings/bank-accounts`, `/settings/tax` (view: gst.view, edit: gst.edit) (Phase 1 org; Phase 5 tax).
-8. `POST /employees/{id}/access/copy-from` (sourceEmployeeId, reason) (Phase 1, ORC-002).
-9. `GET/PUT /employees/{id}/departments` (memberships) (Phase 1, ORC-002).
+8. ✅ `POST /employees/{id}/access/copy-from`: schema `copyAccessFromRequestSchema` (ORC-002).
+9. ✅ `GET/PUT /employees/{id}/departments`: schemas `departmentMembershipSchema`, `updateDepartmentMembershipsRequestSchema` (ORC-002).
 10. `GET /audit-logs/export` (CSV) (Phase 1).
 11. Selection endpoints accept `dateFrom/dateTo` to compute the availability flag (Phase 4).
 12. Costing view line fields `fxRate`, `fxRateDate`, `costCurrency`; quotation `quoteCurrency` (Phase 4).

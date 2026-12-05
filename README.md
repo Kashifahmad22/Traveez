@@ -4,7 +4,7 @@ A business management platform for **Ghar Beyond**, an Indian travel agency that
 
 It covers the full customer journey (enquiry → itinerary → quotation PDF on WhatsApp → booking → instalment payments → GST invoicing) with **admin-controlled, backend-enforced employee access**. For example, sales staff never see supplier costs, and hotel and transport teams are isolated from each other.
 
-> Status: **Phase 1 – Foundation** in progress. ORC-001 (monorepo) is done; ORC-002 (shared contracts) is in review. No application features are implemented yet. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
+> Status: **Phase 1 – Foundation** in progress. ORC-001 (monorepo) is done; ORC-002 (shared contracts) is on `feature/orc-002-shared-contracts` awaiting review. No application features are implemented yet. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
 
 ## Technology
 | Layer | Choice |
@@ -25,6 +25,7 @@ apps/
 packages/
   contracts/          Zod schemas, permission registry, API types (orchestrator-owned)
   money/              money/rate primitives (orchestrator-owned)
+tooling/              temporary consumer checks proving API (CommonJS) and web (browser) can import contracts
 docs/                 product, architecture, security, finance & roadmap specs
 .claude/agents/       subagent definitions (frontend-engineer, backend-engineer)
 CLAUDE.md             orchestrator guide and hard rules
