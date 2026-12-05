@@ -133,6 +133,8 @@ model Organization {
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
 
+  /// Same-organisation ownership is enforced by a database trigger (migration 20261206000100):
+  /// a composite FK including `id` makes Prisma treat the primary key as relation-managed.
   owner User? @relation("OrganizationOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
 
   users                User[]
