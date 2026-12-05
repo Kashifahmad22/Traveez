@@ -88,6 +88,37 @@ function isUniqueViolation(e: unknown): boolean {
   return typeof e === "object" && e !== null && "code" in e && e.code === "P2002";
 }
 
+/** Upper bound on manager-chain walks; the DB trigger is the authoritative cycle guard. */
+const MAX_MANAGER_DEPTH = 10_000;
+
+const MANAGER_CYCLE_MARKER = "Manager hierarchy cycle";
+
+/** True when the error came from the employee_manager_no_cycle trigger (raised as check_violation). */
+export function isManagerCycleViolation(e: unknown): boolean {
+  const seen = new Set<unknown>();
+  const visit = (v: unknown): boolean => {
+    if (v === null || v === undefined || seen.has(v)) return false;
+    if (typeof v === "string") return v.includes(MANAGER_CYCLE_MARKER);
+    if (typeof v !== "object") return false;
+    seen.add(v);
+    if (v instanceof Error && v.message.includes(MANAGER_CYCLE_MARKER)) return true;
+    return (
+      Object.values(v as Record<string, unknown>).some(visit) || ("cause" in v && visit(v.cause))
+    );
+  };
+  return visit(e);
+}
+
+function managerCycleError(): InvalidInputException {
+  return new InvalidInputException([
+    {
+      path: "managerId",
+      code: "manager_cycle",
+      message: "This manager would create a circular reporting line",
+    },
+  ]);
+}
+
 /** Employee directory (list, detail, activation status, profile edit). Record scope on every read. */
 @Injectable()
 export class DirectoryService {
@@ -226,6 +257,17 @@ export class DirectoryService {
           },
         ]);
       }
+      // Indirect cycle: walk up from the proposed manager; reaching this employee means a loop.
+      // Fast, friendly check only — the DB trigger re-checks under a per-org lock (race-safe).
+      let cursor: string | null = manager.id;
+      for (let depth = 0; cursor !== null && depth < MAX_MANAGER_DEPTH; depth++) {
+        if (cursor === e.id) throw managerCycleError();
+        const next: { managerId: string | null } | null = await this.prisma.employee.findFirst({
+          where: { id: cursor, organizationId: org },
+          select: { managerId: true },
+        });
+        cursor = next?.managerId ?? null;
+      }
     }
     if (input.employeeCode) {
       const clash = await this.prisma.employee.findFirst({
@@ -289,6 +331,7 @@ export class DirectoryService {
         });
       });
     } catch (err) {
+      if (isManagerCycleViolation(err)) throw managerCycleError();
       if (isUniqueViolation(err)) {
         throw new InvalidInputException([
           {
