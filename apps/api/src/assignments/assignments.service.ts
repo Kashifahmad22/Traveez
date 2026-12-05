@@ -5,17 +5,23 @@
  *   assignment (cross-category rejection), and an assignment never grants module access by itself.
  * - With `assign` scope below "all", the caller may only manage resources currently assigned to
  *   themselves ("own"/"assigned") or to members of their departments ("department").
+ * - Non-owners never assign a resource to themselves (an assignment widens "assigned"-scope record
+ *   access, so that would be a self-grant). Below "all", the new assignee must belong (primary
+ *   department) to one of the caller's departments (D-050).
+ * - Reading assignees of a resource follows `<module>.view` record scope; an employee's assignment
+ *   history only lists resource types whose `<module>.view` the caller holds.
  * - History is kept: ending sets unassignedAt; transfers end + create. Every change is audited.
  * Resource rows (hotels, vendors…) arrive in Phase 3; existence checks are added then.
  */
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   type PermissionKey,
   RESOURCE_TYPE_MODULE,
+  RESOURCE_TYPES,
   type ResourceType,
   scopeRank,
 } from "@ghar/contracts";
-import { can, type Principal, scopeOf } from "../access/access-core";
+import { can, type Principal, scopeFilter, scopeOf } from "../access/access-core";
 import { InvalidInputException, PermissionDeniedException } from "../access/exceptions";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
@@ -64,6 +70,33 @@ export class AssignmentsService {
           actor.departmentIds.includes(a.employee.primaryDepartmentId),
       )
     );
+  }
+
+  /**
+   * Who the caller may hand a resource to. Non-owners: never themselves; below "all" scope of
+   * `<module>.assign`, only employees whose primary department is one of the caller's departments.
+   * An out-of-scope target is reported exactly like an unknown one.
+   */
+  private assertAssigneeInReach(
+    actor: Principal,
+    type: ResourceType,
+    assignee: { id: string; primaryDepartmentId: string | null },
+  ): void {
+    if (actor.isOwner) return;
+    if (assignee.id === actor.employeeId) throw new ForbiddenException();
+    if (scopeOf(actor, `${moduleOf(type)}.assign` as PermissionKey) === "all") return;
+    if (
+      assignee.primaryDepartmentId === null ||
+      !actor.departmentIds.includes(assignee.primaryDepartmentId)
+    ) {
+      throw new InvalidInputException([
+        {
+          path: "employeeId",
+          code: "invalid_assignee",
+          message: "Unknown or deactivated employee",
+        },
+      ]);
+    }
   }
 
   /** Assignee must be an employee of the org, not deactivated, holding `<module>.view` (owner always qualifies). */
@@ -133,7 +166,12 @@ export class AssignmentsService {
     meta: Meta,
   ) {
     this.requireAssign(actor, input.resourceType);
-    await this.assertAssignee(actor.organizationId, input.employeeId, input.resourceType);
+    const assignee = await this.assertAssignee(
+      actor.organizationId,
+      input.employeeId,
+      input.resourceType,
+    );
+    this.assertAssigneeInReach(actor, input.resourceType, assignee);
     const existing = await this.prisma.resourceAssignment.count({
       where: {
         organizationId: actor.organizationId,
@@ -246,7 +284,8 @@ export class AssignmentsService {
           message: "Already assigned to this employee",
         },
       ]);
-    await this.assertAssignee(actor.organizationId, toEmployeeId, a.resourceType);
+    const assignee = await this.assertAssignee(actor.organizationId, toEmployeeId, a.resourceType);
+    this.assertAssigneeInReach(actor, a.resourceType, assignee);
     return this.prisma
       .$transaction(async (tx) => {
         const r = await tx.resourceAssignment.updateMany({
@@ -302,7 +341,8 @@ export class AssignmentsService {
     for (const t of input.resourceTypes) {
       const k = `${moduleOf(t)}.assign` as PermissionKey;
       if (scopeOf(actor, k) !== "all") throw new PermissionDeniedException(k);
-      await this.assertAssignee(actor.organizationId, input.toEmployeeId, t);
+      const assignee = await this.assertAssignee(actor.organizationId, input.toEmployeeId, t);
+      this.assertAssigneeInReach(actor, t, assignee);
     }
     const from = await this.prisma.employee.findFirst({
       where: { id: input.fromEmployeeId, organizationId: actor.organizationId },
@@ -370,11 +410,18 @@ export class AssignmentsService {
     q: { resourceType?: ResourceType | undefined; includeEnded: boolean },
   ) {
     const emp = await this.employees.loadScoped(actor, "employees.view", employeeId);
+    // Only resource types whose module the caller may view: no hotel ids for a transport-only admin.
+    const visible = RESOURCE_TYPES.filter(
+      (t) =>
+        can(actor, `${moduleOf(t)}.view` as PermissionKey) &&
+        (!q.resourceType || t === q.resourceType),
+    );
+    if (visible.length === 0) return [];
     const rows = await this.prisma.resourceAssignment.findMany({
       where: {
         organizationId: actor.organizationId,
         employeeId: emp.id,
-        ...(q.resourceType ? { resourceType: q.resourceType } : {}),
+        resourceType: { in: visible },
         ...(q.includeEnded ? {} : { unassignedAt: null }),
       },
       include: { employee: { select: { name: true } } },
@@ -383,7 +430,11 @@ export class AssignmentsService {
     return rows.map((a) => this.toView(a));
   }
 
-  /** Current assignees of one resource; needs `<module>.view` for its type. */
+  /**
+   * Current assignees of one resource. Needs `<module>.view`, and the resource must be inside its
+   * record scope: "all", or the caller is an assignee ("assigned"+), or an assignee's primary
+   * department is one of the caller's ("department"). Otherwise 404, like an unknown resource.
+   */
   async forResource(actor: Principal, type: ResourceType, resourceId: string) {
     const k = `${moduleOf(type)}.view` as PermissionKey;
     if (!can(actor, k)) throw new PermissionDeniedException(k);
@@ -394,8 +445,20 @@ export class AssignmentsService {
         resourceId,
         unassignedAt: null,
       },
-      include: { employee: { select: { name: true } } },
+      include: { employee: { select: { name: true, primaryDepartmentId: true } } },
     });
+    const f = scopeFilter(actor, k);
+    if (f.kind !== "all") {
+      const inScope =
+        f.kind === "restricted" &&
+        rows.some(
+          (a) =>
+            (f.includeAssigned && a.employeeId === actor.employeeId) ||
+            (a.employee.primaryDepartmentId !== null &&
+              f.departmentIds.includes(a.employee.primaryDepartmentId)),
+        );
+      if (!inScope) throw new NotFoundException();
+    }
     return rows.map((a) => this.toView(a));
   }
 

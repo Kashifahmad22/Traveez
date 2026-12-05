@@ -13,6 +13,7 @@ import {
   scopeRank,
 } from "@ghar/contracts";
 import { type Principal, scopeOf, validateAccessChange } from "../access/access-core";
+import { employeeScopeWhere } from "../access/employee-scope";
 import { InvalidInputException } from "../access/exceptions";
 import { requiresSecondFactor } from "../access/principal.service";
 import { AuditService } from "../audit/audit.service";
@@ -21,6 +22,7 @@ import { EmployeesService, type Meta } from "../employees/employees.service";
 import type {
   PermissionAction,
   PermissionModule,
+  Prisma,
   RecordScope,
   SensitivePermission as DbSensitive,
 } from "../generated/prisma/client";
@@ -366,8 +368,14 @@ export class AccessAdminService {
       input.employeeIds ??
       (
         await this.prisma.employee.findMany({
-          where: { organizationId: actor.organizationId, templateAppliedId: t.id },
+          // Default targets stay inside the caller's employees.edit scope, so the result never
+          // reveals ids of employees the caller cannot see (D-050).
+          where: {
+            ...(employeeScopeWhere(actor, "employees.edit") as Prisma.EmployeeWhereInput),
+            templateAppliedId: t.id,
+          },
           select: { id: true },
+          orderBy: { id: "asc" },
         })
       ).map((e) => e.id);
     const results: {

@@ -8,7 +8,7 @@ import {
   employeeAccessConfigSchema,
   isEmptyChange,
 } from "@ghar/contracts";
-import { type Principal, validateAccessChange } from "../access/access-core";
+import { type Principal, scopeOf, validateAccessChange } from "../access/access-core";
 import { canAccessEmployee } from "../access/employee-scope";
 import { InvalidInputException, VersionConflictException } from "../access/exceptions";
 import { requiresSecondFactor } from "../access/principal.service";
@@ -88,6 +88,17 @@ export class EmployeesService {
     if (!dept) {
       throw new InvalidInputException([
         { path: "primaryDepartmentId", code: "invalid_department", message: "Unknown department" },
+      ]);
+    }
+    // A delegated admin without org-wide employees.create may only hire into their own departments,
+    // otherwise they could create employees they can never see or manage (D-050).
+    if (scopeOf(actor, "employees.create") !== "all" && !actor.departmentIds.includes(dept.id)) {
+      throw new InvalidInputException([
+        {
+          path: "primaryDepartmentId",
+          code: "department_out_of_scope",
+          message: "You can only invite employees into your own departments",
+        },
       ]);
     }
     const existing = await this.prisma.user.findUnique({ where: { email: input.email } });
@@ -229,6 +240,16 @@ export class EmployeesService {
         { path: "", code: "not_deactivated", message: "Employee is not deactivated" },
       ]);
     }
+    // Reactivation restores the target's stored access. A delegated admin may only do that when every
+    // grant, sensitive key and discount limit being restored is within their own authority (D-050).
+    const restored = await this.readAccess(emp.id, emp.isOwner);
+    const violations = validateAccessChange({
+      actor,
+      target: { employeeId: emp.id, isOwner: emp.isOwner },
+      before: { grants: [], sensitive: [], maxDiscountBps: 0 },
+      after: restored,
+    });
+    if (violations.length > 0) throw new ForbiddenException();
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: emp.userId },
       select: { passwordHash: true },
