@@ -1,0 +1,17 @@
+{
+  "name": "@ghar/consumer-web-esm",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Temporary check that a Vite-style browser build can import @ghar/contracts. Remove once apps/web (FE-001) imports it.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json --noEmit && esbuild src/check.ts --bundle --platform=browser --format=esm --outfile=dist/check.js --log-level=warning && node dist/check.js"
+  },
+  "dependencies": {
+    "@ghar/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

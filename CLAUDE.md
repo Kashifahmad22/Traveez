@@ -26,3 +26,9 @@ Travel-agency ERP for Ghar Beyond (India). Modular monolith: `apps/api` (NestJS)
 
 ## Commands (after ORC-001)
 `pnpm i` · `pnpm dev` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:int` · `pnpm e2e` · `docker compose up -d`
+
+## Git workflow (D-036)
+- Source of truth: https://github.com/Kashifahmad22/Traveez (`origin`). Work only in this repo; no disconnected copies or ZIP deliveries.
+- One branch per task: `feature/<task-id>-<slug>` (e.g. `feature/orc-003-auth-access`). Run `pnpm check` before every push.
+- Merge to `main` only through a reviewed PR with green CI. `main` must always be working and verified.
+- Never force-push, rewrite published history, or commit secrets (`.env*` is ignored; `.env.example` holds placeholders only).

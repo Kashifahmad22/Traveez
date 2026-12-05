@@ -9,3 +9,4 @@ coverage/
 .DS_Store
 # local object storage / db volumes
 .data/
+tooling/*/dist/

@@ -1,4 +1,12 @@
-// @ghar/contracts — shared Zod schemas, permission keys and API types.
-// Owned by the orchestrator. Populated in ORC-002 (see docs/API_CONTRACTS.md,
-// docs/RBAC_PERMISSION_MATRIX.md). Agents import from here; they do not edit it.
-export const CONTRACTS_VERSION = "0.0.0" as const;
+// @ghar/contracts: shared Zod schemas, the permission registry and API types.
+// Owned by the orchestrator (D-004). Frontend and backend import from here; they do not edit it.
+// Specs: docs/API_CONTRACTS.md, docs/RBAC_PERMISSION_MATRIX.md, docs/EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md
+
+export const CONTRACTS_VERSION = "0.1.0" as const;
+
+export * from "./permissions.js";
+export * from "./money.js";
+export * from "./common.js";
+export * from "./access.js";
+export * from "./me.js";
+export * from "./routes.js";
