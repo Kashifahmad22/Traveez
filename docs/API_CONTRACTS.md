@@ -96,6 +96,18 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
 
+## Implemented endpoints (ORC-003 + BE-005, PR #2): guard in brackets
+**Auth:** `POST /auth/login` [public] · `POST /auth/activate` [public] · `POST /auth/logout`, `GET /auth/csrf`, `POST /auth/totp/enroll/start|confirm`, `POST /auth/totp/verify` [authenticated, pending session allowed] · `POST /auth/password/change` [authenticated; revokes the user's other sessions] · `GET /me` [authenticated]
+**Employees:** `GET /employees` (page; `status`, `departmentId`, `q`) [employees.view, scoped] · `GET /employees/{id}` [employees.view] · `GET /employees/{id}/activation` [employees.view] · `PATCH /employees/{id}` [employees.edit; `managerId` must not create a cycle: 400 `self_manager`/`manager_cycle`, D-051] · `POST /employees/invite` [employees.create; below scope all only into the caller's departments, D-050] · `POST /employees/{id}/invitation/reissue` [employees.create] · `POST /employees/{id}/deactivate` [employees.edit] · `POST /employees/{id}/reactivate` [employees.edit; caller must be able to grant the restored access, D-050]
+**Access administration:** `GET/PUT /employees/{id}/access` [employees.view / employees.edit] · `POST /employees/{id}/access/preview` [employees.edit; dry run, returns diff + delegation violations + 2FA impact] · `POST /employees/{id}/access/apply-template` (`mode` merge|replace) [employees.edit] · `POST /employees/{id}/access/copy-from` [employees.edit + employees.view on source] · `GET /permission-templates`, `GET /permission-templates/{id}` [employees.view] · `POST /permission-templates`, `PUT /permission-templates/{id}` [owner] · `POST /permission-templates/{id}/reapply` [employees.edit; per-employee outcome; default targets limited to the caller's employees.edit scope]
+**Departments:** `GET /departments` (`includeArchived`) [employees.view] · `POST /departments` [employees.create at scope all] · `PATCH /departments/{id}` [employees.edit at scope all] · `POST /departments/{id}/archive` [employees.edit at scope all; refused while in use] · `GET /departments/{id}/members` (`page`, `pageSize` ≤ 100 → `departmentMembersPageSchema`) [employees.view, scoped; total counts visible members only] · `PUT /employees/{id}/departments` [employees.edit + delegation rule] · `GET /employees/{id}/departments/history` [employees.view]
+**Assignments:** `POST /assignments`, `POST /assignments/{id}/end`, `POST /assignments/{id}/transfer` [authenticated + `<module>.assign` with record scope, checked in service; non-owners never assign to themselves; below scope all the assignee must be in the caller's departments] · `POST /assignments/bulk-transfer` [`<module>.assign` at scope all] · `GET /assignments?resourceType&resourceId` [`<module>.view` with record scope; 404 outside it] · `GET /employees/{id}/assignments` (`resourceType`, `includeEnded`) [employees.view; only resource types whose `<module>.view` the caller holds]
+**Audit (read-only):** `GET /audit-logs` (cursor; `actorEmployeeId`, `employeeId`, `action`, `category`, `module`, `from`, `to`) [owner] · `GET /audit-logs/{id}` [owner]. No write routes exist; the table is append-only by trigger.
+**Access review:** `GET /access-review/employees/{id}` [owner] · `POST /access-review/employees/{id}/reviewed` [owner]
+**Ops:** `GET /health` [public]
+
+Query parameters are flat (`?status=ACTIVE&page=2`) because Express' simple query parser is used (D-047).
+
 ## Implemented in `@ghar/contracts` (ORC-002)
 | Area | Exports |
 |---|---|

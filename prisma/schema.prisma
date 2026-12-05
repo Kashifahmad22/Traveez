@@ -1,0 +1,446 @@
+// Ghar Beyond ERP — Prisma schema.
+// Scope of this revision (ORC-003 b / BE-002): organisation, identity and access only
+// (docs/DATABASE_DESIGN.md §1 organisation basics and §2, docs/EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md).
+//
+// Organisation isolation is enforced by the DATABASE, not only by application code:
+// every child row carries organizationId and references its parent through a composite
+// foreign key (parentId, organizationId) → parent(id, organizationId). A row can therefore never
+// point at a parent that belongs to another organisation (see test/db/org-isolation.db.spec.ts).
+//
+// Enum values are lowercase and identical to the permission registry in @ghar/contracts, so no
+// translation layer is needed between the database and the API contracts.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../apps/api/src/generated/prisma"
+  moduleFormat           = "cjs"
+  generatedFileExtension = "ts"
+  importFileExtension    = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums (mirror @ghar/contracts; a contracts test keeps them in sync)
+// ---------------------------------------------------------------------------
+
+enum BusinessStructure {
+  SOLE_PROPRIETORSHIP
+  PARTNERSHIP
+  LLP
+  PRIVATE_LIMITED
+  OTHER
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum PermissionModule {
+  dashboard
+  crm
+  customers
+  enquiries
+  followups
+  hotels
+  transport
+  suppliers
+  itineraries
+  quotations
+  bookings
+  operations
+  finance
+  gst
+  employees
+  reports
+  settings
+}
+
+enum PermissionAction {
+  view
+  create
+  edit
+  delete
+  approve
+  export
+  assign
+}
+
+enum RecordScope {
+  own
+  assigned
+  department
+  all
+}
+
+enum SensitivePermission {
+  supplier_costs
+  hotel_rates
+  transport_costs
+  margins
+  profit
+  financial_reports
+  customer_payments
+  supplier_payments
+}
+
+enum ResourceType {
+  CUSTOMER
+  ENQUIRY
+  HOTEL
+  TRANSPORT_VENDOR
+  SUPPLIER
+  BOOKING
+  ITINERARY
+  QUOTATION
+}
+
+enum AssignmentRole {
+  PRIMARY
+  SECONDARY
+  OPS
+}
+
+enum SessionState {
+  /// Password verified; TOTP code still required.
+  PENDING_TOTP
+  /// Password verified; user must enrol TOTP before any other access.
+  PENDING_TOTP_ENROLLMENT
+  /// Fully authenticated.
+  ACTIVE
+}
+
+// ---------------------------------------------------------------------------
+// Organisation
+// ---------------------------------------------------------------------------
+
+model Organization {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  legalName         String
+  tradeName         String
+  businessStructure BusinessStructure
+  contactEmail      String?
+  contactPhone      String?
+  website           String?
+  /// The single primary administrator (D-031). Unique: an organisation has at most one owner,
+  /// and a user can own at most one organisation.
+  ownerUserId       String?           @unique @db.Uuid
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+
+  /// Same-organisation ownership is enforced by a database trigger (migration 20261206000100):
+  /// a composite FK including `id` makes Prisma treat the primary key as relation-managed.
+  owner User? @relation("OrganizationOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  users                User[]
+  employees            Employee[]
+  departments          Department[]
+  memberships          DepartmentMembership[]
+  permissions          EmployeePermission[]
+  sensitivePermissions EmployeeSensitivePermission[]
+  templates            PermissionTemplate[]
+  templateItems        PermissionTemplateItem[]
+  templateSensitive    PermissionTemplateSensitive[]
+  assignments          ResourceAssignment[]
+  sessions             Session[]
+  totpCredentials      TotpCredential[]
+  invitations          UserInvitation[]
+  auditLogs            AuditLog[]
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+
+model User {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  organizationId     String     @db.Uuid
+  /// Stored lower-cased. Globally unique because login has no organisation selector.
+  email              String     @unique
+  phoneE164          String?
+  /// Argon2id hash. Null until the invited user activates their account.
+  passwordHash       String?
+  status             UserStatus @default(INVITED)
+  /// Incremented on every access change; sessions and the principal cache compare against it.
+  permissionsVersion Int        @default(0)
+  lastLoginAt        DateTime?  @db.Timestamptz(3)
+  createdAt          DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @db.Timestamptz(3)
+
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  ownedOrganization Organization? @relation("OrganizationOwner")
+
+  employee    Employee?
+  totp        TotpCredential?
+  sessions    Session[]
+  invitations UserInvitation[] @relation("InvitedUser")
+  auditLogs   AuditLog[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+}
+
+/// TOTP second factor. The secret is encrypted at the application layer (AES-256-GCM).
+model TotpCredential {
+  userId           String    @id @db.Uuid
+  organizationId   String    @db.Uuid
+  /// Confirmed secret (null until enrolment is confirmed).
+  secretEnc        Bytes?
+  /// Secret issued at enrolment start, awaiting the first valid code.
+  pendingSecretEnc Bytes?
+  pendingExpiresAt DateTime? @db.Timestamptz(3)
+  enabledAt        DateTime? @db.Timestamptz(3)
+  /// Last accepted time step; codes for this step or earlier are rejected (replay protection).
+  lastUsedStep     BigInt?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, organizationId])
+}
+
+/// Server-side session. Only the SHA-256 of the cookie token is stored.
+model Session {
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  organizationId     String       @db.Uuid
+  userId             String       @db.Uuid
+  /// Hex SHA-256 of the opaque cookie token (64 chars). The token itself is never stored.
+  tokenHash          String       @unique @db.Char(64)
+  state              SessionState
+  permissionsVersion Int
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  lastSeenAt         DateTime     @default(now()) @db.Timestamptz(3)
+  expiresAt          DateTime     @db.Timestamptz(3)
+  revokedAt          DateTime?    @db.Timestamptz(3)
+  revokedReason      String?
+  ip                 String?
+  userAgent          String?
+
+  user         User         @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+/// Single-use activation link for an invited employee. Only the token hash is stored.
+model UserInvitation {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  userId         String    @db.Uuid
+  tokenHash      String    @unique @db.Char(64)
+  expiresAt      DateTime  @db.Timestamptz(3)
+  usedAt         DateTime? @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3)
+  createdById    String    @db.Uuid
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  user         User         @relation("InvitedUser", fields: [userId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Employees & departments
+// ---------------------------------------------------------------------------
+
+model Department {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  name           String
+  code           String
+  /// Seeded defaults; can be renamed or archived but not deleted.
+  isSystem       Boolean   @default(false)
+  archivedAt     DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization     Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  memberships      DepartmentMembership[]
+  primaryEmployees Employee[]             @relation("PrimaryDepartment")
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, code])
+  @@unique([organizationId, name])
+}
+
+model Employee {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  organizationId      String    @db.Uuid
+  userId              String    @unique @db.Uuid
+  employeeCode        String?
+  name                String
+  designation         String?
+  primaryDepartmentId String?   @db.Uuid
+  managerId           String?   @db.Uuid
+  joinDate            DateTime? @db.Date
+  /// Max discount without approval, basis points (0 = none).
+  maxDiscountBps      Int       @default(0)
+  templateAppliedId   String?   @db.Uuid
+  createdAt           DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user              User                @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  primaryDepartment Department?         @relation("PrimaryDepartment", fields: [primaryDepartmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  manager           Employee?           @relation("Manager", fields: [managerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  reports           Employee[]          @relation("Manager")
+  templateApplied   PermissionTemplate? @relation(fields: [templateAppliedId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  memberships          DepartmentMembership[]
+  permissions          EmployeePermission[]
+  sensitivePermissions EmployeeSensitivePermission[]
+  assignments          ResourceAssignment[]          @relation("Assignee")
+  assignmentsMade      ResourceAssignment[]          @relation("Assigner")
+
+  @@unique([id, organizationId])
+  @@unique([userId, organizationId])
+  @@unique([organizationId, employeeCode])
+  @@index([organizationId, primaryDepartmentId])
+}
+
+/// Department membership; the primary department also has a row (isPrimary = true).
+model DepartmentMembership {
+  organizationId String   @db.Uuid
+  employeeId     String   @db.Uuid
+  departmentId   String   @db.Uuid
+  isPrimary      Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  department   Department   @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@id([employeeId, departmentId])
+  @@index([organizationId, departmentId])
+}
+
+// ---------------------------------------------------------------------------
+// Access grants (authoritative, per employee; D-020)
+// ---------------------------------------------------------------------------
+
+model EmployeePermission {
+  organizationId String           @db.Uuid
+  employeeId     String           @db.Uuid
+  module         PermissionModule
+  action         PermissionAction
+  scope          RecordScope
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([employeeId, module, action])
+}
+
+model EmployeeSensitivePermission {
+  organizationId String              @db.Uuid
+  employeeId     String              @db.Uuid
+  permission     SensitivePermission
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([employeeId, permission])
+}
+
+/// Presets only: applying a template COPIES its rows into the employee's grants.
+model PermissionTemplate {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  description    String   @default("")
+  maxDiscountBps Int      @default(0)
+  isSystem       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  organization Organization                  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  items        PermissionTemplateItem[]
+  sensitive    PermissionTemplateSensitive[]
+  employees    Employee[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+}
+
+model PermissionTemplateItem {
+  organizationId String           @db.Uuid
+  templateId     String           @db.Uuid
+  module         PermissionModule
+  action         PermissionAction
+  scope          RecordScope
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  template     PermissionTemplate @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([templateId, module, action])
+}
+
+model PermissionTemplateSensitive {
+  organizationId String              @db.Uuid
+  templateId     String              @db.Uuid
+  permission     SensitivePermission
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  template     PermissionTemplate @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([templateId, permission])
+}
+
+/// Who is responsible for which record. History is kept: ending an assignment sets unassignedAt.
+/// resourceId is polymorphic (no FK) because the target tables arrive in later phases.
+model ResourceAssignment {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @db.Uuid
+  resourceType   ResourceType
+  resourceId     String         @db.Uuid
+  employeeId     String         @db.Uuid
+  role           AssignmentRole @default(PRIMARY)
+  assignedById   String         @db.Uuid
+  assignedAt     DateTime       @default(now()) @db.Timestamptz(3)
+  unassignedAt   DateTime?      @db.Timestamptz(3)
+  reason         String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation("Assignee", fields: [employeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  assignedBy   Employee     @relation("Assigner", fields: [assignedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, resourceType, employeeId, unassignedAt])
+  @@index([organizationId, resourceType, resourceId])
+}
+
+// ---------------------------------------------------------------------------
+// Audit (append-only: UPDATE/DELETE are blocked by a trigger in the migrations)
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  actorUserId    String?  @db.Uuid
+  actorIp        String?
+  action         String
+  entityType     String
+  entityId       String?
+  before         Json?
+  after          Json?
+  reason         String?
+  requestId      String?
+  at             DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User?        @relation(fields: [actorUserId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, at(sort: Desc)])
+  @@index([organizationId, entityType, entityId])
+  @@index([organizationId, actorUserId, at(sort: Desc)])
+}

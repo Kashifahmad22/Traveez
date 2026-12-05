@@ -4,7 +4,7 @@ A business management platform for **Ghar Beyond**, an Indian travel agency that
 
 It covers the full customer journey (enquiry → itinerary → quotation PDF on WhatsApp → booking → instalment payments → GST invoicing) with **admin-controlled, backend-enforced employee access**. For example, sales staff never see supplier costs, and hotel and transport teams are isolated from each other.
 
-> Status: **Phase 1 – Foundation** in progress. ORC-001 (monorepo) is done; ORC-002 (shared contracts) is on `feature/orc-002-shared-contracts` awaiting review. No application features are implemented yet. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
+> Status: **Phase 1 – Foundation** in progress. ORC-001 and ORC-002 are merged; ORC-003 (authentication and employee access) is in draft PR #2. No application features are implemented yet. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
 
 ## Technology
 | Layer | Choice |
@@ -48,6 +48,19 @@ pnpm db:up                # Postgres :5432, Mailpit UI :8025, MinIO console :900
 pnpm check                # format check, lint, typecheck, tests, build
 ```
 
+### Database & Prisma
+```bash
+pnpm db:up                                   # local PostgreSQL 16 (or any disposable Postgres 16)
+export DATABASE_URL=postgresql://ghar:ghar_local_only@localhost:5432/ghar_erp
+pnpm --filter @ghar/api db:migrate:deploy    # apply prisma/migrations
+SEED_ORG_LEGAL_NAME="..." SEED_ORG_TRADE_NAME="..." SEED_OWNER_EMAIL=you@example.com SEED_OWNER_NAME="..." \
+  pnpm --filter @ghar/api build && pnpm --filter @ghar/api db:seed   # prints a one-time owner activation link
+pnpm test:db                                 # DB integration tests (they DROP and rebuild the schema)
+```
+The seed never creates a password: the owner activates through the single-use link (72 h). Re-running the seed is safe.
+
+**Blocked network note:** Prisma's CLI downloads its schema engine from `binaries.prisma.sh`. If your network blocks that host, client generation still works with `PRISMA_SCHEMA_ENGINE_BINARY` pointing at any executable that just fails (generation runs on bundled WASM), but migration generation and `migrate deploy` need the real engine. CI's `database` job is the authoritative migration check (decision D-041).
+
 ### Environment configuration
 All variables are listed in [`.env.example`](.env.example) with **local-development placeholders only**. Real secrets (session secret, field-encryption key, storage keys) must never be committed; production values come from the hosting provider's secret manager. `.env` and `.env.*` are git-ignored.
 
@@ -55,7 +68,8 @@ All variables are listed in [`.env.example`](.env.example) with **local-developm
 | Command | What it does |
 |---|---|
 | `pnpm check` | Everything CI runs: `format:check`, `lint`, `typecheck`, `test`, `build` |
-| `pnpm test` | Unit tests in all packages (Vitest) |
+| `pnpm test` | Unit tests in all packages (Vitest), no database needed |
+| `pnpm test:db` | API integration tests against PostgreSQL (`DATABASE_URL`, destructive) |
 | `pnpm lint` / `pnpm typecheck` / `pnpm build` | Individually |
 | `pnpm format` | Apply Prettier |
 | `pnpm db:up` / `pnpm db:down` | Start/stop local services |

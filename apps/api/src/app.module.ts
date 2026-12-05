@@ -1,0 +1,63 @@
+import { type DynamicModule, Module, type ModuleMetadata } from "@nestjs/common";
+import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { DiscoveryModule } from "@nestjs/core";
+import { LoggerModule } from "nestjs-pino";
+import type { Env } from "./config/env";
+import { AuthGuard } from "./access/auth.guard";
+import { AccessAdminModule } from "./access-admin/access-admin.module";
+import { AccessReviewModule } from "./access-review/access-review.module";
+import { AssignmentsModule } from "./assignments/assignments.module";
+import { AuthModule } from "./auth/auth.module";
+import { AuditLogsModule } from "./audit-logs/audit-logs.module";
+import { DatabaseModule } from "./db/database.module";
+import { DepartmentsModule } from "./departments/departments.module";
+import { EmployeesModule } from "./employees/employees.module";
+import { EnvModule } from "./config/env.module";
+import { RouteInventory } from "./access/route-inventory";
+import { ProblemFilter } from "./common/problem.filter";
+import { buildPinoHttpOptions } from "./logging/logger.config";
+import { HealthModule } from "./health/health.module";
+import type { DestinationStream } from "pino";
+
+export interface AppModuleOptions {
+  env: Env;
+  logStream?: DestinationStream;
+  /** Test-only feature modules (e.g. a controller with deliberately unguarded routes). */
+  extraModules?: NonNullable<ModuleMetadata["imports"]>;
+}
+
+@Module({})
+// eslint-disable-next-line @typescript-eslint/no-extraneous-class
+export class AppModule {
+  static register(options: AppModuleOptions): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        LoggerModule.forRoot({
+          pinoHttp: buildPinoHttpOptions({
+            env: options.env,
+            ...(options.logStream ? { logStream: options.logStream } : {}),
+          }),
+        }),
+        DiscoveryModule,
+        HealthModule,
+        ...(options.extraModules ?? []),
+        EnvModule.forRoot(options.env),
+        DatabaseModule,
+        AuthModule,
+        AccessAdminModule,
+        AssignmentsModule,
+        AccessReviewModule,
+        EmployeesModule,
+        DepartmentsModule,
+        AuditLogsModule,
+      ],
+      providers: [
+        // The single global guard: session, second factor, CSRF, permission (EMPLOYEE_ACCESS §8).
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_FILTER, useClass: ProblemFilter },
+        RouteInventory,
+      ],
+    };
+  }
+}
