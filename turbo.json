@@ -16,5 +16,6 @@
       "cache": false,
       "persistent": true
     }
-  }
+  },
+  "globalPassThroughEnv": ["PRISMA_SCHEMA_ENGINE_BINARY", "DATABASE_URL", "SHADOW_DATABASE_URL"]
 }

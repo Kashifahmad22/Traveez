@@ -29,4 +29,54 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      # Integration + authorization tests (Testcontainers / Postgres) are added in BE-001.
+
+  # Prisma migrations + database-backed integration tests against a real PostgreSQL 16.
+  # This is the authoritative migration check (D-041): the Prisma schema engine runs here.
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: ghar_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ghar_ci"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci_only_password@localhost:5432/ghar_ci
+      SHADOW_DATABASE_URL: postgresql://ci:ci_only_password@localhost:5432/ghar_ci_shadow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create shadow database
+        run: PGPASSWORD=ci_only_password psql -h localhost -U ci -d ghar_ci -c 'CREATE DATABASE ghar_ci_shadow'
+      - run: pnpm --filter @ghar/api db:generate
+      - name: Migrations match schema (prints pending SQL and fails if not)
+        working-directory: apps/api
+        run: |
+          set +e
+          pnpm exec prisma migrate diff --from-migrations ../../prisma/migrations --to-schema ../../prisma/schema.prisma --script > /tmp/pending.sql
+          code=$?
+          set -e
+          echo "----- BEGIN PENDING MIGRATION SQL -----"
+          cat /tmp/pending.sql
+          echo "----- END PENDING MIGRATION SQL -----"
+          # Guard against a silent no-op (empty output with an error exit code).
+          if [ "$code" -ne 0 ]; then echo "migrate diff failed with exit $code"; exit 1; fi
+          if grep -qE '^(CREATE|ALTER|DROP)' /tmp/pending.sql; then echo "Schema has changes without a migration"; exit 1; fi
+      - name: Apply migrations
+        run: pnpm --filter @ghar/api db:migrate:deploy
+      - name: Verify tables exist
+        run: PGPASSWORD=ci_only_password psql -h localhost -U ci -d ghar_ci -c '\dt'
+      - name: Database integration tests
+        run: pnpm --filter @ghar/api test:db
