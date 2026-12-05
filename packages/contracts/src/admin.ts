@@ -9,6 +9,7 @@ import {
   idSchema,
   instantSchema,
   pageQuerySchema,
+  pageResultSchema,
 } from "./common.js";
 import {
   departmentMembershipSchema,
@@ -132,6 +133,13 @@ export const departmentMemberSchema = z.strictObject({
   status: userStatusSchema,
   isPrimary: z.boolean(),
 });
+
+export type DepartmentMember = z.infer<typeof departmentMemberSchema>;
+/** GET /departments/:id/members?page=&pageSize= — bounded (pageSize ≤ 100), ordered by name then id. */
+export const departmentMembersQuerySchema = pageQuerySchema;
+/** `total` counts only members inside the caller's employees.view scope. */
+export const departmentMembersPageSchema = pageResultSchema(departmentMemberSchema);
+export type DepartmentMembersPage = z.infer<typeof departmentMembersPageSchema>;
 
 export const membershipHistoryEntrySchema = z.strictObject({
   at: instantSchema,

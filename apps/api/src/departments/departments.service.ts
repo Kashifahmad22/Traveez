@@ -2,21 +2,22 @@ import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { createDepartmentRequestSchema, updateDepartmentRequestSchema } from "@ghar/contracts";
 import {
   type Department,
+  type DepartmentMembersPage,
   type FieldError,
+  type PageQuery,
   departmentMemberSchema,
   departmentSchema,
 } from "@ghar/contracts";
 import type { z } from "zod";
-import { type Principal } from "../access/access-core";
+import { type Principal, scopeOf } from "../access/access-core";
 import { employeeScopeWhere } from "../access/employee-scope";
-import { InvalidInputException } from "../access/exceptions";
+import { InvalidInputException, PermissionDeniedException } from "../access/exceptions";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 
 type CreateDepartmentRequest = z.output<typeof createDepartmentRequestSchema>;
 type UpdateDepartmentRequest = z.output<typeof updateDepartmentRequestSchema>;
-type DepartmentMember = z.output<typeof departmentMemberSchema>;
 
 export interface Meta {
   ip?: string | undefined;
@@ -53,6 +54,14 @@ export class DepartmentsService {
   ) {}
 
   /** Org-scoped lookup; missing and other-organisation both 404. */
+  /**
+   * Departments are organisation-wide structure: creating, renaming or archiving one changes what
+   * every department-scoped grant means. A delegated admin needs the key at scope "all" (D-050).
+   */
+  private assertOrgWide(p: Principal, key: "employees.create" | "employees.edit"): void {
+    if (scopeOf(p, key) !== "all") throw new PermissionDeniedException(key);
+  }
+
   private async loadDepartment(organizationId: string, id: string): Promise<DepartmentRow> {
     const d = await this.prisma.department.findFirst({ where: { id, organizationId } });
     if (!d) throw new NotFoundException();
@@ -101,6 +110,7 @@ export class DepartmentsService {
   }
 
   async create(p: Principal, input: CreateDepartmentRequest, meta: Meta): Promise<Department> {
+    this.assertOrgWide(p, "employees.create");
     const org = p.organizationId;
     const dup = await this.duplicateErrors(org, input);
     if (dup.length > 0) throw new InvalidInputException(dup);
@@ -136,6 +146,7 @@ export class DepartmentsService {
     input: UpdateDepartmentRequest,
     meta: Meta,
   ): Promise<Department> {
+    this.assertOrgWide(p, "employees.edit");
     const org = p.organizationId;
     const current = await this.loadDepartment(org, id);
     const dup = await this.duplicateErrors(org, input, id);
@@ -187,6 +198,7 @@ export class DepartmentsService {
    * Archiving an already archived department is a no-op that returns the current state.
    */
   async archive(p: Principal, id: string, reason: string, meta: Meta): Promise<Department> {
+    this.assertOrgWide(p, "employees.edit");
     const org = p.organizationId;
     const current = await this.loadDepartment(org, id);
     if (current.archivedAt !== null) return toDepartment(current);
@@ -230,30 +242,45 @@ export class DepartmentsService {
     return toDepartment(archived);
   }
 
-  /** Members the caller may see (employees.view record scope applied to the employee). */
-  async members(p: Principal, id: string): Promise<DepartmentMember[]> {
+  /**
+   * Members the caller may see, one bounded page at a time. The employees.view record scope is part
+   * of the WHERE clause, so out-of-scope members are neither returned nor counted in `total`.
+   */
+  async members(p: Principal, id: string, query: PageQuery): Promise<DepartmentMembersPage> {
     const dept = await this.loadDepartment(p.organizationId, id);
-    const rows = await this.prisma.departmentMembership.findMany({
-      where: {
-        organizationId: p.organizationId,
-        departmentId: dept.id,
-        employee: employeeScopeWhere(p, "employees.view") as Prisma.EmployeeWhereInput,
-      },
-      include: {
-        employee: {
-          select: { id: true, name: true, user: { select: { email: true, status: true } } },
+    const where: Prisma.DepartmentMembershipWhereInput = {
+      organizationId: p.organizationId,
+      departmentId: dept.id,
+      employee: employeeScopeWhere(p, "employees.view") as Prisma.EmployeeWhereInput,
+    };
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.departmentMembership.count({ where }),
+      this.prisma.departmentMembership.findMany({
+        where,
+        include: {
+          employee: {
+            select: { id: true, name: true, user: { select: { email: true, status: true } } },
+          },
         },
-      },
-      orderBy: { employee: { name: "asc" } },
-    });
-    return rows.map((m) =>
-      departmentMemberSchema.parse({
-        employeeId: m.employee.id,
-        name: m.employee.name,
-        email: m.employee.user.email,
-        status: m.employee.user.status,
-        isPrimary: m.isPrimary,
+        // Name alone is not unique; the id tie-break keeps page boundaries stable.
+        orderBy: [{ employee: { name: "asc" } }, { employeeId: "asc" }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
       }),
-    );
+    ]);
+    return {
+      items: rows.map((m) =>
+        departmentMemberSchema.parse({
+          employeeId: m.employee.id,
+          name: m.employee.name,
+          email: m.employee.user.email,
+          status: m.employee.user.status,
+          isPrimary: m.isPrimary,
+        }),
+      ),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
   }
 }

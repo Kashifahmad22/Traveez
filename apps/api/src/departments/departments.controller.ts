@@ -13,12 +13,13 @@ import {
   Req,
 } from "@nestjs/common";
 import type { Request } from "express";
-import type { departmentMemberSchema } from "@ghar/contracts";
 import {
   type Department,
   archiveDepartmentRequestSchema,
   createDepartmentRequestSchema,
+  type DepartmentMembersPage,
   departmentListQuerySchema,
+  departmentMembersQuerySchema,
   updateDepartmentRequestSchema,
 } from "@ghar/contracts";
 import type { z } from "zod";
@@ -27,8 +28,6 @@ import type { RequestAuth } from "../access/principal.service";
 import { Auth, type AuthedRequest } from "../access/request-auth.decorator";
 import { ZodPipe } from "../common/zod.pipe";
 import { DepartmentsService, type Meta } from "./departments.service";
-
-type DepartmentMember = z.output<typeof departmentMemberSchema>;
 
 function meta(req: Request): Meta {
   const id = (req as AuthedRequest).id;
@@ -89,7 +88,12 @@ export class DepartmentsController {
 
   @Get(":id/members")
   @Requires("employees.view")
-  members(@Auth() a: RequestAuth, @Param("id", uuid) id: string): Promise<DepartmentMember[]> {
-    return this.departments.members(a.principal, id);
+  members(
+    @Auth() a: RequestAuth,
+    @Param("id", uuid) id: string,
+    @Query(ZodPipe(departmentMembersQuerySchema))
+    query: z.output<typeof departmentMembersQuerySchema>,
+  ): Promise<DepartmentMembersPage> {
+    return this.departments.members(a.principal, id, query);
   }
 }

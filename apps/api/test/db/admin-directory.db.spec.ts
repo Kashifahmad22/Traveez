@@ -345,17 +345,20 @@ describe("departments", () => {
 
   it("members list only shows employees the caller can see", async () => {
     const owners = await owner.get(`/api/v1/departments/${DEPT.SALES}/members`);
-    expect(owners.body.map((m: { employeeId: string }) => m.employeeId).sort()).toEqual(
+    expect(owners.body.items.map((m: { employeeId: string }) => m.employeeId).sort()).toEqual(
       [E.A1.employeeId, E.D1.employeeId, E.SX.employeeId].sort(),
     );
     const dept = await B.D1.get(`/api/v1/departments/${DEPT.SALES}/members`);
-    expect(dept.body.map((m: { employeeId: string }) => m.employeeId).sort()).toEqual(
+    expect(dept.body.items.map((m: { employeeId: string }) => m.employeeId).sort()).toEqual(
       [E.A1.employeeId, E.D1.employeeId, E.SX.employeeId].sort(),
     );
     const own = await B.A1.get(`/api/v1/departments/${DEPT.SALES}/members`);
-    expect(own.body.map((m: { employeeId: string }) => m.employeeId)).toEqual([E.A1.employeeId]);
+    expect(own.body.items.map((m: { employeeId: string }) => m.employeeId)).toEqual([
+      E.A1.employeeId,
+    ]);
+    expect(own.body.total).toBe(1);
     const hidden = await B.D1.get(`/api/v1/departments/${DEPT.HOTELS}/members`);
-    expect(hidden.body).toEqual([]);
+    expect(hidden.body).toEqual({ items: [], page: 1, pageSize: 25, total: 0 });
     const missing = await B.D1.get(`/api/v1/departments/${UNKNOWN_ID}/members`);
     expect(missing.status).toBe(404);
   });
