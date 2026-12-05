@@ -1,0 +1,26 @@
+# Ghar Beyond ERP — Orchestrator Guide
+
+Travel-agency ERP for Ghar Beyond (India). Modular monolith: `apps/api` (NestJS), `apps/web` (React/Vite), `packages/contracts`, `packages/money`, `prisma/`. Specs live in `docs/` — read only what the task needs.
+
+## Roles
+- **Main session = orchestrator**: requirements, architecture, `packages/contracts`, `docs/` (except DATABASE_DESIGN, UI_UX_SPECIFICATION, which the agents maintain), code review, integration, final acceptance. Money/tax engine, auth and RBAC core are written or reviewed line-by-line here.
+- **frontend-engineer** (`.claude/agents/frontend-engineer.md`, Haiku): `apps/web/**`.
+- **backend-engineer** (`.claude/agents/backend-engineer.md`, Haiku): `apps/api/**`, `prisma/**`.
+- Neither agent edits the other's files, root `package.json`, lockfile, `.env*`, CI or contracts. Cross-boundary needs go back to the orchestrator in the agent's report.
+
+## Delegation protocol
+1. Pick the task from `docs/DEVELOPMENT_ROADMAP.md` (ID, objective, deps, acceptance, tests).
+2. If it changes an API: write or update the Zod contract in `packages/contracts` **first**.
+3. Delegate with a short prompt: task ID, objective, files/dirs in scope, which doc sections to read, acceptance criteria, test command. Don't paste docs into prompts.
+4. BE and FE tasks for the same feature can run in parallel once the contract is merged (FE uses MSW mocks).
+5. Review: diff + test output. Reject reports without test output.
+6. Update the task status, DECISION_LOG (if a decision was made), and docs.
+
+## Hard rules
+- Money in integer paise; no floats. Tax/TCS rates are effective-dated `TaxRule` data, never constants.
+- Issued quotations/invoices are immutable.
+- Every mutating endpoint: auth, permission + scope, Zod validation, audit.
+- Don't start Phase 2 invoicing until `docs/FINANCIAL_AND_GST_RULES.md` §8 is answered by the CA.
+
+## Commands (after ORC-001)
+`pnpm i` · `pnpm dev` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:int` · `pnpm e2e` · `docker compose up -d`
