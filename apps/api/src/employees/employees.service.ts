@@ -8,7 +8,8 @@ import {
   employeeAccessConfigSchema,
   isEmptyChange,
 } from "@ghar/contracts";
-import { canAccessRecord, type Principal, validateAccessChange } from "../access/access-core";
+import { type Principal, validateAccessChange } from "../access/access-core";
+import { canAccessEmployee } from "../access/employee-scope";
 import { InvalidInputException, VersionConflictException } from "../access/exceptions";
 import { requiresSecondFactor } from "../access/principal.service";
 import { AuditService } from "../audit/audit.service";
@@ -59,14 +60,7 @@ export class EmployeesService {
       },
     });
     if (!emp) throw new NotFoundException();
-    const visible = canAccessRecord(p, key, {
-      organizationId: emp.organizationId,
-      // An employee "owns" their own profile record; department = their primary department.
-      ownerId: emp.id,
-      createdById: null,
-      departmentId: emp.primaryDepartmentId,
-      activeAssigneeIds: [],
-    });
+    const visible = canAccessEmployee(p, key, emp);
     if (!visible) throw new NotFoundException();
     return { ...emp, isOwner: emp.user.ownedOrganization?.id === emp.organizationId };
   }
