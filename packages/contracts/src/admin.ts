@@ -116,6 +116,13 @@ export const updateDepartmentRequestSchema = z
     reason,
   })
   .refine((r) => r.name !== undefined || r.code !== undefined, { error: "Nothing to update" });
+/** GET /departments?includeArchived=true|false (default false). */
+export const departmentListQuerySchema = z.strictObject({
+  includeArchived: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+});
 export const archiveDepartmentRequestSchema = z.strictObject({ reason });
 
 export const departmentMemberSchema = z.strictObject({
