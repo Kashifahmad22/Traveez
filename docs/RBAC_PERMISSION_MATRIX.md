@@ -64,4 +64,4 @@ The Owner/Admin has no template and holds everything implicitly. "Operations V/*
 Hotel/transport "assigned hotels / vendors" use `ResourceAssignment`; managers get `assigned` scope, so each sees only the hotels or vendors the admin assigned to them unless widened.
 
 ## Test generation
-`apps/api/test/authz/matrix.spec.ts` (BE-004) loads the route inventory (route → required key) and the fixture employees from EMPLOYEE_ACCESS §11, and asserts allow or deny for every (fixture, route) pair. A route missing from the inventory fails the test.
+`apps/api/test/authz/matrix.spec.ts` (scaffolded in ORC-003 (d), completed in ORC-004) loads the route inventory (route → required key) and the fixture employees from EMPLOYEE_ACCESS §11, and asserts allow or deny for every (fixture, route) pair. A route missing from the inventory fails the test.
