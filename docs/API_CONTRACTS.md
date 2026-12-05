@@ -96,6 +96,10 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
 
+## Implemented endpoints (ORC-003, PR #2)
+`POST /auth/login` · `POST /auth/logout` · `GET /auth/csrf` · `POST /auth/totp/enroll/start` · `POST /auth/totp/enroll/confirm` · `POST /auth/totp/verify` · `POST /auth/activate` · `GET /me` · `POST /employees/invite` [employees.create] · `POST /employees/{id}/deactivate` [employees.edit] · `GET /employees/{id}/access` [employees.view] · `PUT /employees/{id}/access` [employees.edit] · `GET /health`.
+Not yet implemented from the Phase 1 list: departments CRUD, templates CRUD/apply/re-apply, copy-from, assignments, audit-log viewer, access review, password change, settings (BE-005).
+
 ## Implemented in `@ghar/contracts` (ORC-002)
 | Area | Exports |
 |---|---|

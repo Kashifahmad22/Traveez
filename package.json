@@ -14,7 +14,8 @@
     "format:check": "prettier --check .",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "db:up": "docker compose up -d",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "test:db": "pnpm --filter @ghar/api test:db"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
