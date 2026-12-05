@@ -294,6 +294,54 @@ export class AuthService {
     });
   }
 
+  /**
+   * Changes the caller's own password. Verifies the current password (throttled like login), stores a
+   * new Argon2id hash, and revokes every OTHER session of the user. The current session survives.
+   */
+  async changePassword(
+    auth: { userId: string; organizationId: string; sessionId: string; email: string },
+    currentPassword: string,
+    newPassword: string,
+    meta: ClientMeta,
+  ): Promise<void> {
+    const ip = meta.ip ?? "unknown";
+    const wait = this.loginThrottle.check(auth.email, ip, Date.now());
+    if (wait !== null) throw new TooManyRequestsException(wait);
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: auth.userId },
+      select: { passwordHash: true },
+    });
+    if (!user.passwordHash || !(await verifyPassword(user.passwordHash, currentPassword))) {
+      this.loginThrottle.recordFailure(auth.email, ip, Date.now());
+      throw new InvalidInputException([
+        {
+          path: "currentPassword",
+          code: "invalid_password",
+          message: "Current password is incorrect",
+        },
+      ]);
+    }
+    this.loginThrottle.recordSuccess(auth.email);
+    const passwordHash = await hashPassword(newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: auth.userId }, data: { passwordHash } });
+      const others = await tx.session.updateMany({
+        where: { userId: auth.userId, revokedAt: null, NOT: { id: auth.sessionId } },
+        data: { revokedAt: new Date(), revokedReason: "password_changed" },
+      });
+      await this.audit.record(tx, {
+        organizationId: auth.organizationId,
+        actorUserId: auth.userId,
+        actorIp: meta.ip,
+        action: "PASSWORD_CHANGED",
+        entityType: "User",
+        entityId: auth.userId,
+        after: { otherSessionsRevoked: others.count },
+        requestId: meta.requestId,
+      });
+    });
+  }
+
   /** Invited employee sets their password with the single-use activation token. */
   async activate(token: string, password: string, meta: ClientMeta): Promise<void> {
     const invite = await this.prisma.userInvitation.findUnique({

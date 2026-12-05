@@ -4,6 +4,7 @@ import {
   type CurrentUser,
   type LoginResponse,
   activateAccountRequestSchema,
+  changePasswordRequestSchema,
   loginRequestSchema,
   totpEnrollmentConfirmRequestSchema,
   totpVerifyRequestSchema,
@@ -144,6 +145,28 @@ export class AuthController {
       clientMeta(req),
     );
     setAuthCookies(res, this.env, s.token, s.csrf, s.expiresAt);
+    return { ok: true };
+  }
+
+  @Post("auth/password/change")
+  @HttpCode(200)
+  @Authenticated()
+  async changePassword(
+    @Auth() a: RequestAuth,
+    @Body(ZodPipe(changePasswordRequestSchema)) body: z.output<typeof changePasswordRequestSchema>,
+    @Req() req: Request,
+  ): Promise<{ ok: true }> {
+    await this.auth.changePassword(
+      {
+        userId: a.principal.userId,
+        organizationId: a.principal.organizationId,
+        sessionId: a.sessionId,
+        email: a.email,
+      },
+      body.currentPassword,
+      body.newPassword,
+      clientMeta(req),
+    );
     return { ok: true };
   }
 

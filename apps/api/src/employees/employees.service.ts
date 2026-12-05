@@ -16,7 +16,7 @@ import { AuditService } from "../audit/audit.service";
 import { SessionService } from "../auth/session.service";
 import { ENV } from "../config/env.token";
 import type { Env } from "../config/env";
-import { PrismaService } from "../db/prisma.service";
+import { PrismaService, type Tx } from "../db/prisma.service";
 import type {
   PermissionAction,
   PermissionModule,
@@ -45,7 +45,7 @@ export class EmployeesService {
    * Loads a target employee and applies record scope for `key`. Out of scope (or another
    * organisation, or non-existent) all produce the same NotFoundException (consistent 404).
    */
-  private async loadScoped(p: Principal, key: PermissionKey, employeeId: string) {
+  async loadScoped(p: Principal, key: PermissionKey, employeeId: string) {
     const emp = await this.prisma.employee.findFirst({
       where: { id: employeeId, organizationId: p.organizationId },
       include: {
@@ -192,6 +192,96 @@ export class EmployeesService {
     });
   }
 
+  // ---- Reactivate / re-issue invitation ----------------------------------------
+
+  /** Issues a fresh single-use activation link, revoking any unused one. Caller provides the transaction. */
+  private async issueInvitation(
+    tx: Tx,
+    organizationId: string,
+    userId: string,
+    createdById: string,
+  ) {
+    await tx.userInvitation.updateMany({
+      where: { userId, usedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    const token = generateToken();
+    const expiresAt = new Date(Date.now() + ACTIVATION_TTL_MS);
+    await tx.userInvitation.create({
+      data: { organizationId, userId, tokenHash: hashToken(token), expiresAt, createdById },
+    });
+    return {
+      activationUrl: `${this.env.APP_ORIGIN.replace(/\/$/, "")}/activate#token=${token}`,
+      activationExpiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  /**
+   * DEACTIVATED → ACTIVE when the employee already has a password (they log in again; no sessions
+   * survived deactivation), otherwise → INVITED with a fresh activation link. Grants are untouched:
+   * whatever access they had is restored exactly (visible in the access review).
+   */
+  async reactivate(actor: Principal, employeeId: string, reason: string, meta: Meta) {
+    const emp = await this.loadScoped(actor, "employees.edit", employeeId);
+    if (emp.isOwner || emp.id === actor.employeeId) throw new ForbiddenException();
+    if (emp.user.status !== "DEACTIVATED") {
+      throw new InvalidInputException([
+        { path: "", code: "not_deactivated", message: "Employee is not deactivated" },
+      ]);
+    }
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: emp.userId },
+      select: { passwordHash: true },
+    });
+    const next = user.passwordHash ? "ACTIVE" : "INVITED";
+    return this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: emp.userId },
+        data: { status: next, permissionsVersion: { increment: 1 } },
+      });
+      const link =
+        next === "INVITED"
+          ? await this.issueInvitation(tx, emp.organizationId, emp.userId, actor.userId)
+          : undefined;
+      await this.audit.record(tx, {
+        organizationId: actor.organizationId,
+        actorUserId: actor.userId,
+        actorIp: meta.ip,
+        action: "EMPLOYEE_REACTIVATED",
+        entityType: "Employee",
+        entityId: emp.id,
+        before: { status: "DEACTIVATED" },
+        after: { status: next },
+        reason,
+        requestId: meta.requestId,
+      });
+      return { status: next as "ACTIVE" | "INVITED", ...(link ?? {}) };
+    });
+  }
+
+  /** New activation link for an employee who has not activated yet (old link revoked). */
+  async reissueInvitation(actor: Principal, employeeId: string, meta: Meta) {
+    const emp = await this.loadScoped(actor, "employees.create", employeeId);
+    if (emp.user.status !== "INVITED") {
+      throw new InvalidInputException([
+        { path: "", code: "not_invited", message: "Employee has already activated" },
+      ]);
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const link = await this.issueInvitation(tx, emp.organizationId, emp.userId, actor.userId);
+      await this.audit.record(tx, {
+        organizationId: actor.organizationId,
+        actorUserId: actor.userId,
+        actorIp: meta.ip,
+        action: "EMPLOYEE_INVITATION_REISSUED",
+        entityType: "Employee",
+        entityId: emp.id,
+        requestId: meta.requestId,
+      });
+      return { employeeId: emp.id, userId: emp.userId, ...link };
+    });
+  }
+
   // ---- Access configuration -------------------------------------------------
 
   async getAccess(actor: Principal, employeeId: string): Promise<EmployeeAccessConfig> {
@@ -199,7 +289,7 @@ export class EmployeesService {
     return this.readAccess(emp.id, emp.isOwner);
   }
 
-  private async readAccess(employeeId: string, isOwner: boolean): Promise<EmployeeAccessConfig> {
+  async readAccess(employeeId: string, isOwner: boolean): Promise<EmployeeAccessConfig> {
     const e = await this.prisma.employee.findUniqueOrThrow({
       where: { id: employeeId },
       include: {
@@ -250,8 +340,33 @@ export class EmployeesService {
     meta: Meta,
   ): Promise<EmployeeAccessConfig> {
     const emp = await this.loadScoped(actor, "employees.edit", employeeId);
+    return this.applyAccessChange(actor, emp, { ...input, source: "explicit" }, meta);
+  }
+
+  /**
+   * THE single code path for every access change (explicit edit, template apply/re-apply, copy):
+   * optimistic version, delegation guard, transactional replace + version bump + audit, and session
+   * revocation when a second factor becomes mandatory. `expectedPermissionsVersion: null` means
+   * "current version" (used by bulk re-apply, which re-reads each employee inside this call).
+   */
+  async applyAccessChange(
+    actor: Principal,
+    emp: { id: string; userId: string; organizationId: string; isOwner: boolean },
+    input: {
+      grants: PermissionGrant[];
+      sensitive: SensitivePermission[];
+      maxDiscountBps: number;
+      expectedPermissionsVersion: number | null;
+      reason: string;
+      source: "explicit" | "template" | "copy";
+      templateAppliedId?: string | null;
+      sourceRef?: string;
+    },
+    meta: Meta,
+  ): Promise<EmployeeAccessConfig> {
     const before = await this.readAccess(emp.id, emp.isOwner);
-    if (before.permissionsVersion !== input.expectedPermissionsVersion) {
+    const expected = input.expectedPermissionsVersion ?? before.permissionsVersion;
+    if (before.permissionsVersion !== expected) {
       throw new VersionConflictException(String(before.permissionsVersion));
     }
     const after = {
@@ -267,7 +382,7 @@ export class EmployeesService {
     });
     if (violations.length > 0) throw new ForbiddenException();
     const change = diffAccess(before, after);
-    if (isEmptyChange(change)) return before;
+    if (isEmptyChange(change) && input.templateAppliedId === undefined) return before;
 
     const needed2faBefore = requiresSecondFactor(toPrincipalShape(before));
     const needs2faAfter = requiresSecondFactor(toPrincipalShape(after));
@@ -275,7 +390,7 @@ export class EmployeesService {
     await this.prisma.$transaction(async (tx) => {
       // Optimistic lock at the database: only succeeds if nobody changed access since we read it.
       const bumped = await tx.user.updateMany({
-        where: { id: emp.userId, permissionsVersion: input.expectedPermissionsVersion },
+        where: { id: emp.userId, permissionsVersion: expected },
         data: { permissionsVersion: { increment: 1 } },
       });
       if (bumped.count !== 1)
@@ -308,7 +423,12 @@ export class EmployeesService {
       }
       await tx.employee.update({
         where: { id: emp.id },
-        data: { maxDiscountBps: input.maxDiscountBps },
+        data: {
+          maxDiscountBps: input.maxDiscountBps,
+          ...(input.templateAppliedId !== undefined
+            ? { templateAppliedId: input.templateAppliedId }
+            : {}),
+        },
       });
       let revoked = 0;
       if (!needed2faBefore && needs2faAfter) {
@@ -336,6 +456,11 @@ export class EmployeesService {
           maxDiscountBps: input.maxDiscountBps,
           change,
           sessionsRevoked: revoked,
+          source: input.source,
+          ...(input.sourceRef ? { sourceRef: input.sourceRef } : {}),
+          ...(input.templateAppliedId !== undefined
+            ? { templateAppliedId: input.templateAppliedId }
+            : {}),
         },
         reason: input.reason,
         requestId: meta.requestId,

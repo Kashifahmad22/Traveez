@@ -4,8 +4,13 @@ import { DiscoveryModule } from "@nestjs/core";
 import { LoggerModule } from "nestjs-pino";
 import type { Env } from "./config/env";
 import { AuthGuard } from "./access/auth.guard";
+import { AccessAdminModule } from "./access-admin/access-admin.module";
+import { AccessReviewModule } from "./access-review/access-review.module";
+import { AssignmentsModule } from "./assignments/assignments.module";
 import { AuthModule } from "./auth/auth.module";
+import { AuditLogsModule } from "./audit-logs/audit-logs.module";
 import { DatabaseModule } from "./db/database.module";
+import { DepartmentsModule } from "./departments/departments.module";
 import { EmployeesModule } from "./employees/employees.module";
 import { EnvModule } from "./config/env.module";
 import { RouteInventory } from "./access/route-inventory";
@@ -40,7 +45,12 @@ export class AppModule {
         EnvModule.forRoot(options.env),
         DatabaseModule,
         AuthModule,
+        AccessAdminModule,
+        AssignmentsModule,
+        AccessReviewModule,
         EmployeesModule,
+        DepartmentsModule,
+        AuditLogsModule,
       ],
       providers: [
         // The single global guard: session, second factor, CSRF, permission (EMPLOYEE_ACCESS §8).

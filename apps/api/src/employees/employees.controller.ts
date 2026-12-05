@@ -16,6 +16,8 @@ import {
   type EmployeeAccessConfig,
   deactivateEmployeeRequestSchema,
   inviteEmployeeRequestSchema,
+  reactivateEmployeeRequestSchema,
+  reactivateEmployeeResponseSchema,
   updateEmployeeAccessRequestSchema,
 } from "@ghar/contracts";
 import type { z } from "zod";
@@ -59,6 +61,28 @@ export class EmployeesController {
   ): Promise<{ ok: true }> {
     await this.employees.deactivate(a.principal, id, body.reason, meta(req));
     return { ok: true };
+  }
+
+  @Post(":id/reactivate")
+  @HttpCode(200)
+  @Requires("employees.edit")
+  async reactivate(
+    @Auth() a: RequestAuth,
+    @Param("id", uuid) id: string,
+    @Body(ZodPipe(reactivateEmployeeRequestSchema))
+    body: z.output<typeof reactivateEmployeeRequestSchema>,
+    @Req() req: Request,
+  ) {
+    return reactivateEmployeeResponseSchema.parse(
+      await this.employees.reactivate(a.principal, id, body.reason, meta(req)),
+    );
+  }
+
+  @Post(":id/invitation/reissue")
+  @HttpCode(200)
+  @Requires("employees.create")
+  reissue(@Auth() a: RequestAuth, @Param("id", uuid) id: string, @Req() req: Request) {
+    return this.employees.reissueInvitation(a.principal, id, meta(req));
   }
 
   @Get(":id/access")
