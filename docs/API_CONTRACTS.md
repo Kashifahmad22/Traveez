@@ -96,9 +96,17 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
 
-## Implemented endpoints (ORC-003, PR #2)
-`POST /auth/login` · `POST /auth/logout` · `GET /auth/csrf` · `POST /auth/totp/enroll/start` · `POST /auth/totp/enroll/confirm` · `POST /auth/totp/verify` · `POST /auth/activate` · `GET /me` · `POST /employees/invite` [employees.create] · `POST /employees/{id}/deactivate` [employees.edit] · `GET /employees/{id}/access` [employees.view] · `PUT /employees/{id}/access` [employees.edit] · `GET /health`.
-Not yet implemented from the Phase 1 list: departments CRUD, templates CRUD/apply/re-apply, copy-from, assignments, audit-log viewer, access review, password change, settings (BE-005).
+## Implemented endpoints (ORC-003 + BE-005, PR #2): guard in brackets
+**Auth:** `POST /auth/login` [public] · `POST /auth/activate` [public] · `POST /auth/logout`, `GET /auth/csrf`, `POST /auth/totp/enroll/start|confirm`, `POST /auth/totp/verify` [authenticated, pending session allowed] · `POST /auth/password/change` [authenticated; revokes the user's other sessions] · `GET /me` [authenticated]
+**Employees:** `GET /employees` (page; `status`, `departmentId`, `q`) [employees.view, scoped] · `GET /employees/{id}` [employees.view] · `GET /employees/{id}/activation` [employees.view] · `PATCH /employees/{id}` [employees.edit] · `POST /employees/invite` [employees.create] · `POST /employees/{id}/invitation/reissue` [employees.create] · `POST /employees/{id}/deactivate` [employees.edit] · `POST /employees/{id}/reactivate` [employees.edit]
+**Access administration:** `GET/PUT /employees/{id}/access` [employees.view / employees.edit] · `POST /employees/{id}/access/preview` [employees.edit; dry run, returns diff + delegation violations + 2FA impact] · `POST /employees/{id}/access/apply-template` (`mode` merge|replace) [employees.edit] · `POST /employees/{id}/access/copy-from` [employees.edit + employees.view on source] · `GET /permission-templates`, `GET /permission-templates/{id}` [employees.view] · `POST /permission-templates`, `PUT /permission-templates/{id}` [owner] · `POST /permission-templates/{id}/reapply` [employees.edit; per-employee outcome]
+**Departments:** `GET /departments` (`includeArchived`) [employees.view] · `POST /departments` [employees.create] · `PATCH /departments/{id}` [employees.edit] · `POST /departments/{id}/archive` [employees.edit; refused while in use] · `GET /departments/{id}/members` [employees.view, scoped] · `PUT /employees/{id}/departments` [employees.edit + delegation rule] · `GET /employees/{id}/departments/history` [employees.view]
+**Assignments:** `POST /assignments`, `POST /assignments/{id}/end`, `POST /assignments/{id}/transfer` [authenticated + `<module>.assign` with record scope, checked in service] · `POST /assignments/bulk-transfer` [`<module>.assign` at scope all] · `GET /assignments?resourceType&resourceId` [`<module>.view`] · `GET /employees/{id}/assignments` (`resourceType`, `includeEnded`) [employees.view]
+**Audit (read-only):** `GET /audit-logs` (cursor; `actorEmployeeId`, `employeeId`, `action`, `category`, `module`, `from`, `to`) [owner] · `GET /audit-logs/{id}` [owner]. No write routes exist; the table is append-only by trigger.
+**Access review:** `GET /access-review/employees/{id}` [owner] · `POST /access-review/employees/{id}/reviewed` [owner]
+**Ops:** `GET /health` [public]
+
+Query parameters are flat (`?status=ACTIVE&page=2`) because Express' simple query parser is used (D-047).
 
 ## Implemented in `@ghar/contracts` (ORC-002)
 | Area | Exports |
