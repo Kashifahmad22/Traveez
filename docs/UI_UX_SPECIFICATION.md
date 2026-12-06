@@ -1,6 +1,12 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.5 (6 Dec 2026, admin dashboard v1 display rules for FE-003; contract in PR #9). v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.6 (6 Dec 2026, FE-003 dashboard area implemented on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.6 (FE-003, implemented)
+- Home renders a "Dashboard" area (`apps/web/src/features/dashboard`) only when the user holds `dashboard.view`. Without it there is no request to `/dashboard/summary` and no area.
+- The response is parsed with `dashboardSummarySchema`. A failed or schema-invalid response shows the standard error view with retry; a 403 shows the standard forbidden view.
+- `team` renders as a section labelled with its scope (All employees, Your department, Employees assigned to you, Only you): headcount by status and invitations, as returned. `recentActivity` renders only when present: contract fields only, "System" for a null actor, and a link to the audit log (`/team/audit`).
+- Dashboard-only responses show the single empty-state message and nothing else. `generatedAt` is shown as "Updated" above the sections when at least one section is present.
 
 ## Changed in v0.5 (admin dashboard v1, contract D-059)
 - Dashboard figures come only from `GET /dashboard/summary` (`dashboardSummarySchema`). The response always has `generatedAt`; `team` is present only with `employees.view` and `recentActivity` only for the owner. A section that is absent is not shown at all: no card, no heading, no placeholder.

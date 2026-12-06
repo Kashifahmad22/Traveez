@@ -25,7 +25,8 @@ import {
  *  6 the employee cannot reach a restricted route or API operation
  *  7 revoking removes access after the /me refresh
  *  8 an assignment alone does not grant module access
- *  9 a delegated admin cannot grant beyond their own delegation
+ *  9 the dashboard shows the owner's figures and only granted sections to the employee
+ * 10 a delegated admin cannot grant beyond their own delegation
  */
 
 test.describe.configure({ mode: "serial" });
@@ -302,7 +303,141 @@ test("8. an assignment alone does not grant module access", async () => {
   expect([403, 404]).toContain(resourceRead.status());
 });
 
-test("9. a delegated admin cannot grant beyond their own delegation", async ({ browser }) => {
+test("9. the dashboard shows the owner's figures and only the sections the employee may see", async () => {
+  // Owner: team figures and recent activity come from the API; the UI shows the same numbers.
+  await ownerPage.goto("/");
+  const dashboard = ownerPage.getByRole("region", { name: "Dashboard" });
+  await expect(dashboard).toBeVisible();
+  const summaryRes = await api(ownerPage, "GET", "/dashboard/summary");
+  expect(summaryRes.ok()).toBeTruthy();
+  const summary = (await summaryRes.json()) as {
+    team?: { headcount: { total: number; active: number } };
+    recentActivity?: { items: unknown[] };
+  };
+  expect(summary.team).toBeDefined();
+  expect(summary.recentActivity).toBeDefined();
+
+  const team = dashboard.getByRole("region", { name: "Team" });
+  const figure = (label: string) =>
+    team.locator("dt", { hasText: label }).locator("xpath=following-sibling::dd");
+  await expect(figure("Total employees")).toHaveText(
+    (summary.team?.headcount.total ?? -1).toLocaleString("en-IN"),
+  );
+  await expect(figure("Active")).toHaveText(
+    (summary.team?.headcount.active ?? -1).toLocaleString("en-IN"),
+  );
+  const activity = dashboard.getByRole("region", { name: "Recent activity" });
+  await expect(activity.getByRole("link", { name: "View audit log" })).toHaveAttribute(
+    "href",
+    "/team/audit",
+  );
+  // The feed shows exactly the items the API returned (newest first, at most 10).
+  await expect(activity.getByRole("listitem")).toHaveCount(
+    summary.recentActivity?.items.length ?? -1,
+  );
+
+  // Employee: customers.view was revoked in step 7, so Home shows no dashboard area at all.
+  await employeePage.goto("/");
+  await expect(
+    employeePage.getByRole("heading", { name: `Welcome, ${EMPLOYEE.name}` }),
+  ).toBeVisible();
+  await expect(employeePage.getByRole("region", { name: "Dashboard" })).toHaveCount(0);
+
+  // The owner grants dashboard.view only: the employee gets the explicit empty state, no team figures.
+  const before = await readAccess(ownerPage, employeeId);
+  const grant = await api(ownerPage, "PUT", `/employees/${employeeId}/access`, {
+    grants: [{ module: "dashboard", action: "view", scope: "all" }],
+    sensitive: [],
+    maxDiscountBps: 0,
+    expectedPermissionsVersion: before.permissionsVersion,
+    reason: "E2E dashboard-only access",
+  });
+  expect(grant.ok()).toBeTruthy();
+
+  await employeePage.goto("/");
+  const limited = employeePage.getByRole("region", { name: "Dashboard" });
+  await expect(
+    limited.getByText(
+      "No dashboard sections are available with your current permissions. Ask your administrator if you need team figures.",
+    ),
+  ).toBeVisible();
+  await expect(employeePage.getByRole("heading", { name: "Recent activity" })).toHaveCount(0);
+  await expect(employeePage.getByRole("region", { name: "Team" })).toHaveCount(0);
+  const limitedSummary = await (await api(employeePage, "GET", "/dashboard/summary")).json();
+  expect(limitedSummary).toEqual({ generatedAt: expect.any(String) });
+  await expectBrowserStorageEmpty(employeePage);
+
+  // Department-scoped admin: an employee in another department exists, and the employee's dashboard
+  // counts only their own department, exactly as their GET /employees list does (same record scope).
+  const outsideDept = await api(ownerPage, "POST", "/departments", {
+    name: `E2E Outside ${RUN}`,
+    code: `E2E_OUT_${String(RUN).slice(-8)}`,
+  });
+  expect(outsideDept.ok()).toBeTruthy();
+  const { id: outsideDeptId } = (await outsideDept.json()) as { id: string };
+  const outsider = await api(ownerPage, "POST", "/employees/invite", {
+    name: "E2E Outside Employee",
+    email: `e2e-outside-${RUN}@example.test`,
+    primaryDepartmentId: outsideDeptId,
+  });
+  expect(outsider.ok()).toBeTruthy();
+
+  const scoped = await readAccess(ownerPage, employeeId);
+  const scopedGrant = await api(ownerPage, "PUT", `/employees/${employeeId}/access`, {
+    grants: [
+      { module: "dashboard", action: "view", scope: "all" },
+      { module: "employees", action: "view", scope: "department" },
+    ],
+    sensitive: [],
+    maxDiscountBps: 0,
+    expectedPermissionsVersion: scoped.permissionsVersion,
+    reason: "E2E department-scoped dashboard",
+  });
+  expect(scopedGrant.ok()).toBeTruthy();
+
+  const ownerTotal = (
+    (await (await api(ownerPage, "GET", "/dashboard/summary")).json()) as {
+      team: { headcount: { total: number } };
+    }
+  ).team.headcount.total;
+  const scopedSummary = (await (await api(employeePage, "GET", "/dashboard/summary")).json()) as {
+    team?: { scope: string; headcount: { total: number } };
+    recentActivity?: unknown;
+  };
+  expect(scopedSummary.team?.scope).toBe("department");
+  expect(scopedSummary.recentActivity).toBeUndefined();
+  const scopedList = (await (await api(employeePage, "GET", "/employees?pageSize=100")).json()) as {
+    total: number;
+    items: { email: string }[];
+  };
+  expect(scopedSummary.team?.headcount.total).toBe(scopedList.total);
+  expect(scopedList.items.map((e) => e.email)).not.toContain(`e2e-outside-${RUN}@example.test`);
+  expect(scopedSummary.team?.headcount.total ?? Infinity).toBeLessThan(ownerTotal);
+
+  await employeePage.goto("/");
+  const scopedTeam = employeePage
+    .getByRole("region", { name: "Dashboard" })
+    .getByRole("region", { name: "Team" });
+  await expect(scopedTeam.getByText("Scope: Your department")).toBeVisible();
+  await expect(
+    scopedTeam.locator("dt", { hasText: "Total employees" }).locator("xpath=following-sibling::dd"),
+  ).toHaveText((scopedSummary.team?.headcount.total ?? -1).toLocaleString("en-IN"));
+  await expect(employeePage.getByRole("heading", { name: "Recent activity" })).toHaveCount(0);
+  await expectBrowserStorageEmpty(employeePage);
+
+  // Revoke again so the employee holds no grants for the later steps.
+  const current = await readAccess(ownerPage, employeeId);
+  const revoke = await api(ownerPage, "PUT", `/employees/${employeeId}/access`, {
+    grants: [],
+    sensitive: [],
+    maxDiscountBps: 0,
+    expectedPermissionsVersion: current.permissionsVersion,
+    reason: "E2E revoke dashboard access",
+  });
+  expect(revoke.ok()).toBeTruthy();
+});
+
+test("10. a delegated admin cannot grant beyond their own delegation", async ({ browser }) => {
   // Owner invites the delegate and grants employee administration only (no finance).
   const departments = (await (await api(ownerPage, "GET", "/departments")).json()) as {
     id: string;
