@@ -118,7 +118,7 @@ Schemas and policy in `packages/contracts/src/timeline.ts`. CRM-2-BE implements 
   - A private note or task is shown only to its `privateTo` audience (author; for a task also the assignee) and the org owner. The audience is taken from the record's **current** state at read time.
   - The org owner bypasses module and sensitive checks (as in the access core) but not COST.
 - **Order and cursor.** `occurredAt` desc, then `id` desc (keyset); `occurredAt` is stored at millisecond precision.
-  - The cursor is opaque (`encodeTimelineCursor`/`decodeTimelineCursor`). An undecodable cursor is a 400 `VALIDATION_FAILED` on `cursor`.
+  - The cursor is opaque (`encodeTimelineCursor`/`decodeTimelineCursor`). `timelineQuerySchema` refuses a cursor that does not decode, so the API answers 400 `VALIDATION_FAILED` on `cursor`.
   - Events committed before the first page are never duplicated or skipped. Events committed later appear on a refresh.
   - A page holds `limit` visible items unless no visible item is left. `nextCursor` is the key of the last item returned, or null when no visible item remains. Short pages would hint that hidden events exist.
   - CRM-2-BE applies the rule in SQL where it can (module, sensitivity and private audience as columns or joins), and uses `canSeeTimelineEvent` as the reference and test oracle.

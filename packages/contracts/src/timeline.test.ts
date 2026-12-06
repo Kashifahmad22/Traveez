@@ -360,6 +360,16 @@ describe("timeline query and cursor", () => {
     expect(timelineQuerySchema.safeParse({ type: "note.created" }).success).toBe(false);
   });
 
+  it("the query rejects a cursor this API did not issue (400 on `cursor`, not left to the API)", () => {
+    const good = encodeTimelineCursor(key("2026-12-06T10:00:00.123Z", ID));
+    expect(timelineQuerySchema.safeParse({ cursor: good }).success).toBe(true);
+    for (const bad of ["abc", good + "A", "t1_zzzzzzzzzzzz_" + "0".repeat(32)]) {
+      const r = timelineQuerySchema.safeParse({ cursor: bad });
+      expect(r.success, bad).toBe(false);
+      expect(r.error?.issues[0]?.path).toEqual(["cursor"]);
+    }
+  });
+
   it("result is { items, nextCursor } and strict", () => {
     expect(
       timelineResultSchema.safeParse({ items: [item("customer.created")], nextCursor: null })

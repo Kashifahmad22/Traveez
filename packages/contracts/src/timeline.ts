@@ -282,7 +282,15 @@ export const timelineItemSchema = z.discriminatedUnion(
   ],
 ) as unknown as z.ZodType<TimelineItem>;
 
-export const timelineQuerySchema = cursorQuerySchema;
+/** `cursor` must be one this API issued (`decodeTimelineCursor`), so a bad cursor is a 400 on `cursor`. */
+export const timelineQuerySchema = cursorQuerySchema.extend({
+  cursor: z
+    .string()
+    .min(1)
+    .max(512)
+    .refine((c) => decodeTimelineCursor(c) !== null, { error: "Unknown or malformed cursor" })
+    .optional(),
+});
 export type TimelineQuery = z.infer<typeof timelineQuerySchema>;
 export const timelineResultSchema = cursorResultSchema(timelineItemSchema);
 export type TimelineResult = z.infer<typeof timelineResultSchema>;
