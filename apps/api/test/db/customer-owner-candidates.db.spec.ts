@@ -301,30 +301,52 @@ describe("GET /customers/owner-candidates (owner on create)", () => {
       });
     const listed = async () => ids((await ownerCandidates("DA", "?pageSize=100")).body);
     const viewGrant = await prisma.employeePermission.findUniqueOrThrow({
-      where: { employeeId_module_action: { employeeId: s3.employeeId, module: "customers", action: "view" } },
+      where: {
+        employeeId_module_action: {
+          employeeId: s3.employeeId,
+          module: "customers",
+          action: "view",
+        },
+      },
     });
     const sales = s3.departmentId;
     const hotels = emp("H1").departmentId;
-    const reasons: { name: string; apply: () => Promise<unknown>; undo: () => Promise<unknown> }[] = [
-      {
-        name: "suspended",
-        apply: () => prisma.user.update({ where: { id: s3.userId }, data: { status: "SUSPENDED" } }),
-        undo: () => prisma.user.update({ where: { id: s3.userId }, data: { status: "ACTIVE" } }),
-      },
-      {
-        name: "customers.view revoked",
-        apply: () =>
-          prisma.employeePermission.delete({
-            where: { employeeId_module_action: { employeeId: s3.employeeId, module: "customers", action: "view" } },
-          }),
-        undo: () => prisma.employeePermission.create({ data: viewGrant }),
-      },
-      {
-        name: "moved out of the assigner's departments",
-        apply: () => prisma.employee.update({ where: { id: s3.employeeId }, data: { primaryDepartmentId: hotels } }),
-        undo: () => prisma.employee.update({ where: { id: s3.employeeId }, data: { primaryDepartmentId: sales } }),
-      },
-    ];
+    const reasons: { name: string; apply: () => Promise<unknown>; undo: () => Promise<unknown> }[] =
+      [
+        {
+          name: "suspended",
+          apply: () =>
+            prisma.user.update({ where: { id: s3.userId }, data: { status: "SUSPENDED" } }),
+          undo: () => prisma.user.update({ where: { id: s3.userId }, data: { status: "ACTIVE" } }),
+        },
+        {
+          name: "customers.view revoked",
+          apply: () =>
+            prisma.employeePermission.delete({
+              where: {
+                employeeId_module_action: {
+                  employeeId: s3.employeeId,
+                  module: "customers",
+                  action: "view",
+                },
+              },
+            }),
+          undo: () => prisma.employeePermission.create({ data: viewGrant }),
+        },
+        {
+          name: "moved out of the assigner's departments",
+          apply: () =>
+            prisma.employee.update({
+              where: { id: s3.employeeId },
+              data: { primaryDepartmentId: hotels },
+            }),
+          undo: () =>
+            prisma.employee.update({
+              where: { id: s3.employeeId },
+              data: { primaryDepartmentId: sales },
+            }),
+        },
+      ];
     let n = 0;
     for (const r of reasons) {
       const phone = `+91639004${String(++n).padStart(4, "0")}`;
@@ -337,7 +359,9 @@ describe("GET /customers/owner-candidates (owner on create)", () => {
         expect(res.body.fieldErrors, r.name).toEqual([
           expect.objectContaining({ path: "ownerEmployeeId", code: "invalid_owner" }),
         ]);
-        const stored = await prisma.customerPhone.count({ where: { organizationId: orgA, phoneE164: phone } });
+        const stored = await prisma.customerPhone.count({
+          where: { organizationId: orgA, phoneE164: phone },
+        });
         expect(stored, `${r.name}: nothing written`).toBe(0);
       } finally {
         await r.undo();
