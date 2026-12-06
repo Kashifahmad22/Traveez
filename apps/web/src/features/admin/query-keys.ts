@@ -13,4 +13,13 @@ export const adminKeys = {
   departmentMembers: (departmentId: string, page: number) =>
     ["admin", "department-members", departmentId, page] as const,
   membershipHistory: (employeeId: string) => ["admin", "membership-history", employeeId] as const,
+  assignments: (employeeId: string, filters: object) =>
+    ["admin", "assignments", employeeId, filters] as const,
+  /** Prefix for every assignment list (invalidate after an assignment change). */
+  assignmentsAll: ["admin", "assignments"] as const,
+  audit: (query: object) => ["admin", "audit", query] as const,
+  /** Owner-only access review for one employee. */
+  accessReview: (employeeId: string) => ["admin", "access-review", employeeId] as const,
+  /** Prefix for every access review (invalidate after any access change that may affect a review). */
+  accessReviews: ["admin", "access-review"] as const,
 };

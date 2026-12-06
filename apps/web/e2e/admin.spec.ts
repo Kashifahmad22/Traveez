@@ -5,6 +5,7 @@ import {
   api,
   expectBrowserStorageEmpty,
   loadOwnerState,
+  signIn,
   signInAndEnroll,
   signInWithTotp,
   signOut,
@@ -56,7 +57,6 @@ let employeeContext: BrowserContext;
 let employeePage: Page;
 const employeePassword = randomPassword();
 let employeeId = "";
-let employeeTotp = { secret: "", step: undefined as number | undefined };
 
 test.beforeAll(async ({ browser }) => {
   owner = loadOwnerState();
@@ -121,7 +121,9 @@ test("1. the owner opens every administration screen", async () => {
     "Audit log",
   ]) {
     await nav.getByRole("link", { name: label, exact: true }).click();
-    await expect(ownerPage.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(
+      ownerPage.getByRole("heading", { level: 1, name: label, exact: true }),
+    ).toBeVisible();
     await expect(ownerPage.getByText(FORBIDDEN)).toHaveCount(0);
   }
   await expectBrowserStorageEmpty(ownerPage);
@@ -173,9 +175,9 @@ test("4. the owner grants one limited permission with review and reason", async 
 });
 
 test("5. the employee sees only the permitted navigation", async () => {
-  // A grant makes two-step sign-in mandatory, so the first sign-in enrols an authenticator.
-  const enrolled = await signInAndEnroll(employeePage, EMPLOYEE.email, employeePassword);
-  employeeTotp = { secret: enrolled.secret, step: enrolled.step };
+  // customers.view alone does not require two-step sign-in (the API requires it only for the owner,
+  // sensitive keys or employees.edit), so the password is enough.
+  await signIn(employeePage, EMPLOYEE.email, employeePassword);
   await expect(
     employeePage.getByRole("heading", { name: `Welcome, ${EMPLOYEE.name}` }),
   ).toBeVisible();
@@ -271,16 +273,14 @@ test("8. an assignment alone does not grant module access", async () => {
   expect(assignments.some((a) => a.resourceId === resourceId && a.unassignedAt === null)).toBe(
     true,
   );
+  // The Assignments tab shows it and states that assignments never grant module access.
+  await ownerPage.goto(`/team/employees/${employeeId}?tab=assignments`);
+  await expect(ownerPage.getByText(/They do not give access to a module/)).toBeVisible();
+  await expect(ownerPage.getByText(resourceId.slice(-8))).toBeVisible();
 
-  // Granting the first permission made two-step sign-in mandatory and ended the employee's
-  // sessions, so sign in again (authenticator already enrolled).
-  employeeTotp.step = await signInWithTotp(
-    employeePage,
-    EMPLOYEE.email,
-    employeePassword,
-    employeeTotp.secret,
-    employeeTotp.step,
-  );
+  // customers.view does not require two-step sign-in, so the employee's session survived both
+  // changes; loading the app fetches the current /me.
+  await employeePage.goto("/");
   await expect(
     employeePage.getByRole("heading", { name: `Welcome, ${EMPLOYEE.name}` }),
   ).toBeVisible();

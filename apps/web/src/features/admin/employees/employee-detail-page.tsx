@@ -6,6 +6,7 @@ import { LoadingState } from "@/components/states/loading-state";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { Tabs } from "@/components/ui/tabs";
 import { AccessTab } from "../access/access-tab";
+import { AssignmentsTab } from "../assignments/assignments-tab";
 import { MembershipsTab } from "../department-screens/memberships-tab";
 import { adminApi } from "../api/admin-api";
 import { adminKeys } from "../query-keys";
@@ -14,11 +15,12 @@ import { LifecycleCard } from "./lifecycle-card";
 import { EmployeeHeader } from "./employee-header";
 import { ProfileTab } from "./profile-tab";
 
-/** Detail tabs. Later phases add entries here (Departments, Assignments); the rest is data-driven. */
+/** Detail tabs. The list is data-driven; a new tab is one entry here and one branch below. */
 const DETAIL_TABS = [
   { id: "profile", label: "Profile" },
   { id: "access", label: "Access" },
   { id: "departments", label: "Departments" },
+  { id: "assignments", label: "Assignments" },
 ] as const;
 
 type DetailTab = (typeof DETAIL_TABS)[number]["id"];
@@ -75,6 +77,8 @@ export function EmployeeDetailPage() {
           <AccessTab employee={employee} />
         ) : tab === "departments" ? (
           <MembershipsTab employee={employee} />
+        ) : tab === "assignments" ? (
+          <AssignmentsTab employee={employee} />
         ) : (
           <div className="space-y-8">
             <ProfileTab employee={employee} />

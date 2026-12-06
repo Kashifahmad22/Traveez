@@ -2,7 +2,11 @@ import type { PermissionGrant, SensitivePermission } from "@ghar/contracts";
 import { http, HttpResponse } from "msw";
 import {
   accessConfig,
+  accessReview,
   activationStatus,
+  assignmentRow,
+  auditEvent,
+  riyaAssignments,
   departments,
   employeeDetail,
   employeeSummary,
@@ -313,5 +317,52 @@ export function adminDefaultHandlers() {
       ]);
     }),
     http.get(`${API}/employees/:employeeId/departments/history`, () => HttpResponse.json([])),
+
+    // ---- Assignments (default: Riya's rows; the list filters apply as the API does) --------------
+    http.get(`${API}/employees/:employeeId/assignments`, ({ request }) => {
+      const url = new URL(request.url);
+      const type = url.searchParams.get("resourceType");
+      const includeEnded = url.searchParams.get("includeEnded") === "true";
+      return HttpResponse.json(
+        riyaAssignments().filter(
+          (row) =>
+            (type === null || row.resourceType === type) &&
+            (includeEnded || row.unassignedAt === null),
+        ),
+      );
+    }),
+    http.post(`${API}/assignments/:assignmentId/end`, ({ params }) =>
+      HttpResponse.json(
+        assignmentRow({
+          id: String(params.assignmentId),
+          unassignedAt: "2026-12-05T10:00:00.000Z",
+        }),
+      ),
+    ),
+    http.post(`${API}/assignments/:assignmentId/transfer`, async ({ request, params }) => {
+      const body = (await request.json()) as { toEmployeeId: string };
+      return HttpResponse.json(
+        assignmentRow({
+          id: String(params.assignmentId),
+          employeeId: body.toEmployeeId,
+          employeeName: "Dev Mehta",
+        }),
+      );
+    }),
+    http.post(`${API}/assignments/bulk-transfer`, () => HttpResponse.json({ transferred: 2 })),
+
+    // ---- Audit log (owner only; cursor pages) -----------------------------------------------
+    http.get(`${API}/audit-logs`, () =>
+      HttpResponse.json({ items: [auditEvent()], nextCursor: null }),
+    ),
+
+    // ---- Access review (owner only) ------------------------------------------------------------
+    http.get(`${API}/access-review/employees/:employeeId`, ({ params }) => {
+      if (String(params.employeeId) !== RIYA_ID) return problem(404, "NOT_FOUND");
+      return HttpResponse.json(accessReview());
+    }),
+    http.post(`${API}/access-review/employees/:employeeId/reviewed`, () =>
+      HttpResponse.json({ ok: true }),
+    ),
   ];
 }

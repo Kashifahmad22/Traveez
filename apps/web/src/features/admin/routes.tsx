@@ -1,4 +1,7 @@
 import type { RouteObject } from "react-router";
+import { AccessReviewIndexPage } from "./access-review/access-review-index-page";
+import { AccessReviewPage } from "./access-review/access-review-page";
+import { AuditLogPage } from "./audit/audit-log-page";
 import { DepartmentDetailPage } from "./department-screens/department-detail-page";
 import { DepartmentsListPage } from "./department-screens/departments-list-page";
 import { EmployeeDetailPage } from "./employees/employee-detail-page";
@@ -26,5 +29,11 @@ export const ADMIN_ROUTES: Readonly<Record<string, RouteObject[]>> = {
     { path: "new", element: <TemplateEditorPage /> },
     { path: ":templateId", element: <TemplateDetailPage /> },
     { path: ":templateId/edit", element: <TemplateEditorPage /> },
+  ],
+  // Owner-only screens (D-046). The nav gate wraps these; each screen also renders Forbidden for non-owners.
+  "/team/audit": [{ index: true, element: <AuditLogPage /> }],
+  "/team/access-review": [
+    { index: true, element: <AccessReviewIndexPage /> },
+    { path: ":employeeId", element: <AccessReviewPage /> },
   ],
 };

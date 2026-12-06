@@ -107,6 +107,7 @@ export function ProfileEditForm({
       const updated = await adminApi.updateProfile(employee.id, parsed.data);
       queryClient.setQueryData(adminKeys.employee(employee.id), updated);
       void queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.accessReviews });
       onSaved("Profile updated.");
     } catch (error) {
       form.setError("root", { type: "server", message: mutationErrorMessage(error) });

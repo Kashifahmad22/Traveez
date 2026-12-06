@@ -75,6 +75,7 @@ function ReapplyForm({ templateId, templateName, onClose, onDone }: ReapplyDialo
       void queryClient.invalidateQueries({ queryKey: ["admin", "access"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "employee"] });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.accessReviews });
       onDone({
         templateName,
         mode: parsed.data.mode,

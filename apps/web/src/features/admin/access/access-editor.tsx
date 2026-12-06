@@ -118,6 +118,7 @@ export function AccessEditor({
   /** Saved access from an apply or copy: adopt it as the new baseline, with no optimistic change before it. */
   function onActionApplied(saved: EmployeeAccessConfig) {
     queryClient.setQueryData(adminKeys.access(employeeId), saved);
+    void queryClient.invalidateQueries({ queryKey: adminKeys.accessReview(employeeId) });
     setState(initialEditorState(saved));
     setReview(undefined);
     setConflict(false);
@@ -162,6 +163,7 @@ export function AccessEditor({
       const saved = await saveMutation.mutateAsync(body);
       queryClient.setQueryData(adminKeys.access(employeeId), saved);
       void queryClient.invalidateQueries({ queryKey: adminKeys.employee(employeeId) });
+      void queryClient.invalidateQueries({ queryKey: adminKeys.accessReview(employeeId) });
       setState(initialEditorState(saved));
       setReview(undefined);
       setReason("");

@@ -42,6 +42,7 @@ export function AccessChangeActions({
     onApplied(saved);
     void queryClient.invalidateQueries({ queryKey: adminKeys.employee(employeeId) });
     void queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+    void queryClient.invalidateQueries({ queryKey: adminKeys.accessReview(employeeId) });
   }
 
   async function reloadLatest() {

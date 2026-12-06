@@ -41,6 +41,7 @@ export function LifecycleCard({ employee }: { employee: EmployeeDetail }) {
     void queryClient.invalidateQueries({ queryKey: adminKeys.employee(employee.id) });
     void queryClient.invalidateQueries({ queryKey: adminKeys.activation(employee.id) });
     void queryClient.invalidateQueries({ queryKey: ["admin", "employees"] });
+    void queryClient.invalidateQueries({ queryKey: adminKeys.accessReviews });
   }
 
   return (

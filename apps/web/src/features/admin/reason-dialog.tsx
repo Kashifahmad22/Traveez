@@ -19,6 +19,8 @@ export interface ReasonDialogProps {
   onConfirm: (reason: string) => Promise<void>;
   /** Destructive actions use the danger tone for the confirm button. */
   destructive?: boolean;
+  /** Maps a failed confirm to the text shown in the dialog. Defaults to mutationErrorMessage. */
+  errorMessage?: (error: unknown) => string;
 }
 
 /** Confirmation dialog that requires a reason, as the API does for every lifecycle change. */
@@ -31,6 +33,7 @@ export function ReasonDialog({
   reasonSchema,
   onConfirm,
   destructive = false,
+  errorMessage = mutationErrorMessage,
 }: ReasonDialogProps) {
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
@@ -52,7 +55,7 @@ export function ReasonDialog({
     try {
       await onConfirm(parsed.data);
     } catch (error) {
-      setSubmitError(mutationErrorMessage(error));
+      setSubmitError(errorMessage(error));
     } finally {
       setPending(false);
     }

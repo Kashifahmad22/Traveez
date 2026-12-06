@@ -1,5 +1,7 @@
 import {
   diffAccess,
+  type AuditEvent,
+  type ResourceAssignment,
   type Department,
   type EmployeeAccessConfig,
   type EmployeeDetail,
@@ -175,4 +177,98 @@ export function previewFor(
 
 export function pageOf<T>(items: T[], total = items.length, page = 1) {
   return { items, page, pageSize: 25, total };
+}
+
+// ---- Assignments, audit log and access review (FE-002 part 3) -------------------------------
+
+export const ASSIGNMENT_CUSTOMER_ID = uid(40);
+export const ASSIGNMENT_HOTEL_ID = uid(43);
+export const ASSIGNMENT_ENDED_ID = uid(45);
+export const RECORD_CUSTOMER_ID = uid(41);
+export const RECORD_HOTEL_ID = uid(44);
+export const RECORD_ENQUIRY_ID = uid(46);
+
+/** An assignment as the list endpoint returns it (assignmentWithNamesSchema). */
+export function assignmentRow(overrides: Partial<ResourceAssignment & AssignmentExtras> = {}) {
+  return {
+    id: ASSIGNMENT_CUSTOMER_ID,
+    resourceType: "CUSTOMER" as const,
+    resourceId: RECORD_CUSTOMER_ID,
+    employeeId: RIYA_ID,
+    role: "PRIMARY" as const,
+    assignedById: IDS.user,
+    assignedAt: "2026-11-01T10:00:00.000Z",
+    unassignedAt: null,
+    employeeName: "Riya Sharma",
+    reason: "Handles the account",
+    ...overrides,
+  };
+}
+
+interface AssignmentExtras {
+  employeeName: string;
+  reason: string | null;
+}
+
+/** Riya's assignments: two active (customer, hotel) and one ended (enquiry). */
+export function riyaAssignments() {
+  return [
+    assignmentRow(),
+    assignmentRow({
+      id: ASSIGNMENT_HOTEL_ID,
+      resourceType: "HOTEL",
+      resourceId: RECORD_HOTEL_ID,
+      role: "SECONDARY",
+      reason: null,
+    }),
+    assignmentRow({
+      id: ASSIGNMENT_ENDED_ID,
+      resourceType: "ENQUIRY",
+      resourceId: RECORD_ENQUIRY_ID,
+      assignedAt: "2026-10-02T09:00:00.000Z",
+      unassignedAt: "2026-11-20T12:00:00.000Z",
+      reason: "Enquiry closed",
+    }),
+  ];
+}
+
+/** An audit event as the API returns it (auditEventSchema). */
+export function auditEvent(overrides: Partial<AuditEvent> = {}): AuditEvent {
+  return {
+    id: uid(50),
+    at: "2026-12-04T09:15:00.000Z",
+    action: "PERMISSIONS_CHANGED",
+    category: "permissions",
+    module: "employees",
+    actorUserId: IDS.user,
+    actorName: "Asha Verma",
+    entityType: "Employee",
+    entityId: RIYA_ID,
+    before: { maxDiscountBps: 500 },
+    after: { maxDiscountBps: 1000 },
+    reason: "Quarterly review",
+    requestId: "req-audit-0001",
+    ...overrides,
+  };
+}
+
+/** The access review for one employee (GET /access-review/employees/:id). */
+export function accessReview(overrides: Record<string, unknown> = {}) {
+  return {
+    employee: employeeDetail(),
+    effective: {
+      isOwner: false,
+      grants: accessConfig().grants,
+      sensitive: ["sensitive.hotel_rates"],
+      maxDiscountBps: 1000,
+      permissionsVersion: 4,
+      secondFactorRequired: false,
+      totpEnabled: true,
+      activeSessions: 2,
+    },
+    assignments: [assignmentRow()],
+    lastReview: null,
+    permissionHistory: [auditEvent()],
+    ...overrides,
+  };
 }
