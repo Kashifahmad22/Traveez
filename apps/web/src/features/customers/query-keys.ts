@@ -1,0 +1,14 @@
+/**
+ * TanStack Query keys for CRM-1. `["customers"]` is the prefix for every customer query, so
+ * invalidating it refreshes lists, details, lookups and access requests together.
+ */
+export const customerKeys = {
+  all: ["customers"] as const,
+  /** Prefix for every customer list (invalidate after any change that moves a row). */
+  lists: ["customers", "list"] as const,
+  list: (query: object) => ["customers", "list", query] as const,
+  detail: (customerId: string) => ["customers", "detail", customerId] as const,
+  lookup: (phoneE164: string) => ["customers", "lookup", phoneE164] as const,
+  mine: (query: object) => ["customers", "access-requests", "mine", query] as const,
+  queue: (query: object) => ["customers", "access-requests", "queue", query] as const,
+};
