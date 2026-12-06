@@ -1,12 +1,14 @@
 import { Link } from "react-router";
+import { DashboardArea } from "@/features/dashboard";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { visibleNav } from "./access";
 
 export const NO_ACCESS_MESSAGE = "You don't have access to any areas yet. Ask your administrator.";
 
 /**
- * Open to every signed-in user. Shows only the user's own profile and the areas they can open.
- * No metrics or counts here: dashboard figures arrive with FE-003 (dashboard.view).
+ * Open to every signed-in user. Shows the user's own profile, the dashboard area (only with
+ * dashboard.view, see features/dashboard; sections are whatever the API returned) and the areas they
+ * can open.
  */
 export function HomePage() {
   const user = useAuthenticatedUser();
@@ -29,6 +31,7 @@ export function HomePage() {
           </div>
         </dl>
       </section>
+      <DashboardArea />
       <section aria-labelledby="home-areas-heading">
         <h2 id="home-areas-heading" className="text-lg font-semibold text-foreground">
           Your areas

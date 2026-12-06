@@ -60,6 +60,10 @@ export function defaultHandlers() {
       return HttpResponse.json({ ok: true });
     }),
     http.post(`${API}/auth/activate`, () => HttpResponse.json({ ok: true })),
+    // Dashboard with no sections: the default owner's Home renders without team or activity figures.
+    http.get(`${API}/dashboard/summary`, () =>
+      HttpResponse.json({ generatedAt: "2026-12-06T08:00:00.000Z" }),
+    ),
   ];
 }
 
