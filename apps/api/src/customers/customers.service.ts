@@ -225,7 +225,13 @@ export class CustomersService {
       { path: "phone", e164: b.phone },
       ...b.alternatePhones.map((e164, i) => ({ path: `alternatePhones.${i}`, e164 })),
     ];
-    await this.registry.assertFree(p, phones);
+    // D-066: every number of a new customer is a probe (one unit each), charged before the check.
+    this.registry.chargeProbe(
+      p,
+      phones.map((x) => x.e164),
+    );
+    const probe = { source: "create", meta } as const;
+    await this.registry.assertFree(p, phones, probe);
 
     try {
       const row = await this.prisma.$transaction(async (tx) => {
@@ -267,7 +273,8 @@ export class CustomersService {
       });
       return this.toDetail(p, row);
     } catch (e) {
-      if (isPhoneUniqueViolation(e)) await this.registry.assertFree(p, phones);
+      // A concurrent create took a number after the pre-check: same 409, same restricted audit.
+      if (isPhoneUniqueViolation(e)) await this.registry.assertFree(p, phones, probe);
       throw e;
     }
   }
@@ -322,15 +329,19 @@ export class CustomersService {
         throw new VersionConflictException(String(cur.version));
       return this.toDetail(p, cur);
     }
+    const phones: PhoneCheck[] = [
+      { path: "phone", e164: primary },
+      ...alternates.map((e164, i) => ({ path: `alternatePhones.${i}`, e164 })),
+    ];
+    const probe = { source: "update", meta, exceptCustomerId: id } as const;
     if (phonesChanged) {
-      await this.registry.assertFree(
+      // D-066: only numbers new to this customer reveal anything (reordering costs nothing).
+      const held = new Set([currentPrimary, ...currentAlternates]);
+      this.registry.chargeProbe(
         p,
-        [
-          { path: "phone", e164: primary },
-          ...alternates.map((e164, i) => ({ path: `alternatePhones.${i}`, e164 })),
-        ],
-        id,
+        phones.map((x) => x.e164).filter((n) => !held.has(n)),
       );
+      await this.registry.assertFree(p, phones, probe);
     }
 
     const data: Prisma.CustomerUncheckedUpdateManyInput = { version: { increment: 1 } };
@@ -381,14 +392,7 @@ export class CustomersService {
       return this.toDetail(p, row);
     } catch (e) {
       if (phonesChanged && isPhoneUniqueViolation(e)) {
-        await this.registry.assertFree(
-          p,
-          [
-            { path: "phone", e164: primary },
-            ...alternates.map((e164, i) => ({ path: `alternatePhones.${i}`, e164 })),
-          ],
-          id,
-        );
+        await this.registry.assertFree(p, phones, probe);
       }
       throw e;
     }

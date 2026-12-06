@@ -11,7 +11,13 @@ import { TooManyRequestsException } from "../access/exceptions";
 
 export interface ThrottleStore {
   get(key: string, nowMs: number): { count: number; windowEndsMs: number } | undefined;
-  increment(key: string, nowMs: number, windowMs: number): { count: number; windowEndsMs: number };
+  /** Adds `by` (default 1) to the key's count in the current window, starting a window if none. */
+  increment(
+    key: string,
+    nowMs: number,
+    windowMs: number,
+    by?: number,
+  ): { count: number; windowEndsMs: number };
   clear(key: string): void;
 }
 
@@ -28,11 +34,11 @@ export class InMemoryThrottleStore implements ThrottleStore {
     return v;
   }
 
-  increment(key: string, nowMs: number, windowMs: number) {
+  increment(key: string, nowMs: number, windowMs: number, by = 1) {
     const cur = this.get(key, nowMs);
     const next = cur
-      ? { ...cur, count: cur.count + 1 }
-      : { count: 1, windowEndsMs: nowMs + windowMs };
+      ? { ...cur, count: cur.count + by }
+      : { count: by, windowEndsMs: nowMs + windowMs };
     this.map.set(key, next);
     return next;
   }
@@ -76,9 +82,11 @@ export class LoginThrottle {
 }
 
 /**
- * Customer lookup and access-request throttle (D-062): fixed window per employee, shared by
- * GET /customers/lookup and POST /customer-access-requests, so probing phone numbers is bounded.
- * In-memory like the login throttle (single API instance, D-038).
+ * Phone-probing throttle (D-062, D-066): one fixed-window budget per employee, shared by
+ * GET /customers/lookup, POST /customer-access-requests and customer create/phone changes, so
+ * learning whether numbers belong to a customer is bounded whichever route is used. One unit per
+ * number whose holder a request would reveal. In-memory like the login throttle (single API
+ * instance, D-038).
  */
 export const CUSTOMER_LOOKUP_POLICY = { windowMs: 10 * 60 * 1000, max: 30 } as const;
 
@@ -88,11 +96,23 @@ export class CustomerLookupThrottle {
     private readonly policy: typeof CUSTOMER_LOOKUP_POLICY = CUSTOMER_LOOKUP_POLICY,
   ) {}
 
-  /** Counts one lookup; throws 429 (with Retry-After) once the employee exceeds the window budget. */
+  /** Counts one unit (a lookup or an access request); 429 with Retry-After once the budget is spent. */
   hit(employeeId: string, nowMs: number): void {
-    const v = this.store.increment(`customer-lookup:${employeeId}`, nowMs, this.policy.windowMs);
-    if (v.count > this.policy.max) {
-      throw new TooManyRequestsException(Math.ceil((v.windowEndsMs - nowMs) / 1000));
+    this.take(employeeId, nowMs, 1);
+  }
+
+  /**
+   * Takes `units` from the employee's window budget, all or nothing: a request that needs more than
+   * remains is refused with 429 (Retry-After) and consumes nothing. Zero units never throws.
+   */
+  take(employeeId: string, nowMs: number, units: number): void {
+    if (units <= 0) return;
+    const key = `customer-lookup:${employeeId}`;
+    const cur = this.store.get(key, nowMs);
+    if ((cur?.count ?? 0) + units > this.policy.max) {
+      const endsMs = cur?.windowEndsMs ?? nowMs + this.policy.windowMs;
+      throw new TooManyRequestsException(Math.ceil((endsMs - nowMs) / 1000));
     }
+    this.store.increment(key, nowMs, this.policy.windowMs, units);
   }
 }
