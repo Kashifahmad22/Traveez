@@ -43,6 +43,8 @@ describe("owner-only routes", () => {
       "GET /audit-logs/:id",
       "POST /access-review/employees/:id/reviewed",
       "POST /permission-templates",
+      "POST /tax-rules/:id/approve",
+      "POST /tax-rules/:id/retire",
       "PUT /permission-templates/:id",
     ]);
     const before = await fingerprint();

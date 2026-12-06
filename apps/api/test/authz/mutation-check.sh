@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004 mutation check: each mutation deliberately weakens one security control in the source
+# ORC-004/ORC-005 mutation check (security, ITC, solver, registration periods): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
 #   bash test/authz/mutation-check.sh
@@ -30,6 +30,28 @@ add "M3 CSRF verification removed from the global guard" \
   'if (!ok) throw new CsrfRejectedException();' \
   'if (false && !ok) throw new CsrfRejectedException();'
 
+add "M4 sensitive.supplier_costs check removed from the pricing preview" \
+  src/pricing/pricing.service.ts \
+  'if (!hasSensitive(p, "sensitive.supplier_costs"))' \
+  'if (false && !hasSensitive(p, "sensitive.supplier_costs"))'
+add "M5 margin fields returned without sensitive.margins" \
+  src/pricing/pricing.service.ts \
+  'return hasSensitive(p, "sensitive.margins")' \
+  'return true || hasSensitive(p, "sensitive.margins")'
+
+add "M6 default GST registration overlap check removed (database trigger)" \
+  ../../prisma/migrations/20261206000500_gst_registration_periods/migration.sql \
+  '    IF overlapping THEN' \
+  '    IF false AND overlapping THEN'
+add "M7 unconfirmed ITC deducted from landed cost" \
+  src/pricing/engine.ts \
+  'landed: assertInt64(s.netCostPaise + s.supplierTaxPaise),' \
+  'landed: assertInt64(s.netCostPaise + s.supplierTaxPaise - (itc.status === "UNCONFIRMED" ? s.supplierTaxPaise : 0n)),'
+add "M8 target solver allowed to exceed the target" \
+  src/pricing/engine.ts \
+  'if (f(mid) <= target) lo = mid;' \
+  'if (f(mid) <= target + 1n) lo = mid;'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -46,10 +68,13 @@ if s.count(old) != 1:
     sys.exit(f"pattern found {s.count(old)} times in {path}")
 open(path, "w").write(s.replace(old, new))
 PY
-  out=$(pnpm -s exec vitest run -c vitest.db.config.mts test/authz 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+  out=$( {
+    pnpm -s exec vitest run -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts
+    pnpm -s exec vitest run test/pricing-engine.spec.ts
+  } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
   restore
-  summary=$(echo "$out" | grep -E "^\s+Tests " | tail -1 | xargs)
+  summary=$(echo "$out" | grep -E "^\s+Tests " | xargs)
   if echo "$summary" | grep -q "failed"; then
     echo "KILLED   ${NAMES[$i]}  ($summary)"
   else

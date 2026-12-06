@@ -151,6 +151,10 @@ model Organization {
   totpCredentials      TotpCredential[]
   invitations          UserInvitation[]
   auditLogs            AuditLog[]
+  taxRules             TaxRule[]
+  exchangeRates        ExchangeRate[]
+  gstRegistrations     GstRegistration[]
+  financialSetting     FinancialSetting?
 }
 
 // ---------------------------------------------------------------------------
@@ -180,6 +184,10 @@ model User {
   sessions    Session[]
   invitations UserInvitation[] @relation("InvitedUser")
   auditLogs   AuditLog[]
+
+  taxRulesCreated          TaxRule[]      @relation("TaxRuleCreatedBy")
+  taxRuleApprovalsRecorded TaxRule[]      @relation("TaxRuleApprovalRecordedBy")
+  exchangeRatesEntered     ExchangeRate[] @relation("ExchangeRateEnteredBy")
 
   @@unique([id, organizationId])
   @@index([organizationId, status])
@@ -443,4 +451,178 @@ model AuditLog {
   @@index([organizationId, at(sort: Desc)])
   @@index([organizationId, entityType, entityId])
   @@index([organizationId, actorUserId, at(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Pricing data (ORC-005, D-054). Tax treatment is data approved by the CA; nothing is a constant.
+// Integrity rules Prisma cannot model (append-only exchange rates, immutable approved rules,
+// no overlapping approved ranges, one default registration, invoicing switched off) are triggers
+// in migration 20261206000400_pricing_integrity.
+// ---------------------------------------------------------------------------
+
+enum SupplyModel {
+  TOUR_PACKAGE_NO_ITC
+  TOUR_PACKAGE_WITH_ITC
+  PURE_AGENT
+  AIR_TICKETING
+  STANDALONE_SERVICES
+}
+
+enum PricingLineCategory {
+  HOTEL
+  TRANSPORT
+  ACTIVITY
+  FLIGHT
+  SERVICE_FEE
+  OTHER
+}
+
+enum TaxType {
+  GST
+  TCS
+}
+
+enum TaxSide {
+  CUSTOMER
+  SUPPLIER
+}
+
+enum TaxRuleStatus {
+  DRAFT
+  PENDING_CA
+  APPROVED
+  RETIRED
+}
+
+enum ItcPolicy {
+  NONE
+  FULL
+}
+
+enum ValuationMethod {
+  FULL_VALUE
+  TARIFF_SLAB
+  DEEMED_VALUE
+  OUT_OF_SCOPE
+}
+
+enum PosMethod {
+  RECIPIENT_LOCATION
+  PROPERTY_LOCATION
+}
+
+enum FxSource {
+  MANUAL
+  RBI_REF
+  PROVIDER
+}
+
+enum TaxPresentation {
+  SEPARATE_TAX_LINES
+  TAX_INCLUSIVE_TOTAL
+}
+
+enum InvoiceRoundOff {
+  NONE
+}
+
+enum GstRegistrationType {
+  REGULAR
+  COMPOSITION
+  UNREGISTERED
+}
+
+model TaxRule {
+  id                   String                @id @default(uuid(7)) @db.Uuid
+  organizationId       String                @db.Uuid
+  code                 String
+  name                 String
+  taxType              TaxType
+  side                 TaxSide
+  supplyModels         SupplyModel[]
+  categories           PricingLineCategory[]
+  sac                  String?
+  rateBps              Int
+  itcPolicy            ItcPolicy
+  valuationMethod      ValuationMethod
+  posMethod            PosMethod?
+  conditions           Json                  @default("{}")
+  effectiveFrom        DateTime              @db.Date
+  effectiveTo          DateTime?             @db.Date
+  notificationRef      String?
+  status               TaxRuleStatus         @default(DRAFT)
+  /// CA approval as recorded by the owner. The system does not verify CA credentials.
+  caName               String?
+  caMembershipNumber   String?
+  caFirmName           String?
+  caApprovalDate       DateTime?             @db.Date
+  caApprovalReference  String?
+  caApprovalNote       String?
+  approvalRecordedById String?               @db.Uuid
+  approvalRecordedAt   DateTime?             @db.Timestamptz(3)
+  createdById          String                @db.Uuid
+  createdAt            DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @db.Timestamptz(3)
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy          User         @relation("TaxRuleCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  approvalRecordedBy User?        @relation("TaxRuleApprovalRecordedBy", fields: [approvalRecordedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([organizationId, code, effectiveFrom])
+  @@index([organizationId, side, taxType, status])
+}
+
+/// Append-only: a correction is a new row (trigger blocks UPDATE and DELETE).
+model ExchangeRate {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  currency       String
+  rateToInr      Decimal  @db.Decimal(18, 8)
+  rateDate       DateTime @db.Date
+  source         FxSource
+  note           String?
+  enteredById    String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  enteredBy    User         @relation("ExchangeRateEnteredBy", fields: [enteredById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, currency, rateDate(sort: Desc)])
+}
+
+model GstRegistration {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  organizationId   String              @db.Uuid
+  gstin            String?
+  stateCode        String
+  registrationType GstRegistrationType
+  /// In force from effectiveFrom to effectiveTo, both inclusive; null = open-ended. Default periods
+  /// never overlap within an organisation (trigger, migration 20261206000500).
+  effectiveFrom    DateTime            @db.Date
+  effectiveTo      DateTime?           @db.Date
+  isDefault        Boolean             @default(false)
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, gstin])
+  @@index([organizationId, isDefault])
+}
+
+/// One row per organisation. No default supply model is assumed (CA question 2).
+model FinancialSetting {
+  organizationId             String          @id @db.Uuid
+  defaultSupplyModel         SupplyModel?
+  fxBufferBps                Int             @default(0)
+  marginFloorBps             Int             @default(0)
+  taxPresentation            TaxPresentation @default(SEPARATE_TAX_LINES)
+  allowForeignQuoteCurrency  Boolean         @default(false)
+  tcsEnabled                 Boolean         @default(true)
+  invoiceRoundOff            InvoiceRoundOff @default(NONE)
+  /// Must stay false until the CA signs off (FINANCIAL §8); a trigger rejects true.
+  productionInvoicingEnabled Boolean         @default(false)
+  version                    Int             @default(0)
+  updatedAt                  DateTime        @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 }

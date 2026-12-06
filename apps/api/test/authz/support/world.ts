@@ -55,6 +55,10 @@ export interface OrgRecords {
   template: string;
   assignment: string;
   audit: string;
+  /** A PENDING_CA tax rule created through the API. */
+  taxRule: string;
+  /** An open-ended, non-default GST registration created through the API. */
+  gstRegistration: string;
 }
 
 export interface World {
@@ -173,6 +177,38 @@ async function buildRecords(
     employeeId: employee.employeeId,
   });
   if (a.status !== 201) throw new Error(`assignment failed: ${a.status} ${JSON.stringify(a.body)}`);
+  const tr = await owner.post("/api/v1/tax-rules", {
+    code: `WORLD_${tag.replace(/[^a-z]/g, "").toUpperCase()}`,
+    name: `World rule ${tag}`,
+    taxType: "GST",
+    side: "SUPPLIER",
+    supplyModels: [],
+    categories: [],
+    sac: null,
+    rateBps: 500,
+    itcPolicy: "NONE",
+    valuationMethod: "FULL_VALUE",
+    posMethod: null,
+    conditions: {},
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    notificationRef: null,
+    reason,
+  });
+  if (tr.status !== 201)
+    throw new Error(`tax rule failed: ${tr.status} ${JSON.stringify(tr.body)}`);
+  const sub = await owner.post(`/api/v1/tax-rules/${tr.body.id as string}/submit`, { reason });
+  if (sub.status !== 200) throw new Error(`tax rule submit failed: ${sub.status}`);
+  const gst = await owner.post("/api/v1/gst-registrations", {
+    gstin: null,
+    stateCode: "07",
+    registrationType: "UNREGISTERED",
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isDefault: false,
+    reason,
+  });
+  if (gst.status !== 201) throw new Error(`registration failed: ${gst.status}`);
   const audit = await prisma.auditLog.findFirstOrThrow({
     where: { organizationId: org, action: "ASSIGNMENT_CREATED" },
   });
@@ -186,6 +222,8 @@ async function buildRecords(
     template: t.body.id as string,
     assignment: a.body.id as string,
     audit: audit.id,
+    taxRule: tr.body.id as string,
+    gstRegistration: gst.body.id as string,
   };
 }
 

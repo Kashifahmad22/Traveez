@@ -9,6 +9,8 @@ import { AccessReviewModule } from "./access-review/access-review.module";
 import { AssignmentsModule } from "./assignments/assignments.module";
 import { AuthModule } from "./auth/auth.module";
 import { AuditLogsModule } from "./audit-logs/audit-logs.module";
+import { PricingModule } from "./pricing/pricing.module";
+import { PricingDataModule } from "./pricing-data/pricing-data.module";
 import { DatabaseModule } from "./db/database.module";
 import { DepartmentsModule } from "./departments/departments.module";
 import { EmployeesModule } from "./employees/employees.module";
@@ -51,6 +53,8 @@ export class AppModule {
         EmployeesModule,
         DepartmentsModule,
         AuditLogsModule,
+        PricingDataModule,
+        PricingModule,
       ],
       providers: [
         // The single global guard: session, second factor, CSRF, permission (EMPLOYEE_ACCESS §8).

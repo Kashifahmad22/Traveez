@@ -278,6 +278,8 @@ export const AUDIT_CATEGORIES = [
   "departments",
   "templates",
   "access_review",
+  "tax",
+  "finance",
   "system",
 ] as const;
 export const auditCategorySchema = z.enum(AUDIT_CATEGORIES);
@@ -307,6 +309,15 @@ export const AUDIT_ACTIONS = {
   TEMPLATE_CREATED: { category: "templates", module: "employees" },
   TEMPLATE_UPDATED: { category: "templates", module: "employees" },
   ACCESS_REVIEWED: { category: "access_review", module: "employees" },
+  TAX_RULE_CREATED: { category: "tax", module: "gst" },
+  TAX_RULE_UPDATED: { category: "tax", module: "gst" },
+  TAX_RULE_SUBMITTED: { category: "tax", module: "gst" },
+  TAX_RULE_APPROVED: { category: "tax", module: "gst" },
+  TAX_RULE_RETIRED: { category: "tax", module: "gst" },
+  GST_REGISTRATION_CREATED: { category: "tax", module: "gst" },
+  GST_REGISTRATION_ENDED: { category: "tax", module: "gst" },
+  EXCHANGE_RATE_CREATED: { category: "finance", module: "finance" },
+  FINANCIAL_SETTINGS_UPDATED: { category: "finance", module: "settings" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

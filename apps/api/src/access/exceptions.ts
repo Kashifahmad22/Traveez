@@ -5,14 +5,14 @@ import {
   HttpException,
   HttpStatus,
 } from "@nestjs/common";
-import type { FieldError, PermissionKey } from "@ghar/contracts";
+import type { FieldError, PermissionKey, SensitivePermission } from "@ghar/contracts";
 
 /**
  * 403 that names the missing module/action. Safe to expose: it reveals no record data
  * (EMPLOYEE_ACCESS §8). Out-of-scope record access must use NotFoundException instead.
  */
 export class PermissionDeniedException extends ForbiddenException {
-  constructor(readonly requiredPermission: PermissionKey) {
+  constructor(readonly requiredPermission: PermissionKey | SensitivePermission) {
     super("Forbidden");
     this.name = "PermissionDeniedException";
   }

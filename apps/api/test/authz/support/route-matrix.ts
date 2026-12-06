@@ -17,7 +17,8 @@ export type Guard =
   | { kind: "permission"; permission: PermissionKey };
 
 /** Which record a route's `:id` refers to. */
-export type IdKind = "employee" | "department" | "template" | "assignment" | "audit";
+export type IdKind =
+  "employee" | "department" | "template" | "assignment" | "audit" | "taxRule" | "gstRegistration";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -68,6 +69,26 @@ const route = (
   allowPending: false,
   noGrant: guard.kind === "public" ? "self" : "denied",
   ...extra,
+});
+
+/** A valid draft tax rule body (unique code each call). */
+export const sampleTaxRule = () => ({
+  code: `MATRIX_${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+  name: "Matrix rule",
+  taxType: "GST",
+  side: "SUPPLIER",
+  supplyModels: [],
+  categories: [],
+  sac: null,
+  rateBps: 500,
+  itcPolicy: "NONE",
+  valuationMethod: "FULL_VALUE",
+  posMethod: null,
+  conditions: {},
+  effectiveFrom: "2026-01-01",
+  effectiveTo: null,
+  notificationRef: null,
+  reason,
 });
 
 export const ROUTES: readonly RouteSpec[] = [
@@ -238,6 +259,76 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/permission-templates/:id/reapply", P("employees.edit"), {
     idKind: "template",
     body: (r) => ({ employeeIds: [r.employee], reason }),
+  }),
+
+  // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
+  route("GET", "/tax-rules", P("gst.view")),
+  route("POST", "/tax-rules", P("gst.edit"), { body: () => sampleTaxRule() }),
+  route("GET", "/tax-rules/:id", P("gst.view"), { idKind: "taxRule" }),
+  route("PATCH", "/tax-rules/:id", P("gst.edit"), {
+    idKind: "taxRule",
+    body: () => sampleTaxRule(),
+  }),
+  route("POST", "/tax-rules/:id/submit", P("gst.edit"), {
+    idKind: "taxRule",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/tax-rules/:id/approve", OWNER, {
+    idKind: "taxRule",
+    body: () => ({
+      caName: "Matrix CA",
+      caMembershipNumber: "000000",
+      caApprovalDate: "2026-12-01",
+      caApprovalReference: "Matrix reference",
+    }),
+  }),
+  route("POST", "/tax-rules/:id/retire", OWNER, { idKind: "taxRule", body: () => ({ reason }) }),
+  route("GET", "/exchange-rates", P("finance.view")),
+  route("POST", "/exchange-rates", P("finance.create"), {
+    body: () => ({ currency: "THB", rateToInr: "2.45", rateDate: "2026-12-01", source: "MANUAL" }),
+  }),
+  route("GET", "/gst-registrations", P("gst.view")),
+  route("POST", "/gst-registrations", P("gst.edit"), {
+    body: () => ({
+      gstin: null,
+      stateCode: "07",
+      registrationType: "UNREGISTERED",
+      effectiveFrom: "2026-01-01",
+      isDefault: false,
+      reason,
+    }),
+  }),
+  route("POST", "/gst-registrations/:id/end", P("gst.edit"), {
+    idKind: "gstRegistration",
+    body: () => ({ effectiveTo: "2027-12-31", reason }),
+  }),
+  route("GET", "/financial-settings", P("settings.view")),
+  route("PUT", "/financial-settings", P("settings.edit"), {
+    body: () => ({
+      defaultSupplyModel: null,
+      fxBufferBps: 0,
+      taxPresentation: "SEPARATE_TAX_LINES",
+      allowForeignQuoteCurrency: false,
+      tcsEnabled: true,
+      invoiceRoundOff: "NONE",
+      expectedVersion: 0,
+      reason,
+    }),
+  }),
+  route("POST", "/pricing/preview", P("quotations.create"), {
+    body: () => ({
+      quoteDate: "2026-12-06",
+      supplyModel: "TOUR_PACKAGE_NO_ITC",
+      lines: [
+        {
+          id: "l1",
+          category: "HOTEL",
+          quantity: 1,
+          unitCost: { currency: "INR", amountMinor: "100000" },
+          markup: { kind: "bps", bps: 1000 },
+        },
+      ],
+    }),
   }),
 ];
 
