@@ -60,8 +60,20 @@ Code: `src/features/auth/`.
   secret is kept in component state and the QR code is rendered locally with the `qrcode` package.
 - **Expiry:** an unhandled 401 while signed in clears the query cache and shows the "expired" notice. A
   timer refetches `/me` at `sessionExpiresAt`.
-- **Logout:** the server call is best effort. The cache is cleared and the state becomes signed out
+- **Logout:** `POST /auth/logout` through the same-origin client (CSRF header from the current
+  cookie). The query cache is cleared and the state becomes signed out after the first attempt,
   whatever the result.
+  - A success or a 401 confirms sign-out and shows "You have been signed out."
+  - A network error, a 15 s timeout or a 5xx is unconfirmed: the login page shows a prominent "Sign-out
+    not confirmed" warning, because the server session may still be active.
+  - Only one logout request is in flight at a time. While it is still waiting (including after the
+    15 s timeout), the warning says the request is still being processed and offers no retry. If it
+    later succeeds or returns 401, the warning clears. Once it has failed, "Retry sign out" sends a new
+    request.
+  - The UI never says the session ended on the server without that confirmation. App code never reads
+    or changes the httpOnly session cookie and stores nothing in browser storage.
+  - Known limitation: the user can sign in again while the warning is shown. That creates a new
+    session; the old one may stay valid on the server until it expires.
 - **Routing guards** (`src/app/guards.tsx`): each route lists the phases it allows. Others redirect to
   their own page. The intended in-app path travels in router state only.
 

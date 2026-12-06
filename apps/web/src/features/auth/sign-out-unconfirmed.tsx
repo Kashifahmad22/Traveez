@@ -3,28 +3,33 @@ import { Button } from "@/components/ui/button";
 import { NOTICE_TEXT } from "./auth-types";
 import { useAuth } from "./use-auth";
 
+export const PENDING_LOGOUT_TEXT =
+  "Your sign-out request is still being processed by the server. You can retry once it finishes.";
+export const STILL_UNCONFIRMED_TEXT = "Still not confirmed. Check your connection and try again.";
+
 /**
  * Shown on the login page after a sign-out the server did not confirm. The local state is already
  * cleared, but the browser may still hold the httpOnly session cookie and the server session may still
- * be valid, so this stays until a retry is confirmed (success or 401). It never says "signed out
+ * be valid, so this stays until the server confirms (success or 401). It never says "signed out
  * securely".
+ *
+ * Two states, driven by `logoutPending` from the auth provider:
+ * - a logout request is still waiting for the server (e.g. it outlived the 15 s UI timeout): say so
+ *   and offer no retry, because a click could only wait for that same request;
+ * - no request is in flight: "Retry sign out" sends a new POST /auth/logout.
  */
 export function SignOutUnconfirmed() {
-  const { actions } = useAuth();
-  const [retrying, setRetrying] = useState(false);
+  const { state, actions } = useAuth();
+  const pending = state.status === "ready" && state.phase === "signedOut" && state.logoutPending;
   const [failedAgain, setFailedAgain] = useState(false);
 
   async function retry() {
-    if (retrying) return;
-    setRetrying(true);
+    if (pending) return;
     setFailedAgain(false);
-    const confirmed = await actions.retryLogout();
-    // On success the provider replaces this notice with the normal signed-out notice and this
-    // component unmounts; only the failure path needs local state.
-    if (!confirmed) {
-      setFailedAgain(true);
-      setRetrying(false);
-    }
+    const result = await actions.retryLogout();
+    // "confirmed": the provider swaps this warning for the normal notice and this unmounts.
+    // "pending": the request outlived the UI timeout; the pending message is shown instead.
+    if (result === "unconfirmed") setFailedAgain(true);
   }
 
   return (
@@ -37,20 +42,22 @@ export function SignOutUnconfirmed() {
         Sign-out not confirmed
       </p>
       <p className="text-sm text-foreground">{NOTICE_TEXT.signOutUnconfirmed}</p>
-      {failedAgain ? (
-        <p className="text-sm font-medium text-danger">
-          Still not confirmed. Check your connection and try again.
+      {pending ? (
+        <p className="text-sm font-medium text-foreground" aria-live="polite">
+          {PENDING_LOGOUT_TEXT}
         </p>
+      ) : failedAgain ? (
+        <p className="text-sm font-medium text-danger">{STILL_UNCONFIRMED_TEXT}</p>
       ) : null}
-      <Button
-        type="button"
-        variant="outline"
-        disabled={retrying}
-        aria-busy={retrying || undefined}
-        onClick={() => void retry()}
-      >
-        {retrying ? "Retrying sign out…" : "Retry sign out"}
-      </Button>
+      {pending ? (
+        <Button type="button" variant="outline" disabled aria-busy>
+          Waiting for the server…
+        </Button>
+      ) : (
+        <Button type="button" variant="outline" onClick={() => void retry()}>
+          Retry sign out
+        </Button>
+      )}
     </div>
   );
 }

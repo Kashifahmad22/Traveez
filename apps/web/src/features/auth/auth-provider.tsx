@@ -3,7 +3,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { TotpEnrollmentStart } from "@/lib/api/auth-api";
 import { ApiError } from "@/lib/api/errors";
 import { authApi, setAuthFailureListener } from "@/lib/api/instance";
-import { AuthContext, type AuthActions, type AuthContextValue } from "./auth-context";
+import {
+  AuthContext,
+  type AuthActions,
+  type AuthContextValue,
+  type RetryLogoutResult,
+} from "./auth-context";
 import type { AuthState, SignOutNotice } from "./auth-types";
 import { ME_QUERY_KEY, ME_STALE_TIME_MS } from "./me-query";
 
@@ -208,15 +213,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * The single in-flight POST /auth/logout, shared by "Sign out" and "Retry sign out". A second click
-   * (or a retry while an earlier, timed-out request is still pending) waits for the same request
-   * instead of sending another one.
+   * The single in-flight POST /auth/logout, shared by "Sign out" and "Retry sign out". While it is
+   * pending (even after the UI timeout below has reported "unconfirmed"), no second request is sent.
+   * `logoutPending` mirrors it for the UI, separately from whether the timeout has elapsed.
    */
   const logoutRequestRef = useRef<Promise<LogoutOutcome> | null>(null);
+  const [logoutPending, setLogoutPending] = useState(false);
+
+  /** Clears an unconfirmed-sign-out warning once the server confirms (success or 401). */
+  const confirmSignedOut = useCallback(() => {
+    const current = internalRef.current;
+    if (current.kind === "signedOut" && current.notice === "signOutUnconfirmed") {
+      transition({ kind: "signedOut", notice: "signedOut" });
+    }
+  }, [transition]);
 
   const requestServerLogout = useCallback((): Promise<LogoutOutcome> => {
     let request = logoutRequestRef.current;
     if (!request) {
+      setLogoutPending(true);
       // Uses the same-origin client: the httpOnly session cookie is sent by the browser and the CSRF
       // header comes from the current cookie (or GET /auth/csrf). Nothing is stored by this code.
       const started: Promise<LogoutOutcome> = authApi.logout().then(
@@ -226,20 +241,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       request = started.finally(() => {
         if (logoutRequestRef.current === request) logoutRequestRef.current = null;
+        setLogoutPending(false);
       });
       logoutRequestRef.current = request;
+      // A request that outlived the UI timeout may still confirm later: clear the warning then.
+      void request.then((outcome) => {
+        if (outcome === "confirmed") confirmSignedOut();
+      });
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<LogoutOutcome>((resolve) => {
       timer = setTimeout(() => resolve("unconfirmed"), LOGOUT_TIMEOUT_MS);
     });
     return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
-  }, []);
+  }, [confirmSignedOut]);
 
   const logout = useCallback(async () => {
     const outcome = await requestServerLogout();
     // Local state is cleared after the first attempt whatever the outcome. Only a confirmed sign-out
-    // shows the normal notice; otherwise the login page keeps a warning with "Retry sign out".
+    // shows the normal notice; otherwise the login page keeps a warning (see SignOutUnconfirmed).
     queryClient.clear();
     transition({
       kind: "signedOut",
@@ -247,16 +267,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [queryClient, requestServerLogout, transition]);
 
-  const retryLogout = useCallback(async (): Promise<boolean> => {
+  const retryLogout = useCallback(async (): Promise<RetryLogoutResult> => {
+    // Never attach to (or duplicate) a request that is still waiting for the server.
+    if (logoutRequestRef.current) return "pending";
     const outcome = await requestServerLogout();
-    if (outcome !== "confirmed") return false;
-    const current = internalRef.current;
-    // Only clear the warning if the user is still on the unconfirmed sign-out screen.
-    if (current.kind === "signedOut" && current.notice === "signOutUnconfirmed") {
-      transition({ kind: "signedOut", notice: "signedOut" });
+    if (outcome === "confirmed") {
+      confirmSignedOut();
+      return "confirmed";
     }
-    return true;
-  }, [requestServerLogout, transition]);
+    // "unconfirmed" from the race is either a settled failure or the UI timeout on a live request.
+    return logoutRequestRef.current ? "pending" : "unconfirmed";
+  }, [confirmSignedOut, requestServerLogout]);
 
   const markActivated = useCallback(() => {
     transition({ kind: "signedOut", notice: "activated" });
@@ -265,7 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const state = useMemo<AuthState>(() => {
     switch (internal.kind) {
       case "signedOut":
-        return { status: "ready", phase: "signedOut", notice: internal.notice };
+        return { status: "ready", phase: "signedOut", notice: internal.notice, logoutPending };
       case "pendingTotp":
         return { status: "ready", phase: "pendingTotp" };
       case "pendingEnrollment":
@@ -287,7 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { status: "loading" };
       }
     }
-  }, [internal, meData, meError, refetchMe]);
+  }, [internal, logoutPending, meData, meError, refetchMe]);
 
   const actions = useMemo<AuthActions>(
     () => ({

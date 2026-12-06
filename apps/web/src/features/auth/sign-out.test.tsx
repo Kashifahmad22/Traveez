@@ -9,6 +9,7 @@ import { problem } from "@/test/msw/problems";
 import { registerMswLifecycle, server } from "@/test/msw/server";
 import { renderApp } from "@/test/render-app";
 import { LOGOUT_TIMEOUT_MS } from "./auth-provider";
+import { PENDING_LOGOUT_TEXT } from "./sign-out-unconfirmed";
 
 registerMswLifecycle();
 
@@ -165,6 +166,21 @@ describe("sign out", () => {
     expect(logoutRequests()).toHaveLength(2);
   });
 
+  it("two retry clicks in the same tick (before any re-render) send one request", async () => {
+    logoutResponses(503, 503);
+    const user = userEvent.setup();
+    await signInAndSignOut(user);
+    const retry = await screen.findByRole("button", { name: "Retry sign out" });
+
+    act(() => {
+      retry.click();
+      retry.click();
+    });
+    await screen.findByText("Still not confirmed. Check your connection and try again.");
+
+    expect(logoutRequests()).toHaveLength(2);
+  });
+
   it("clicking Sign out twice sends a single request", async () => {
     logoutResponses(200);
     const user = userEvent.setup();
@@ -198,16 +214,102 @@ describe("sign out", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(LOGOUT_TIMEOUT_MS + 10);
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(WARNING_TITLE);
+    const warning = await screen.findByRole("alert");
+    expect(warning).toHaveTextContent(WARNING_TITLE);
+    expect(screen.queryByText(NORMAL_NOTICE)).not.toBeInTheDocument();
 
-    // The first request is still pending: a retry waits for it instead of sending a second one.
-    await user.click(screen.getByRole("button", { name: "Retry sign out" }));
+    // The original request is still pending: the UI says so and offers no "retry" that would only
+    // wait for it. Clicking the waiting control sends nothing.
+    expect(warning).toHaveTextContent(PENDING_LOGOUT_TEXT);
+    expect(screen.queryByRole("button", { name: "Retry sign out" })).not.toBeInTheDocument();
+    const waiting = screen.getByRole("button", { name: "Waiting for the server…" });
+    expect(waiting).toBeDisabled();
+    await user.click(waiting);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(LOGOUT_TIMEOUT_MS + 10);
     });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Retry sign out" })).toBeEnabled(),
-    );
     expect(logoutRequests()).toHaveLength(1);
+    expectNoSecretsInStorage();
+  });
+
+  describe("a request that outlives the 15 s UI timeout", () => {
+    /** Logout handler whose responses are released by the test, one per request. */
+    function gatedLogout() {
+      const gates: ((status: number) => void)[] = [];
+      server.use(
+        http.post(`${API}/auth/logout`, async ({ request }) => {
+          if (request.headers.get(CSRF_HEADER_NAME) !== TEST_CSRF_TOKEN) {
+            return problem(403, "FORBIDDEN");
+          }
+          const status = await new Promise<number>((resolve) => gates.push(resolve));
+          if (status === 200) return HttpResponse.json({ ok: true });
+          return problem(status, status === 401 ? "SESSION_EXPIRED" : "INTERNAL_ERROR");
+        }),
+      );
+      return {
+        release: async (index: number, status: number) => {
+          await waitFor(() => expect(gates[index]).toBeDefined());
+          act(() => gates[index]?.(status));
+        },
+      };
+    }
+
+    async function signOutAndTimeOut(user: ReturnType<typeof userEvent.setup>) {
+      renderApp("/");
+      await screen.findByRole("heading", { name: /^Welcome,/ });
+      await user.click(screen.getByRole("button", { name: "Account menu" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LOGOUT_TIMEOUT_MS + 10);
+      });
+      expect(await screen.findByText(PENDING_LOGOUT_TEXT)).toBeInTheDocument();
+    }
+
+    it("later succeeds: the warning clears and the normal notice appears", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const gate = gatedLogout();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await signOutAndTimeOut(user);
+
+      await gate.release(0, 200);
+
+      expect(await screen.findByRole("status")).toHaveTextContent(NORMAL_NOTICE);
+      expect(screen.queryByText(WARNING_TITLE)).not.toBeInTheDocument();
+      expect(logoutRequests()).toHaveLength(1);
+    });
+
+    it("later returns 401: also confirmed", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const gate = gatedLogout();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await signOutAndTimeOut(user);
+      await gate.release(0, 401);
+      expect(await screen.findByRole("status")).toHaveTextContent(NORMAL_NOTICE);
+    });
+
+    it("later fails: a genuine retry becomes available and sends a new POST", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const gate = gatedLogout();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await signOutAndTimeOut(user);
+
+      await gate.release(0, 503);
+
+      const retry = await screen.findByRole("button", { name: "Retry sign out" });
+      expect(retry).toBeEnabled();
+      expect(screen.queryByText(PENDING_LOGOUT_TEXT)).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(WARNING_TITLE);
+      expect(logoutRequests()).toHaveLength(1);
+
+      await user.click(retry);
+      await waitFor(() => expect(logoutRequests()).toHaveLength(2));
+      expect(logoutRequests()[1]?.csrfHeader).toBe(TEST_CSRF_TOKEN);
+      // While the new request waits, the UI shows it as pending, not as another retry.
+      expect(await screen.findByText(PENDING_LOGOUT_TEXT)).toBeInTheDocument();
+
+      await gate.release(1, 200);
+      expect(await screen.findByRole("status")).toHaveTextContent(NORMAL_NOTICE);
+      expectNoSecretsInStorage();
+    });
   });
 });

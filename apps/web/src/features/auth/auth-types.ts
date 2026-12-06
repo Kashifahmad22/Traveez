@@ -19,7 +19,16 @@ export const NOTICE_TEXT: Record<SignOutNotice, string> = {
 export type AuthState =
   | { status: "loading" }
   | { status: "error"; error: ApiError; retry: () => void }
-  | { status: "ready"; phase: "signedOut"; notice: SignOutNotice | undefined }
+  | {
+      status: "ready";
+      phase: "signedOut";
+      notice: SignOutNotice | undefined;
+      /**
+       * True while a POST /auth/logout is still waiting for the server, including after the UI's
+       * timeout has reported it as unconfirmed. No new logout request can start while it is true.
+       */
+      logoutPending: boolean;
+    }
   | { status: "ready"; phase: "pendingTotp" }
   | { status: "ready"; phase: "pendingEnrollment" }
   | { status: "ready"; phase: "authenticated"; user: CurrentUser };
