@@ -187,7 +187,7 @@ test("5. the employee sees only the permitted navigation", async () => {
   for (const group of ["Trips", "Catalog", "Finance", "Team", "Settings"]) {
     await expect(nav.getByRole("heading", { name: group, exact: true })).toHaveCount(0);
   }
-  await expect(nav.getByRole("link")).toHaveCount(1);
+  await expect(nav.getByRole("link")).toHaveText(["Home", "Customers"]);
   await expectBrowserStorageEmpty(employeePage);
 });
 
@@ -285,7 +285,7 @@ test("8. an assignment alone does not grant module access", async () => {
     employeePage.getByRole("heading", { name: `Welcome, ${EMPLOYEE.name}` }),
   ).toBeVisible();
   const nav = employeePage.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link")).toHaveCount(0);
+  await expect(nav.getByRole("link")).toHaveText(["Home"]);
   await employeePage.goto("/sales/customers");
   await expect(employeePage.getByText(FORBIDDEN)).toBeVisible();
   const me = (await (await api(employeePage, "GET", "/me")).json()) as {
