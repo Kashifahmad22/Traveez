@@ -15,9 +15,20 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:5173",
     trace: "retain-on-failure",
   },
+  // `auth` activates the seeded owner; `admin` signs in as that owner, so it depends on `auth`.
   projects: [
     {
-      name: "chromium",
+      name: "auth",
+      testMatch: /auth\.spec\.ts$/,
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromeChannel ? { channel: chromeChannel } : {}),
+      },
+    },
+    {
+      name: "admin",
+      testMatch: /admin\.spec\.ts$/,
+      dependencies: ["auth"],
       use: {
         ...devices["Desktop Chrome"],
         ...(chromeChannel ? { channel: chromeChannel } : {}),

@@ -19,3 +19,6 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# E2E hand-over of throwaway credentials (FE-002)
+apps/web/e2e/.state/

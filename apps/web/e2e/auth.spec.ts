@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { saveOwnerState } from "./support/session";
 import { currentTotp, nextFreshTotp } from "./support/totp";
 
 /**
@@ -138,6 +139,14 @@ test("e. sign in again goes through the second factor", async () => {
   await page.getByRole("button", { name: "Verify and sign in" }).click();
 
   await expectShellWelcome(page, OWNER_NAME);
+  // Hand the throwaway owner credentials to the admin project (runs after this one).
+  saveOwnerState({
+    email: OWNER_EMAIL,
+    name: OWNER_NAME,
+    password: ownerPassword,
+    totpSecret,
+    lastUsedStep,
+  });
 });
 
 test("f. a no-grant employee lands in an empty shell and cannot reach finance", async ({
