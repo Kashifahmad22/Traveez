@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
 import {
   DASHBOARD_ACTIVITY_LIMIT,
   type DashboardActivityItem,
@@ -100,6 +100,10 @@ export class DashboardService {
   }
 
   private async recentActivity(p: Principal): Promise<{ items: DashboardActivityItem[] }> {
+    // AuditLogsService.list has no owner check of its own: GET /audit-logs relies on @OwnerOnly().
+    // summary() only calls this for the owner; this second check keeps the method safe if it is ever
+    // called from somewhere else (D-046).
+    if (!p.isOwner) throw new ForbiddenException();
     const page = await this.audit.list(p, { limit: DASHBOARD_ACTIVITY_LIMIT });
     // Copy only the contract's fields: before/after, reason and requestId never leave this method.
     return {

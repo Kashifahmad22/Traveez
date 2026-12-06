@@ -243,8 +243,8 @@ describe("dashboard summary: team figures", () => {
     });
   });
 
-  it("8. a scope with nobody else in it gives well-defined zero figures (B1's view of a new org)", async () => {
-    // Organisation B holds only its owner (INVITED, not activated), B1 and B2.
+  it("8a. a newly seeded second organisation: figures cover only its own three employees", async () => {
+    // Organisation B holds only its owner (INVITED, not activated), B1 and B2. Not an empty scope.
     const s = await expectMatchesListing(V.B1);
     expect(s.team?.headcount).toEqual({
       total: 3,
@@ -290,6 +290,25 @@ describe("dashboard summary: team figures", () => {
     const countA = await prisma.employee.count({ where: { organizationId: orgA } });
     const countB = await prisma.employee.count({ where: { organizationId: orgB } });
     expect([countA, countB]).toEqual([15, 3]);
+  });
+
+  it("8b. smallest possible scope: a department with no other members counts only the caller", async () => {
+    // A truly empty scope cannot occur: employeeScopeWhere() always includes the caller's own record
+    // (own, department and all scopes alike). The minimum is the caller alone, with zeros elsewhere.
+    ID.SOLO = await createEmployee(prisma, orgA, {
+      email: "solo@a.test",
+      name: "Emp SOLO",
+      departmentCode: "TRANSPORT",
+      grants: [dash, g("employees", "view", "department")],
+    });
+    const solo = await login(app, "solo@a.test");
+    const s = await expectMatchesListing(solo);
+    expect(s.team).toEqual({
+      scope: "department",
+      headcount: { total: 1, active: 1, invited: 0, suspended: 0, deactivated: 0 },
+      invitations: { pending: 0, expired: 0 },
+    });
+    expect(s).not.toHaveProperty("recentActivity");
   });
 });
 
