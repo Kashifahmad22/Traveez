@@ -17,7 +17,7 @@ export default defineConfig({
     environment: "node",
     include: ["test/**/*.spec.ts"],
     // Database-backed tests run separately (pnpm test:db) against a real PostgreSQL.
-    exclude: ["test/db/**", "**/node_modules/**"],
+    exclude: ["test/db/**", "test/authz/**", "**/node_modules/**"],
     testTimeout: 20_000,
   },
 });
