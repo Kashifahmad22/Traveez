@@ -230,7 +230,42 @@ describe("pricing preview: preconditions and authorization", () => {
       itc: { status: "UNCONFIRMED" },
     });
     expect(r.body.lines[0].itc.conditions).toContain("CA_APPROVAL_PENDING");
+    expect(r.body.lines[0].itc.conditions).toContain("SUPPLIER_STATE_UNVERIFIED");
     expect(r.body.warnings).toContainEqual({ code: "ITC_UNCONFIRMED", lineId: "cab" });
+  });
+
+  it("supplier state is unavailable at preview time: never inferred from the property, never accepted from the request", async () => {
+    const hotel = (extra: Record<string, unknown>) =>
+      preview(withMargins, {
+        quoteDate: "2026-12-06",
+        supplyModel: "TOUR_PACKAGE_WITH_ITC",
+        customer: { stateCode: "07", gstin: null },
+        lines: [
+          {
+            id: "cab",
+            category: "TRANSPORT",
+            quantity: 1,
+            unitCost: { currency: "INR", amountMinor: "1000000" },
+            supplierTaxRuleCode: "SUP_CAB_18",
+            markup: { kind: "bps", bps: 1000 },
+            ...extra,
+          },
+        ],
+      });
+    // Property in Karnataka, agency in Delhi, supplier registration unknown.
+    const r = await hotel({ propertyStateCode: "29" });
+    expect(r.status).toBe(200);
+    const states = r.body.lines[0].itc.conditions.filter((c: string) =>
+      c.startsWith("SUPPLIER_STATE"),
+    );
+    expect(states).toEqual(["SUPPLIER_STATE_UNVERIFIED"]);
+    expect(r.body.lines[0]).toMatchObject({
+      landedCostPaise: "1180000",
+      itc: { status: "UNCONFIRMED" },
+    });
+    // A client cannot assert the supplier's state.
+    expect((await hotel({ supplierStateCode: "07" })).status).toBe(400);
+    expect((await hotel({ verifiedSupplierStateCode: "07" })).status).toBe(400);
   });
 
   it("writes nothing to the database, and repeats byte-for-byte", async () => {

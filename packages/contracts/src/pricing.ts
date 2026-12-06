@@ -470,7 +470,10 @@ export const tcsNoticeSchema = z.strictObject({
 /**
  * Input tax credit is never decided by rule flags alone. NOT_APPLICABLE: no supplier tax.
  * NOT_ELIGIBLE: the supplier rule or the customer treatment excludes credit. UNCONFIRMED: credit is
- * possible but unverified; `conditions` lists what is still open. ORC-005 has no CONFIRMED state:
+ * possible but unverified; `conditions` lists what is still open. Supplier state conditions use
+ * the supplier's VERIFIED GST registration state, never the property location: until supplier
+ * registrations exist (Phase 3) every eligible line carries SUPPLIER_STATE_UNVERIFIED and
+ * SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION cannot occur. ORC-005 has no CONFIRMED state:
  * confirmation needs the supplier's tax invoice and return data (Phase 5) and CA-approved rules.
  */
 export const ITC_CONDITIONS = [

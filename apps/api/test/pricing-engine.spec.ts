@@ -380,12 +380,13 @@ describe("supplier tax and input tax credit", () => {
       { ...R.SUP_18_ITC, status: "APPROVED" },
       "29",
     ).lines[0];
+    // A property in another state says nothing about the supplier's registration: still unverified.
     expect(approved?.itc).toEqual({
       status: "UNCONFIRMED",
       conditions: [
         "SUPPLIER_TAX_INVOICE_UNVERIFIED",
         "SUPPLIER_RETURN_FILING_UNVERIFIED",
-        "SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION",
+        "SUPPLIER_STATE_UNVERIFIED",
         "BLOCKED_CREDIT_NOT_REVIEWED",
       ],
     });
@@ -398,6 +399,59 @@ describe("supplier tax and input tax credit", () => {
     expect(
       calculate(input({ lines: [line({ id: "x", unitCostMinor: 1n })] })).lines[0]?.itc.status,
     ).toBe("NOT_APPLICABLE");
+  });
+
+  it("supplier state comes only from verified registration data, never from the property", () => {
+    // Customer rule taxes by property location and allows ITC; supplier rule allows ITC.
+    const propertyItc = {
+      ...R.PROPERTY_POS,
+      itcPolicy: "FULL" as const,
+      status: "APPROVED" as const,
+    };
+    const sup = { ...R.SUP_18_ITC, status: "APPROVED" as const };
+    const priced = (p: Partial<EngineLine>) =>
+      calculate(
+        input({
+          agencyStateCode: "07",
+          customerStateCode: "07",
+          lines: [
+            line({
+              id: "h",
+              unitCostMinor: 1_000_000n,
+              customerRule: propertyItc,
+              supplierRule: sup,
+              ...p,
+            }),
+          ],
+        }),
+      );
+    const stateConditions = (r: ReturnType<typeof calculate>) =>
+      r.lines[0]?.itc.conditions.filter((c) => c.startsWith("SUPPLIER_STATE")) ?? [];
+
+    // Property 29, supplier registered in 27, agency in 07: three different states.
+    const allDifferent = priced({ propertyStateCode: "29", verifiedSupplierStateCode: "27" });
+    expect(stateConditions(allDifferent)).toEqual(["SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION"]);
+    expect(allDifferent.taxSummary.map((t) => t.component)).toEqual(["IGST"]); // POS = property 29
+    expect(allDifferent.lines[0]).toMatchObject({
+      landedCostPaise: 1_180_000n, // credit still unconfirmed: stays in cost
+      itc: { status: "UNCONFIRMED" },
+    });
+
+    // Property in another state, supplier registered where the agency is: no state condition,
+    // and still UNCONFIRMED (invoice, return filing and blocked-credit review remain open).
+    const sameAsAgency = priced({ propertyStateCode: "29", verifiedSupplierStateCode: "07" });
+    expect(stateConditions(sameAsAgency)).toEqual([]);
+    expect(sameAsAgency.lines[0]?.itc.status).toBe("UNCONFIRMED");
+    expect(sameAsAgency.lines[0]?.landedCostPaise).toBe(1_180_000n);
+
+    // Property in the agency's state but supplier registration unknown: unverified, not "same".
+    const unknown = priced({ propertyStateCode: "07" });
+    expect(stateConditions(unknown)).toEqual(["SUPPLIER_STATE_UNVERIFIED"]);
+    expect(unknown.taxSummary.map((t) => t.component)).toEqual(["CGST", "SGST"]);
+    // Supplier registered elsewhere while the property sits in the agency's state.
+    expect(
+      stateConditions(priced({ propertyStateCode: "07", verifiedSupplierStateCode: "27" })),
+    ).toEqual(["SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION"]);
   });
 
   it("tax-inclusive slab prices pick the slab from the net tariff", () => {

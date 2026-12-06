@@ -98,7 +98,14 @@ export interface EngineLine {
   markup: Markup;
   discount?: Discount | undefined;
   unitDays?: number | undefined;
+  /** Where the property is: place of supply (PROPERTY_LOCATION) only. Never used for ITC. */
   propertyStateCode?: string | undefined;
+  /**
+   * The supplier's GST registration state, ONLY when it comes from verified supplier registration
+   * data held by the server. It is never taken from the request or inferred from the property.
+   * No such data exists before supplier management (Phase 3), so the resolver leaves it undefined.
+   */
+  verifiedSupplierStateCode?: string | undefined;
 }
 
 export interface EngineInput {
@@ -328,8 +335,8 @@ interface CostStage {
 /**
  * Input tax credit assessment (D-054 hardening). Two rule flags can only EXCLUDE credit; they can
  * never confirm it. Credit also depends on facts the engine cannot know at quotation time: a valid
- * tax invoice in the agency's name, the supplier's return filing, the supplier's state against the
- * agency registration, and the blocked-credit list. So the best a quotation can say is UNCONFIRMED,
+ * tax invoice in the agency's name, the supplier's return filing, the supplier's GST registration
+ * state against the agency registration (never the property's location), and the blocked-credit list. So the best a quotation can say is UNCONFIRMED,
  * and unconfirmed credit stays in landed cost (it is reported separately as potential ITC).
  */
 export function assessItc(
@@ -345,8 +352,9 @@ export function assessItc(
   if (line.supplierRule.status !== "APPROVED" || line.customerRule.status !== "APPROVED")
     conditions.push("CA_APPROVAL_PENDING");
   conditions.push("SUPPLIER_TAX_INVOICE_UNVERIFIED", "SUPPLIER_RETURN_FILING_UNVERIFIED");
-  if (line.propertyStateCode === undefined) conditions.push("SUPPLIER_STATE_UNVERIFIED");
-  else if (line.propertyStateCode !== agencyStateCode)
+  // The supplier's registration state, not the property's location, decides this condition.
+  if (line.verifiedSupplierStateCode === undefined) conditions.push("SUPPLIER_STATE_UNVERIFIED");
+  else if (line.verifiedSupplierStateCode !== agencyStateCode)
     conditions.push("SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION");
   conditions.push("BLOCKED_CREDIT_NOT_REVIEWED");
   return { status: "UNCONFIRMED", conditions };
