@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ORC-004/ORC-005/BE-006/CRM-1 mutation check (security, ITC, solver, registration periods, dashboard scope,
-# customer scope, lookup visibility, phone deduplication): each mutation deliberately weakens one security control in the source
+# customer scope, lookup visibility, phone deduplication, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
 #   bash test/authz/mutation-check.sh
@@ -87,6 +87,15 @@ add "M16 phone deduplication ignores alternate phone numbers" \
   'phoneE164: { in: phones.map((x) => x.e164) },' \
   'phoneE164: { in: phones.slice(0, 1).map((x) => x.e164) },'
 
+add "M19 owner candidates ignore the department rule below customers.assign scope all" \
+  src/customers/owner-eligibility.ts \
+  '...(assignAll ? {} : { primaryDepartmentId: { in: [...p.departmentIds] } }),' \
+  '...{},'
+add "M20 owner candidates and owner checks accept inactive employees" \
+  src/customers/owner-eligibility.ts \
+  'user: { status: "ACTIVE" },' \
+  'user: {},'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -104,7 +113,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts
+    pnpm -s exec vitest run -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts
     pnpm -s exec vitest run test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

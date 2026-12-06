@@ -13,7 +13,7 @@ import {
   type FieldError,
   type UpdateCustomerRequest,
 } from "@ghar/contracts";
-import { can, type Principal, scopeOf } from "../access/access-core";
+import { can, type Principal } from "../access/access-core";
 import {
   BusinessRuleException,
   InvalidInputException,
@@ -28,6 +28,7 @@ import {
   CustomerAccessService,
   type CustomerRow,
 } from "./customer-access.service";
+import { eligibleOwnerWhere } from "./owner-eligibility";
 import { isPhoneUniqueViolation, PhoneRegistry } from "./phone-registry";
 
 /** Request metadata for audit rows (see common/request-meta.ts). */
@@ -544,15 +545,22 @@ export class CustomersService {
   }
 
   /**
-   * The employee who may own a customer: ACTIVE, holding customers.view (or the organisation owner).
-   * Below customers.assign scope all, a new owner other than the caller must be in one of the caller's
-   * departments (D-050). Anything else answers the same 400 `invalid_owner`.
+   * The employee who may own a customer: decided by `eligibleOwnerWhere`, the same filter the owner
+   * pickers list from (D-067), so the picker and the write can never disagree. ACTIVE, holding
+   * customers.view (or the organisation owner); below customers.assign scope all, in one of the
+   * caller's departments (D-050). Anything else answers the same 400 `invalid_owner`; the lookup
+   * below only chooses the message.
    */
   private async assignableOwner(
     p: Principal,
     employeeId: string,
     path: "ownerEmployeeId" | "employeeId",
   ): Promise<{ id: string; primaryDepartmentId: string | null }> {
+    const eligible = await this.prisma.employee.findFirst({
+      where: { AND: [{ id: employeeId }, eligibleOwnerWhere(p)] },
+      select: { id: true, primaryDepartmentId: true },
+    });
+    if (eligible) return eligible;
     const e = await this.prisma.employee.findFirst({
       where: { id: employeeId, organizationId: p.organizationId },
       select: {
@@ -571,12 +579,6 @@ export class CustomersService {
     if (!isOwner && e.permissions.length === 0) {
       return invalid("This employee cannot view customers");
     }
-    const assignAll = scopeOf(p, "customers.assign") === "all";
-    if (employeeId !== p.employeeId && !assignAll) {
-      if (e.primaryDepartmentId === null || !p.departmentIds.includes(e.primaryDepartmentId)) {
-        return invalid("This employee is outside your departments");
-      }
-    }
-    return { id: e.id, primaryDepartmentId: e.primaryDepartmentId };
+    return invalid("This employee is outside your departments");
   }
 }

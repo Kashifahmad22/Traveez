@@ -297,6 +297,10 @@ export const ROUTES: readonly RouteSpec[] = [
     idKind: "customer",
     body: () => ({ reason }),
   }),
+  route("GET", "/customers/owner-candidates", P("customers.assign")),
+  route("GET", "/customers/:id/transfer-candidates", P("customers.assign"), {
+    idKind: "customer",
+  }),
   route("POST", "/customers/:id/owner", P("customers.assign"), {
     idKind: "customer",
     body: (r) => ({ employeeId: r.employee, reason, expectedVersion: 1 }),

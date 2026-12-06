@@ -9,12 +9,25 @@ import { CustomerCoreModule } from "./customer-core.module";
 import { CustomerLookupService } from "./customer-lookup.service";
 import { CustomersController } from "./customers.controller";
 import { CustomersService } from "./customers.service";
+import { OwnerCandidatesController } from "./owner-candidates.controller";
+import { OwnerCandidatesService } from "./owner-candidates.service";
 
 @Module({
   imports: [CustomerCoreModule, AssignmentsModule],
-  // CustomerLookupController first: GET /customers/lookup must be registered before /customers/:id.
-  controllers: [CustomerLookupController, CustomersController, CustomerAccessRequestsController],
-  providers: [CustomersService, CustomerLookupService, CustomerAccessRequestsService],
+  // Literal paths first: GET /customers/lookup and /customers/owner-candidates must be registered
+  // before /customers/:id.
+  controllers: [
+    CustomerLookupController,
+    OwnerCandidatesController,
+    CustomersController,
+    CustomerAccessRequestsController,
+  ],
+  providers: [
+    CustomersService,
+    CustomerLookupService,
+    CustomerAccessRequestsService,
+    OwnerCandidatesService,
+  ],
   exports: [CustomersService],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Nest module, decorated class

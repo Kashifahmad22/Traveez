@@ -9,6 +9,8 @@
  *   PATCH /customers/:id                          [customers.edit]   → customerDetailSchema
  *   POST /customers/:id/archive | /restore        [customers.delete] → customerDetailSchema
  *   POST /customers/:id/owner                     [customers.assign] → customerDetailSchema
+ *   GET  /customers/:id/transfer-candidates       [customers.assign] → ownerCandidateListSchema
+ *   GET  /customers/owner-candidates              [customers.assign] → ownerCandidateListSchema
  *   POST /customer-access-requests                [customers.create] → customerAccessRequestSchema (201)
  *   GET  /customer-access-requests/mine           [customers.create] → pageResult(customerAccessRequestSchema)
  *   POST /customer-access-requests/:id/cancel     [customers.create] → customerAccessRequestSchema
@@ -23,7 +25,7 @@
  */
 import { z } from "zod";
 import { problemBase } from "./common.js";
-import { idSchema, instantSchema, pageQuerySchema } from "./common.js";
+import { idSchema, instantSchema, pageQuerySchema, pageResultSchema } from "./common.js";
 import { gstinSchema, stateCodeSchema } from "./pricing.js";
 
 // ---- Phone numbers (D-060) ---------------------------------------------------
@@ -264,6 +266,31 @@ export const customerDetailSchema = customerSummarySchema.extend({
   allowedActions: z.array(z.enum(CUSTOMER_ALLOWED_ACTIONS)),
 });
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
+
+// ---- Owner candidates (G2, D-067) -----------------------------------------------------
+
+/**
+ * GET /customers/:id/transfer-candidates (new owner for that customer) and
+ * GET /customers/owner-candidates (owner on create), both [customers.assign]. Only employees the
+ * caller may hand a customer to (D-050, D-064): ACTIVE, holding customers.view or the organisation
+ * owner, inside the caller's departments below customers.assign scope all; never the caller unless
+ * they are the organisation owner, never the current owner. Needs no employees.view and returns no
+ * directory data. POST /customers/:id/owner and POST /customers re-check every rule on the server.
+ */
+export const ownerCandidateQuerySchema = pageQuerySchema.extend({
+  q: z.string().trim().min(1).max(100).optional(),
+});
+export type OwnerCandidateQuery = z.infer<typeof ownerCandidateQuerySchema>;
+
+export const OWNER_CANDIDATE_KEYS = ["employeeId", "name", "departmentName"] as const;
+export const ownerCandidateSchema = z.strictObject({
+  employeeId: idSchema,
+  name: z.string().min(1),
+  /** Primary department, to tell same-named colleagues apart. */
+  departmentName: z.string().nullable(),
+});
+export type OwnerCandidate = z.infer<typeof ownerCandidateSchema>;
+export const ownerCandidateListSchema = pageResultSchema(ownerCandidateSchema);
 
 // ---- List query -------------------------------------------------------------------
 
