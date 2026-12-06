@@ -15,12 +15,13 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import {
   type PermissionAction,
   type PermissionModule,
+  type Prisma,
   PrismaClient,
   type RecordScope,
   type SensitivePermission as DbSensitive,
 } from "../generated/prisma/client";
 import { generateToken, hashToken } from "../security/tokens";
-import { DEFAULT_DEPARTMENTS, DEFAULT_TEMPLATES } from "./seed-data";
+import { DEFAULT_DEPARTMENTS, DEFAULT_TAX_RULES, DEFAULT_TEMPLATES } from "./seed-data";
 
 const seedEnvSchema = z.object({
   DATABASE_URL: z.string().min(1),
@@ -40,7 +41,7 @@ const ACTIVATION_TTL_MS = 72 * 3600_000;
 export interface SeedResult {
   organizationId: string;
   ownerUserId: string;
-  created: { organization: boolean; departments: number; templates: number };
+  created: { organization: boolean; departments: number; templates: number; taxRules: number };
   /** Present only when a NEW activation link was issued in this run. */
   activationUrl?: string;
   ownerStatus: string;
@@ -161,6 +162,32 @@ export async function runSeed(
       templates++;
     }
 
+    // Financial settings: one row, nothing assumed (no default supply model, invoicing off).
+    await tx.financialSetting.upsert({
+      where: { organizationId },
+      create: { organizationId },
+      update: {},
+    });
+
+    // Tax rules: only when the organisation has none, all PENDING_CA (never approved by seed).
+    let taxRules = 0;
+    if ((await tx.taxRule.count({ where: { organizationId } })) === 0) {
+      for (const r of DEFAULT_TAX_RULES) {
+        await tx.taxRule.create({
+          data: {
+            organizationId,
+            ...r,
+            effectiveFrom: new Date(`${r.effectiveFrom}T00:00:00.000Z`),
+            conditions: r.conditions as Prisma.InputJsonValue,
+            status: "PENDING_CA",
+            notificationRef: "Seed: FINANCIAL_AND_GST_RULES §3; awaiting CA approval",
+            createdById: owner.id,
+          },
+        });
+        taxRules++;
+      }
+    }
+
     // Activation link: issue one if the owner is still INVITED and no live link exists (or on request).
     let activationUrl: string | undefined;
     if (owner.status === "INVITED") {
@@ -200,6 +227,7 @@ export async function runSeed(
           orgCreated,
           departments,
           templates,
+          taxRules,
           activationIssued: activationUrl !== undefined,
         },
       },
@@ -208,7 +236,7 @@ export async function runSeed(
     return {
       organizationId,
       ownerUserId: owner.id,
-      created: { organization: orgCreated, departments, templates },
+      created: { organization: orgCreated, departments, templates, taxRules },
       ...(activationUrl ? { activationUrl } : {}),
       ownerStatus: owner.status,
     };
@@ -231,7 +259,7 @@ async function main(): Promise<void> {
       reissueOwnerInvite: process.argv.includes("--reissue-owner-invite"),
     });
     console.log(
-      `Organisation ${r.organizationId} (${r.created.organization ? "created" : "existing"}); departments +${r.created.departments}; templates +${r.created.templates}; owner ${r.ownerStatus}.`,
+      `Organisation ${r.organizationId} (${r.created.organization ? "created" : "existing"}); departments +${r.created.departments}; templates +${r.created.templates}; tax rules +${r.created.taxRules} (pending CA); owner ${r.ownerStatus}.`,
     );
     if (r.activationUrl) {
       console.log("Owner activation link (single use, expires in 72 h; share privately):");

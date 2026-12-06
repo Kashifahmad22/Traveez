@@ -100,3 +100,8 @@ $$;
 CREATE TRIGGER "FinancialSetting_invoicing_off"
   BEFORE INSERT OR UPDATE ON "FinancialSetting"
   FOR EACH ROW EXECUTE FUNCTION "financial_setting_invoicing_off"();
+
+-- 5. Every existing organisation gets its settings row (new ones get it from the seed).
+INSERT INTO "FinancialSetting" ("organizationId", "updatedAt")
+SELECT "id", CURRENT_TIMESTAMP FROM "Organization"
+ON CONFLICT ("organizationId") DO NOTHING;

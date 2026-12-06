@@ -148,3 +148,225 @@ export const DEFAULT_TEMPLATES: TemplateSeed[] = [
     maxDiscountBps: 0,
   },
 ];
+
+/**
+ * ORC-005 tax-rule seeds from docs/FINANCIAL_AND_GST_RULES.md §3. EVERY rule is seeded
+ * PENDING_CA: none is approved and none may be until Ghar Beyond's CA reviews it and the owner
+ * records that approval. Quotation figures stay "estimates" until then. Not seeded on purpose (CA
+ * questions): air ticketing for international fares, standalone activities/other services,
+ * outbound place of supply, the pre-April-2026 TCS regime with thresholds.
+ */
+export interface TaxRuleSeed {
+  code: string;
+  name: string;
+  taxType: "GST" | "TCS";
+  side: "CUSTOMER" | "SUPPLIER";
+  supplyModels: (
+    | "TOUR_PACKAGE_NO_ITC"
+    | "TOUR_PACKAGE_WITH_ITC"
+    | "PURE_AGENT"
+    | "AIR_TICKETING"
+    | "STANDALONE_SERVICES"
+  )[];
+  categories: ("HOTEL" | "TRANSPORT" | "ACTIVITY" | "FLIGHT" | "SERVICE_FEE" | "OTHER")[];
+  sac: string | null;
+  rateBps: number;
+  itcPolicy: "NONE" | "FULL";
+  valuationMethod: "FULL_VALUE" | "TARIFF_SLAB" | "DEEMED_VALUE" | "OUT_OF_SCOPE";
+  posMethod: "RECIPIENT_LOCATION" | "PROPERTY_LOCATION" | null;
+  conditions: Record<string, unknown>;
+  effectiveFrom: string;
+}
+
+const HOTEL_SLABS = {
+  tariffSlabs: [
+    { upToPaise: "100000", rateBps: 0 },
+    { upToPaise: "750000", rateBps: 500 },
+    { upToPaise: null, rateBps: 1800 },
+  ],
+};
+const PACKAGE_PARTS = ["HOTEL", "TRANSPORT", "ACTIVITY", "SERVICE_FEE", "OTHER"] as const;
+const GST_2_0 = "2025-09-22";
+
+export const DEFAULT_TAX_RULES: TaxRuleSeed[] = [
+  {
+    code: "GST_TOUR_PKG_5",
+    name: "Tour package, 5% without ITC (model A)",
+    taxType: "GST",
+    side: "CUSTOMER",
+    supplyModels: ["TOUR_PACKAGE_NO_ITC"],
+    categories: [...PACKAGE_PARTS],
+    sac: "998552",
+    rateBps: 500,
+    itcPolicy: "NONE",
+    valuationMethod: "FULL_VALUE",
+    posMethod: "RECIPIENT_LOCATION",
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "GST_TOUR_PKG_18",
+    name: "Tour package, 18% with ITC (model B)",
+    taxType: "GST",
+    side: "CUSTOMER",
+    supplyModels: ["TOUR_PACKAGE_WITH_ITC"],
+    categories: [...PACKAGE_PARTS],
+    sac: "998552",
+    rateBps: 1800,
+    itcPolicy: "FULL",
+    valuationMethod: "FULL_VALUE",
+    posMethod: "RECIPIENT_LOCATION",
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "GST_AGENT_FEE_18",
+    name: "Agency service fee / commission",
+    taxType: "GST",
+    side: "CUSTOMER",
+    supplyModels: ["PURE_AGENT", "AIR_TICKETING", "STANDALONE_SERVICES"],
+    categories: ["SERVICE_FEE"],
+    sac: "998555",
+    rateBps: 1800,
+    itcPolicy: "FULL",
+    valuationMethod: "FULL_VALUE",
+    posMethod: "RECIPIENT_LOCATION",
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "PURE_AGENT_REIMBURSEMENT",
+    name: "Pure-agent costs billed at actual (Rule 33)",
+    taxType: "GST",
+    side: "CUSTOMER",
+    supplyModels: ["PURE_AGENT"],
+    categories: ["HOTEL", "TRANSPORT", "ACTIVITY", "FLIGHT", "OTHER"],
+    sac: null,
+    rateBps: 0,
+    itcPolicy: "NONE",
+    valuationMethod: "OUT_OF_SCOPE",
+    posMethod: null,
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "GST_HOTEL_ROOM",
+    name: "Hotel accommodation by tariff slab",
+    taxType: "GST",
+    side: "CUSTOMER",
+    supplyModels: ["STANDALONE_SERVICES"],
+    categories: ["HOTEL"],
+    sac: "996311",
+    rateBps: 0,
+    itcPolicy: "NONE",
+    valuationMethod: "TARIFF_SLAB",
+    posMethod: "PROPERTY_LOCATION",
+    conditions: HOTEL_SLABS,
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "GST_CAB_5",
+    name: "Passenger transport / rent-a-cab, 5%",
+    taxType: "GST",
+    side: "CUSTOMER",
+    supplyModels: ["STANDALONE_SERVICES"],
+    categories: ["TRANSPORT"],
+    sac: "996601",
+    rateBps: 500,
+    itcPolicy: "NONE",
+    valuationMethod: "FULL_VALUE",
+    posMethod: "RECIPIENT_LOCATION",
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "GST_AIR_RULE32_DOM",
+    name: "Air ticket agent, domestic, Rule 32(3) deemed value",
+    taxType: "GST",
+    side: "CUSTOMER",
+    supplyModels: ["AIR_TICKETING"],
+    categories: ["FLIGHT"],
+    sac: "998555",
+    rateBps: 1800,
+    itcPolicy: "FULL",
+    valuationMethod: "DEEMED_VALUE",
+    posMethod: "RECIPIENT_LOCATION",
+    conditions: { deemedValueBps: 500 },
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "SUP_HOTEL_ROOM",
+    name: "GST charged by hotels (tariff slab)",
+    taxType: "GST",
+    side: "SUPPLIER",
+    supplyModels: [],
+    categories: [],
+    sac: "996311",
+    rateBps: 0,
+    itcPolicy: "NONE",
+    valuationMethod: "TARIFF_SLAB",
+    posMethod: null,
+    conditions: HOTEL_SLABS,
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "SUP_CAB_5",
+    name: "GST charged by transporters at 5% (no ITC)",
+    taxType: "GST",
+    side: "SUPPLIER",
+    supplyModels: [],
+    categories: [],
+    sac: "996601",
+    rateBps: 500,
+    itcPolicy: "NONE",
+    valuationMethod: "FULL_VALUE",
+    posMethod: null,
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "SUP_CAB_18",
+    name: "GST charged by transporters at 18% (with ITC)",
+    taxType: "GST",
+    side: "SUPPLIER",
+    supplyModels: [],
+    categories: [],
+    sac: "996601",
+    rateBps: 1800,
+    itcPolicy: "FULL",
+    valuationMethod: "FULL_VALUE",
+    posMethod: null,
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "SUP_TOUR_OP_5",
+    name: "GST charged by another tour operator at 5%",
+    taxType: "GST",
+    side: "SUPPLIER",
+    supplyModels: [],
+    categories: [],
+    sac: "998552",
+    rateBps: 500,
+    itcPolicy: "FULL",
+    valuationMethod: "FULL_VALUE",
+    posMethod: null,
+    conditions: {},
+    effectiveFrom: GST_2_0,
+  },
+  {
+    code: "TCS_OVERSEAS_PKG",
+    name: "TCS on overseas tour packages (s.394, Income-tax Act 2025)",
+    taxType: "TCS",
+    side: "CUSTOMER",
+    supplyModels: [],
+    categories: [],
+    sac: null,
+    rateBps: 200,
+    itcPolicy: "NONE",
+    valuationMethod: "FULL_VALUE",
+    posMethod: null,
+    conditions: { appliesTo: "OVERSEAS_TOUR_PACKAGE" },
+    effectiveFrom: "2026-04-01",
+  },
+];
