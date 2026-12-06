@@ -83,3 +83,43 @@ jobs:
       - name: ORC-004 mutation check (each weakened control must fail the security suite)
         working-directory: apps/api
         run: bash test/authz/mutation-check.sh
+
+  # FE-001: login E2E through the real web app, API and PostgreSQL (no mocks).
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: ghar_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ghar_e2e"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://ci:ci_only_password@localhost:5432/ghar_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: pnpm --filter @ghar/web exec playwright install --with-deps chromium
+      - name: Real-backend E2E (migrate, seed, API, web, Playwright)
+        run: bash scripts/e2e-real-backend.sh
+      - name: Upload Playwright report and server logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7

@@ -1,0 +1,155 @@
+import { permissionKey, type PermissionKey, type SensitivePermission } from "@ghar/contracts";
+
+/**
+ * A nav item's gate. The same gate hides the item and guards its route (RequirePermission), so the
+ * two can never drift apart. Keys come from the contracts registry; never type them as strings.
+ */
+export interface NavGate {
+  key: PermissionKey;
+  /** Extra boolean sensitive permission that must also be held (e.g. financial reports). */
+  sensitive?: SensitivePermission;
+}
+
+export interface NavItem {
+  /** Route path. Each item renders a placeholder page in FE-001. */
+  to: string;
+  label: string;
+  requires: NavGate;
+}
+
+export interface NavGroup {
+  id: string;
+  label: string;
+  items: readonly NavItem[];
+}
+
+/**
+ * Sidebar groups from docs/UI_UX_SPECIFICATION.md. Home is not listed here: it is open to every
+ * signed-in user. Activities has no screen key in the spec yet, so it is not listed.
+ */
+export const NAV_GROUPS: readonly NavGroup[] = [
+  {
+    id: "sales",
+    label: "Sales",
+    items: [
+      {
+        to: "/sales/enquiries",
+        label: "Enquiries",
+        requires: { key: permissionKey("enquiries", "view") },
+      },
+      {
+        to: "/sales/follow-ups",
+        label: "Follow-ups",
+        requires: { key: permissionKey("followups", "view") },
+      },
+      {
+        to: "/sales/customers",
+        label: "Customers",
+        requires: { key: permissionKey("customers", "view") },
+      },
+    ],
+  },
+  {
+    id: "trips",
+    label: "Trips",
+    items: [
+      {
+        to: "/trips/itineraries",
+        label: "Itineraries",
+        requires: { key: permissionKey("itineraries", "view") },
+      },
+      {
+        to: "/trips/quotations",
+        label: "Quotations",
+        requires: { key: permissionKey("quotations", "view") },
+      },
+      {
+        to: "/trips/approvals",
+        label: "Approvals",
+        requires: { key: permissionKey("quotations", "approve") },
+      },
+      {
+        to: "/trips/bookings",
+        label: "Bookings",
+        requires: { key: permissionKey("bookings", "view") },
+      },
+    ],
+  },
+  {
+    id: "catalog",
+    label: "Catalog",
+    items: [
+      {
+        to: "/catalog/hotels",
+        label: "Hotels",
+        requires: { key: permissionKey("hotels", "view") },
+      },
+      {
+        to: "/catalog/transport",
+        label: "Transport",
+        requires: { key: permissionKey("transport", "view") },
+      },
+      {
+        to: "/catalog/suppliers",
+        label: "Suppliers",
+        requires: { key: permissionKey("suppliers", "view") },
+      },
+    ],
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    items: [
+      {
+        to: "/finance",
+        label: "Finance",
+        requires: { key: permissionKey("finance", "view") },
+      },
+      {
+        to: "/finance/reports",
+        label: "Reports",
+        requires: {
+          key: permissionKey("reports", "view"),
+          sensitive: "sensitive.financial_reports",
+        },
+      },
+    ],
+  },
+  {
+    id: "team",
+    label: "Team",
+    items: [
+      {
+        to: "/team/employees",
+        label: "Employees",
+        requires: { key: permissionKey("employees", "view") },
+      },
+      {
+        to: "/team/departments",
+        label: "Departments",
+        requires: { key: permissionKey("employees", "view") },
+      },
+    ],
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    items: [
+      {
+        to: "/settings/organisation",
+        label: "Organisation",
+        requires: { key: permissionKey("settings", "view") },
+      },
+      {
+        to: "/settings/tax",
+        label: "Tax",
+        requires: { key: permissionKey("gst", "view") },
+      },
+    ],
+  },
+];
+
+/** Every placeholder route, with the same gate as its nav item. */
+export function allNavItems(): readonly NavItem[] {
+  return NAV_GROUPS.flatMap((group) => group.items);
+}
