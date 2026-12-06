@@ -181,12 +181,12 @@ Fixtures: owner **O**; Sales **S1**, **S2** (same department, scope `own/assigne
 | AC-24 | Route inventory test | Every controller route has `@Requires`/`@Public`; the test fails on a new unguarded route |
 | AC-25 | Itinerary builder selection endpoints for S1 | Hotel/vehicle data returned with no rate/supplier/contact keys |
 
-These run in CI on every PR (Testcontainers Postgres). Adding a module means adding its rows to the route-permission inventory and the matrix-driven tests.
+These run in CI on every PR (PostgreSQL 16 service container in CI). Adding a module means adding its rows to the route-permission inventory and the matrix-driven tests.
 
 **Implementation status (ORC-004, `apps/api/test/authz/`, run by the CI `database` job):**
-- `support/route-matrix.ts` is the reviewed table of every route (guard, permission, pending-session allowance, sample request). `inventory.authz.spec.ts` fails when the application's routes differ from it in any way (AC-24).
+- `support/route-matrix.ts` is the reviewed table of every route — 60 routes on `main` `65551e2` (guard, permission, pending-session allowance, sample request). `inventory.authz.spec.ts` fails when the application's routes differ from it in any way (AC-24).
 - `matrix.authz.spec.ts`: every non-public route as anonymous, forged cookie, TOTP-pending owner, no-grant employee (AC-01), owner without/with a foreign CSRF token, grants revoked mid-session (AC-19) and deactivated mid-session (AC-20); each denial checks the problem body and that no business table changed.
-- `isolation.authz.spec.ts`: two organisations with real records; foreign, missing and malformed ids give identical 404s on all 30 `:id` routes; same-org out-of-scope ids answer like missing ones; foreign ids in bodies/filters are refused; no response contains the other organisation's ids.
+- `isolation.authz.spec.ts`: two organisations with real records; foreign, missing and malformed ids give identical 404s on all 31 `:id` routes; same-org out-of-scope ids answer like missing ones; foreign ids in bodies/filters are refused; no response contains the other organisation's ids.
 - `owner-only.authz.spec.ts`: a non-owner holding all 86 keys at scope all and all 8 sensitive keys is refused the owner-only routes, cannot touch the owner, and cannot widen their own access (AC-18).
 - `audit.authz.spec.ts`: every unsafe admin route writes exactly the expected audit rows with actor, organisation, entity and before/after; no-ops and previews write none (AC-23); all responses are scanned for credential/session secrets by key and by value.
 - `deferred.authz.spec.ts`: AC-02…AC-17, AC-21, AC-22, AC-25 are registered as `todo` and are **not implemented**; each is enabled with its module.

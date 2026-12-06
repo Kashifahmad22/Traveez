@@ -2,6 +2,24 @@
 
 Owner: Orchestrator.
 
+## Current coverage in CI (6 Dec 2026, `main` `65551e2`)
+
+What actually runs today, in `.github/workflows/ci.yml` (run 47628237028):
+
+| Job | Command | What it covers | Result on `main` |
+| --- | --- | --- | --- |
+| `check` | `pnpm check` | Prettier check, ESLint (incl. no floats in money code), typecheck, unit tests, build | money 68 tests at 100% statements/branches/functions/lines; contracts 67; API unit 83 |
+| `database` | Prisma drift check, `pnpm --filter @ghar/api db:migrate:deploy` | All 6 migrations apply; schema matches migrations | clean |
+| `database` | `pnpm test:db` | PostgreSQL integration tests (`apps/api/test/db`) and the authorization suite (`apps/api/test/authz`, 60 routes) | 154 passed, 19 to-do (deferred later-phase cases, not implemented) |
+| `database` | `bash apps/api/test/authz/mutation-check.sh` | Each of 10 weakened controls (M1a–M8) must make the suites fail | 10 of 10 fail as required |
+
+Notes on the plan below versus today:
+- **Database:** integration tests use a PostgreSQL 16 service container in CI and a local PostgreSQL 16 elsewhere (D-041), not Testcontainers. Each test file rebuilds the schema by replaying the committed migrations.
+- **Not present yet:** frontend component tests, MSW mocks, Playwright E2E and axe checks (no `apps/web` until FE-001); dependency audit in CI; the T1–T15 examples that need quotations, receipts or approvals (T5, T12–T15).
+- The 100% branch-coverage gate is enforced for `packages/money`; the pricing engine has worked-example and property tests but no coverage gate yet.
+
+## Planned strategy (target)
+
 | Layer | Tool | What | Gate |
 |---|---|---|---|
 | Pure money/tax | Vitest + fast-check | Worked examples T1–T15 (FINANCIAL_AND_GST_RULES §7), property tests (lines sum to totals, CGST = SGST, rounding deterministic), rate-boundary tests, effective-date selection | 100% branch coverage on `pricing`, `tax`, `money` |

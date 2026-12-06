@@ -1,6 +1,6 @@
 # Database Design (logical model)
 
-Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0**, final logical model for Prisma schema work (BE-002). Access rules: EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md. Money and tax: FINANCIAL_AND_GST_RULES.md.
+Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 logical model**; sections 1–9 below are the target design. What the database actually contains today is listed in **As implemented** at the end; where the two differ, the implemented schema (`prisma/schema.prisma` + `prisma/migrations`) is authoritative. Access rules: EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md. Money and tax: FINANCIAL_AND_GST_RULES.md.
 
 ## Conventions
 - PostgreSQL 16, Prisma. `id` = UUIDv7. Every business table has `organizationId`, `createdAt`, `updatedAt`, `createdById`.
@@ -117,3 +117,34 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0**, 
 - Rate tables: exclusion constraints on active validity ranges.
 - TaxRule `(code, effectiveFrom)` unique; no overlapping APPROVED ranges per code.
 - QuotationVersion `(quotationId, versionNo)` unique; Booking `quotationVersionId` unique.
+
+## As implemented (6 Dec 2026, `main` `65551e2`)
+
+The logical model above is unchanged. This section records what exists in `prisma/schema.prisma` and the six migrations under `prisma/migrations`, and where it differs from the logical model.
+
+**19 tables exist** (everything else above is not built yet):
+
+| Area | Tables | Migration |
+| --- | --- | --- |
+| Organisation and identity | Organization, User, TotpCredential, Session, UserInvitation | `20261206000000_identity_access` |
+| Access | Department, Employee, DepartmentMembership, EmployeePermission, EmployeeSensitivePermission, PermissionTemplate, PermissionTemplateItem, PermissionTemplateSensitive, ResourceAssignment | `20261206000000_identity_access` |
+| Audit | AuditLog | `20261206000000_identity_access` |
+| Pricing data | TaxRule, ExchangeRate, GstRegistration, FinancialSetting | `20261206000300_pricing_data`, `20261206000500_gst_registration_periods` |
+
+**Integrity rules enforced by hand-written triggers** (Prisma cannot model them):
+- AuditLog is append-only (no UPDATE, DELETE or TRUNCATE); the organisation owner must belong to that organisation (`…000100_integrity_triggers`).
+- The manager hierarchy cannot contain a cycle, checked under a per-organisation lock (`…000200_manager_hierarchy`, D-051).
+- ExchangeRate is append-only; an APPROVED TaxRule is immutable except retirement and must carry the recorded CA approval; approved ranges of one code never overlap; production invoicing cannot be switched on (`…000400_pricing_integrity`, D-054).
+- GstRegistration rows are history (no delete, no rewrite, an open period ends once) and default periods never overlap, checked under a per-organisation lock (`…000500_gst_registration_periods`, D-055).
+
+**Differences from the logical model:**
+- TOTP secrets live in a separate `TotpCredential` table (encrypted `secretEnc`, pending enrolment secret, last used step), not in `User.totpSecretEnc`. Sessions live in `Session` (token stored only as a SHA-256 hash).
+- `User` has no `isOwner` or `phoneE164`; ownership is `Organization.ownerUserId`, and the phone number is not stored yet. `Employee` carries `managerId`, `maxDiscountBps` and `templateAppliedId`.
+- Child rows reference parents through composite foreign keys `(parentId, organizationId)` so a row cannot point into another organisation (D-043).
+- `createdById` exists only where implemented (TaxRule, UserInvitation); other tables record the actor in AuditLog.
+- **GstRegistration:** has `effectiveTo` (inclusive period end, null = open-ended) besides `effectiveFrom`; `registeredAddress` is not stored yet.
+- **TaxRule:** implemented fields are `code`, `name`, `taxType` (GST | TCS), `side` (CUSTOMER | SUPPLIER), `supplyModels[]`, `categories[]`, `sac`, `rateBps`, `itcPolicy` (NONE | FULL; no `SAME_LINE_ONLY`), `valuationMethod` (FULL_VALUE | TARIFF_SLAB | DEEMED_VALUE | OUT_OF_SCOPE), `posMethod` (RECIPIENT_LOCATION | PROPERTY_LOCATION), `conditions` (tariff slabs, deemed value, TCS scope), `effectiveFrom`, `effectiveTo`, `notificationRef`, `status` (DRAFT | PENDING_CA | APPROVED | RETIRED) and the recorded approval (`caName`, `caMembershipNumber`, `caFirmName`, `caApprovalDate`, `caApprovalReference`, `caApprovalNote`, `approvalRecordedById`, `approvalRecordedAt`). There is no `version` column; versions of a code are rows with different `effectiveFrom`.
+- **TaxSetting** is implemented as **FinancialSetting** (one row per organisation): `defaultSupplyModel` (nullable, no default assumed), `fxBufferBps`, `marginFloorBps`, `taxPresentation`, `allowForeignQuoteCurrency`, `tcsEnabled`, `invoiceRoundOff` (NONE only), `productionInvoicingEnabled` (always false, trigger), `version`. `airValuationOption` and `invoiceFormatVersion` are not implemented; air valuation is a TaxRule.
+- **ExchangeRate:** as designed, plus `note`; rows are never updated.
+- Seeds create 6 departments, 6 permission templates and 12 tax rules, all PENDING_CA (`apps/api/src/db/seed-data.ts`).
+

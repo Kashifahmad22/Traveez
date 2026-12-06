@@ -2,9 +2,15 @@
 
 A business management platform for **Ghar Beyond**, an Indian travel agency that designs customised domestic and international holiday packages.
 
-It covers the full customer journey (enquiry → itinerary → quotation PDF on WhatsApp → booking → instalment payments → GST invoicing) with **admin-controlled, backend-enforced employee access**. For example, sales staff never see supplier costs, and hotel and transport teams are isolated from each other.
+It is designed to cover the full customer journey (enquiry → itinerary → quotation PDF on WhatsApp → booking → instalment payments → GST invoicing) with **admin-controlled, backend-enforced employee access**. For example, sales staff never see supplier costs, and hotel and transport teams are isolated from each other.
 
-> Status: **Phase 1 – Foundation** in progress. ORC-001 and ORC-002 are merged; ORC-003 (authentication and employee access) is in draft PR #2. No application features are implemented yet. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
+> Status (6 Dec 2026): **Phase 1 – Foundation, backend done; frontend not started.** Merged into `main`: shared contracts (PR #1), authentication, employee access and admin APIs (PR #2), the authorization security suite (PR #3) and the money, pricing and tax-rule engine (PR #4). The system is usable **through the API only**: there is no web app yet (`apps/web` arrives with FE-001), so owner activation, login and administration have no browser screens. Production invoicing stays disabled until the CA signs off. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
+
+### What is implemented (backend)
+- Sessions with Argon2id passwords, CSRF protection, mandatory TOTP for the owner and privileged staff, login throttling, invitation and activation.
+- Employees, departments, per-employee permissions with record scopes and sensitive keys, permission templates, delegation limits, resource assignments, access review and an append-only audit log.
+- An authorization security suite covering every API route (60 routes) with a mutation check in CI.
+- Integer-only money arithmetic, a pure pricing and tax engine, tax rules that need a recorded CA approval, exchange rates, GST registrations and a non-persisting pricing preview.
 
 ## Technology
 | Layer | Choice |
@@ -20,8 +26,8 @@ It covers the full customer journey (enquiry → itinerary → quotation PDF on 
 ## Repository structure
 ```
 apps/
-  api/                NestJS API            (backend-engineer agent) — created in BE-001
-  web/                React SPA             (frontend-engineer agent) — created in FE-001
+  api/                NestJS API            (backend-engineer agent)
+  web/                React SPA             (frontend-engineer agent) — not created yet; arrives with FE-001
 packages/
   contracts/          Zod schemas, permission registry, API types (orchestrator-owned)
   money/              money/rate primitives (orchestrator-owned)
@@ -72,7 +78,11 @@ All variables are listed in [`.env.example`](.env.example) with **local-developm
 | `pnpm test:db` | API integration tests against PostgreSQL (`DATABASE_URL`, destructive) |
 | `pnpm lint` / `pnpm typecheck` / `pnpm build` | Individually |
 | `pnpm format` | Apply Prettier |
-| `pnpm db:up` / `pnpm db:down` | Start/stop local services |
+| `pnpm db:up` / `pnpm db:down` | Start/stop local services (`docker compose`; needs a running Docker daemon) |
+| `pnpm --filter @ghar/api dev` | Build and start the API on `API_PORT` (needs the variables in `.env.example`) |
+| `pnpm --filter @ghar/api db:migrate:deploy` | Apply `prisma/migrations` (needs Prisma's schema engine; see the blocked-network note) |
+| `pnpm --filter @ghar/api db:seed` | Seed the organisation and print the owner activation link (after `pnpm --filter @ghar/api build`) |
+| `bash apps/api/test/authz/mutation-check.sh` | Weaken each security control in turn and check the suites fail (run from the repo root, `DATABASE_URL` set) |
 
 ## Git workflow
 - `main` is always a working, verified state. GitHub is the source of truth.

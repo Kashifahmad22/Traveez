@@ -24,8 +24,9 @@ Travel-agency ERP for Ghar Beyond (India). Modular monolith: `apps/api` (NestJS)
 - Quotations, invoices and payments are never edited after finalisation; use versions, reversals and credit notes.
 - Production invoicing stays off until the CA signs off (`docs/FINANCIAL_AND_GST_RULES.md` §8–9).
 
-## Commands (after ORC-001)
-`pnpm i` · `pnpm dev` · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:int` · `pnpm e2e` · `docker compose up -d`
+## Commands (verified 6 Dec 2026)
+`pnpm i` · `pnpm check` (format check, lint, typecheck, unit tests, build) · `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build` · `pnpm format` · `pnpm test:db` (PostgreSQL integration + authorization suites; destructive, needs `DATABASE_URL`) · `bash apps/api/test/authz/mutation-check.sh` (from the repo root, `DATABASE_URL` set) · `pnpm --filter @ghar/api dev` (build + start the API) · `pnpm --filter @ghar/api db:migrate:deploy` · `pnpm --filter @ghar/api db:seed` · `pnpm db:up` / `pnpm db:down` (`docker compose`, needs a Docker daemon).
+Not available yet: a web dev server and `pnpm e2e` (both arrive with FE-001).
 
 ## Git workflow (D-036)
 - Source of truth: https://github.com/Kashifahmad22/Traveez (`origin`). Work only in this repo; no disconnected copies or ZIP deliveries.
