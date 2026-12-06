@@ -35,7 +35,9 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 ## 3. CRM
 **Lead vs Enquiry (D-019):** there is **no separate Lead table.** A *lead* is an `Enquiry` in status `NEW`/`CONTACTED` whose customer may be a minimally captured `Customer` (`lifecycle = PROSPECT`). This keeps one customer record across many enquiries and avoids a lead → customer conversion step that duplicates data.
-- **Customer** (scoped): `type` (INDIVIDUAL | CORPORATE), `lifecycle` (PROSPECT | ACTIVE | INACTIVE; set ACTIVE on first booking), `displayName`, `phoneE164` (unique per org), `altPhones[]`, `email`, `city`, `stateCode`, `country`, `gstin?`, `panEnc?`, `source`, `tags[]`, `preferences JSON` (hotel category, meal, budget band, interests, special needs)
+- **Customer** (scoped; D-064, D-065): `organizationId`, `type` (INDIVIDUAL | CORPORATE), `displayName`, `email?`, `city?`, `stateCode?` (2-digit GST code), `country` (ISO alpha-2, default `IN`), `gstin?` (15 chars), `source?`, `tags[]`, `lifecycle` (PROSPECT | ACTIVE | INACTIVE, default PROSPECT; read-only in CRM-1), `ownerId` and `createdById` (Employee), `departmentId?` (the owner's primary department; follows a transfer), `archivedAt?`, `version` (≥ 1, optimistic concurrency), `createdAt`, `updatedAt`. Composite foreign keys carry `organizationId`. CHECKs: `version >= 1`; `country` is two upper-case letters; `stateCode` and `gstin` only when `country = 'IN'`. Not yet built: `panEnc` (Phase 5), `preferences` (CRM-3).
+- **CustomerPhone** (D-061): `organizationId`, `customerId`, `phoneE164` (E.164, CHECK format), `isPrimary` (TRUE for the primary number, NULL for an alternate; CHECK forbids FALSE), `position` (0 for the primary, 1…5 for alternates). Unique `(organizationId, phoneE164)`: a number belongs to at most one customer per organisation, archived customers included. Unique `(customerId, isPrimary)`: exactly one primary per customer.
+- **CustomerAccessRequest** (D-063, D-065): `organizationId`, `customerId`, `requesterId`, `phoneE164`, `reason`, `status` (PENDING | APPROVED | REJECTED | CANCELLED), `isPending` (TRUE while PENDING, NULL otherwise), `decidedById?`, `decidedAt?`, `decisionNote?`, `assignmentId?` (the SECONDARY ResourceAssignment created on approval). Unique `(customerId, requesterId, isPending)`: one pending request per requester and customer. CHECKs: `isPending` is TRUE exactly when status is PENDING; a decided request has `decidedAt`; `assignmentId` is set exactly when APPROVED.
 - **Traveller**: `customerId`, `name`, `dob?`, `gender?`, `nationality`, `passportNoEnc?`, `passportExpiry?`, `relation`
 - **Enquiry** (scoped): `customerId`, `status` (see BUSINESS_WORKFLOWS §2), `source`, `tripType` (DOMESTIC | INTERNATIONAL | MIXED), `destinations[]`, `startingLocation`, `travelStart?`, `travelEnd?`, `flexibleDates`, `days?`, `nights?`, `adults`, `childAges Int[]`, `infants`, `budgetPaise?`, `hotelCategoryPref`, `mealPref`, `requirements` (text), `lostReason?`
 - **Note**: `parentType`, `parentId`, `body`, `visibility` (PRIVATE | RECORD), `authorId`
@@ -110,7 +112,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 ## Key indexes & constraints
 - Every scoped table: `(organizationId, ownerId)`, `(organizationId, departmentId)`. `ResourceAssignment (resourceType, employeeId) WHERE unassignedAt IS NULL` and `(resourceType, resourceId)`.
-- Customer `(organizationId, phoneE164)` unique; trigram index on `displayName`.
+- CustomerPhone `(organizationId, phoneE164)` unique and `(customerId, isPrimary)` unique; CustomerAccessRequest `(customerId, requesterId, isPending)` unique; GIN `gin_trgm_ops` index on `Customer.displayName` (`pg_trgm`).
 - Enquiry `(organizationId, status, ownerId)`; Task `(assigneeId, dueAt) WHERE status='OPEN'`.
 - ActivityEvent `(customerId, occurredAt DESC)`.
 - Invoice/Payment/CreditNote `(seriesId, fy, number)` unique.
@@ -122,7 +124,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 The logical model above is unchanged. This section records what exists in `prisma/schema.prisma` and the six migrations under `prisma/migrations`, and where it differs from the logical model.
 
-**19 tables exist** (everything else above is not built yet):
+**22 tables exist** (everything else above is not built yet):
 
 | Area | Tables | Migration |
 | --- | --- | --- |
@@ -130,11 +132,13 @@ The logical model above is unchanged. This section records what exists in `prism
 | Access | Department, Employee, DepartmentMembership, EmployeePermission, EmployeeSensitivePermission, PermissionTemplate, PermissionTemplateItem, PermissionTemplateSensitive, ResourceAssignment | `20261206000000_identity_access` |
 | Audit | AuditLog | `20261206000000_identity_access` |
 | Pricing data | TaxRule, ExchangeRate, GstRegistration, FinancialSetting | `20261206000300_pricing_data`, `20261206000500_gst_registration_periods` |
+| Customers (CRM-1) | Customer, CustomerPhone, CustomerAccessRequest | `20261207000000_crm_customers` |
 
 **Integrity rules enforced by hand-written triggers** (Prisma cannot model them):
 - AuditLog is append-only (no UPDATE, DELETE or TRUNCATE); the organisation owner must belong to that organisation (`…000100_integrity_triggers`).
 - The manager hierarchy cannot contain a cycle, checked under a per-organisation lock (`…000200_manager_hierarchy`, D-051).
 - ExchangeRate is append-only; an APPROVED TaxRule is immutable except retirement and must carry the recorded CA approval; approved ranges of one code never overlap; production invoicing cannot be switched on (`…000400_pricing_integrity`, D-054).
+- Customers are permanent: DELETE and TRUNCATE on `Customer` are blocked by triggers (archive instead); the phone, access-request and version CHECKs above are enforced by the database (`…crm_customers`, D-065).
 - GstRegistration rows are history (no delete, no rewrite, an open period ends once) and default periods never overlap, checked under a per-organisation lock (`…000500_gst_registration_periods`, D-055).
 
 **Differences from the logical model:**
