@@ -91,10 +91,13 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `POST /webhooks/whatsapp` [public, signature-verified; Phase 5+ when the Cloud API is connected]
 
 ### Analytics — Phase 6
-- `GET /dashboard/summary` (scoped counts) [dashboard.view]
+- `GET /dashboard/summary`: moved to Phase 1 (BE-006, see below); Phase 6 adds sections to the same response
 - `GET /reports/employee-performance?employeeId=&from=&to=` (scope-checked; own by default) [reports.view]
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
+
+## Contract written, not yet implemented
+**Dashboard (BE-006/FE-003, D-059):** `GET /dashboard/summary` [dashboard.view] → `dashboardSummarySchema` (`packages/contracts/src/dashboard.ts`): `generatedAt`; `team` only with `employees.view` (`scope`, `headcount` {total, active, invited, suspended, deactivated}, `invitations` {pending, expired}, all counted within the caller's `employees.view` record scope); `recentActivity` only for the owner (≤ 10 newest audit events: id, at, action, category, module, actorName, entityType, entityId). Hidden sections are absent, not null.
 
 ## Implemented endpoints (ORC-003 + BE-005, PR #2): guard in brackets
 **Auth:** `POST /auth/login` [public] · `POST /auth/activate` [public] · `POST /auth/logout`, `GET /auth/csrf`, `POST /auth/totp/enroll/start|confirm`, `POST /auth/totp/verify` [authenticated, pending session allowed] · `POST /auth/password/change` [authenticated; revokes the user's other sessions] · `GET /me` [authenticated]
