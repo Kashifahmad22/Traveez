@@ -34,5 +34,15 @@ export default defineConfig({
         ...(chromeChannel ? { channel: chromeChannel } : {}),
       },
     },
+    {
+      // Runs after `admin` so the owner's authenticator steps never overlap (the server rejects reused codes).
+      name: "customers",
+      testMatch: /customers\.spec\.ts$/,
+      dependencies: ["admin"],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromeChannel ? { channel: chromeChannel } : {}),
+      },
+    },
   ],
 });
