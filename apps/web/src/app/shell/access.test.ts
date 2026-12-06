@@ -1,3 +1,4 @@
+import { PERMISSION_KEYS, SENSITIVE_PERMISSIONS } from "@ghar/contracts";
 import { describe, expect, it } from "vitest";
 import { makeGrantedUser, makeUser } from "@/test/fixtures";
 import { canSee, visibleNav } from "./access";
@@ -8,8 +9,20 @@ describe("navigation gates", () => {
   it("every nav item resolves to a permission key from the contracts registry", () => {
     expect(allNavItems().length).toBeGreaterThan(0);
     for (const item of allNavItems()) {
-      expect(item.requires.key).toMatch(/^[a-z]+\.[a-z]+$/);
+      if (!item.requires.ownerOnly) expect(item.requires.key).toMatch(/^[a-z]+\.[a-z]+$/);
     }
+  });
+
+  it("owner-only screens stay hidden from a non-owner holding every permission and sensitive key", () => {
+    const everything = makeGrantedUser([...PERMISSION_KEYS], {
+      sensitive: [...SENSITIVE_PERMISSIONS],
+    });
+    const visible = visibleNav(everything).flatMap((g) => g.items.map((i) => i.to));
+    expect(visible).toContain("/team/employees");
+    expect(visible).not.toContain("/team/audit");
+    expect(visible).not.toContain("/team/access-review");
+    expect(canSee(everything, { ownerOnly: true })).toBe(false);
+    expect(canSee(makeUser(), { ownerOnly: true })).toBe(true);
   });
 
   it("the owner sees all six groups and all items", () => {

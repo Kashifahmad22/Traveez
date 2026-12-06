@@ -4,11 +4,22 @@ import { permissionKey, type PermissionKey, type SensitivePermission } from "@gh
  * A nav item's gate. The same gate hides the item and guards its route (RequirePermission), so the
  * two can never drift apart. Keys come from the contracts registry; never type them as strings.
  */
-export interface NavGate {
-  key: PermissionKey;
-  /** Extra boolean sensitive permission that must also be held (e.g. financial reports). */
-  sensitive?: SensitivePermission;
-}
+export type NavGate =
+  | {
+      key: PermissionKey;
+      /** Extra boolean sensitive permission that must also be held (e.g. financial reports). */
+      sensitive?: SensitivePermission;
+      ownerOnly?: never;
+    }
+  | {
+      /**
+       * Screens the API restricts to the organisation owner (D-046: audit log, access review).
+       * There is no permission key for these; `isOwner` from /me mirrors the API's @OwnerOnly().
+       */
+      ownerOnly: true;
+      key?: never;
+      sensitive?: never;
+    };
 
 export interface NavItem {
   /** Route path. Each item renders a placeholder page in FE-001. */
@@ -128,6 +139,21 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         to: "/team/departments",
         label: "Departments",
         requires: { key: permissionKey("employees", "view") },
+      },
+      {
+        to: "/team/templates",
+        label: "Permission templates",
+        requires: { key: permissionKey("employees", "view") },
+      },
+      {
+        to: "/team/access-review",
+        label: "Access review",
+        requires: { ownerOnly: true },
+      },
+      {
+        to: "/team/audit",
+        label: "Audit log",
+        requires: { ownerOnly: true },
       },
     ],
   },
