@@ -3,12 +3,15 @@ import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
 import { DiscoveryService, MetadataScanner } from "@nestjs/core";
 import type { HttpMethod, RouteGuard, RouteRequirement } from "@ghar/contracts";
 import { ROUTE_GUARD_KEY } from "./decorators";
+import { ALLOW_PENDING_SESSION_KEY } from "./request-auth.decorator";
 
 /** A discovered route; `guard` is undefined when the handler is unguarded. */
-interface InventoryEntry {
+export interface InventoryEntry {
   method: HttpMethod;
   path: string;
   guard: RouteGuard | undefined;
+  /** True when the route accepts a password-only (TOTP pending) session. */
+  allowPendingSession: boolean;
 }
 
 /** Maps Nest's numeric RequestMethod to the contract's HttpMethod names. */
@@ -65,11 +68,24 @@ export class RouteInventory {
         const handlerPath =
           (Reflect.getMetadata(PATH_METADATA, handler) as string | undefined) ?? "";
         const guard = Reflect.getMetadata(ROUTE_GUARD_KEY, handler) as RouteGuard | undefined;
-        routes.push({ method, path: joinPaths(controllerPath, handlerPath), guard });
+        const allowPendingSession =
+          Reflect.getMetadata(ALLOW_PENDING_SESSION_KEY, handler) === true ||
+          Reflect.getMetadata(ALLOW_PENDING_SESSION_KEY, controllerClass) === true;
+        routes.push({
+          method,
+          path: joinPaths(controllerPath, handlerPath),
+          guard,
+          allowPendingSession,
+        });
       }
     }
     return routes.sort((a, b) => `${a.path} ${a.method}`.localeCompare(`${b.path} ${b.method}`));
   }
+}
+
+/** Full inventory (guard + pending-session allowance) of a booted app. Used by the ORC-004 suite. */
+export function listInventory(app: Pick<INestApplicationContext, "get">): InventoryEntry[] {
+  return app.get(RouteInventory, { strict: false }).list();
 }
 
 /** Resolves the inventory from a booted app. Used by createApp() and tests. */
