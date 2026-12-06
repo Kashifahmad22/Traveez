@@ -34,7 +34,8 @@ jobs:
   # This is the authoritative migration check (D-041): the Prisma schema engine runs here.
   database:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The mutation check re-runs the security suites once per weakened control.
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
