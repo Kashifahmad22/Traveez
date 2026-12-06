@@ -18,4 +18,5 @@ import { PhoneRegistry } from "./phone-registry";
   ],
   exports: [CustomerAccessService, PhoneRegistry, CustomerLookupThrottle],
 })
+// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Nest module, decorated class
 export class CustomerCoreModule {}
