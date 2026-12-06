@@ -82,6 +82,10 @@ wait_for "http://localhost:5173/" "web"
 # Same-origin proxy check: the API must answer through the web origin.
 wait_for "http://localhost:5173/api/v1/health" "web -> API proxy"
 
+# Throwaway owner credentials handed from the auth project to the admin project; never kept.
+rm -rf "$ROOT/apps/web/e2e/.state"
+trap 'cleanup; rm -rf "$ROOT/apps/web/e2e/.state"' EXIT
+
 echo "== run Playwright"
 export E2E_BASE_URL="http://localhost:5173"
 pnpm --filter @ghar/web exec playwright test

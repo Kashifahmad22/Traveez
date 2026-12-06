@@ -3,9 +3,11 @@ import { type NavGate, type NavGroup, NAV_GROUPS } from "./nav-config";
 
 /**
  * Cosmetic only: hides navigation and shows the 403 state. The API enforces every permission.
- * The helpers return true for the owner, so no owner-specific branch is needed here.
+ * The helpers return true for the owner. Owner-only screens (D-046) use the `ownerOnly` gate, which
+ * mirrors the API's @OwnerOnly() through `isOwner` from /me.
  */
 export function canSee(user: CurrentUser, gate: NavGate): boolean {
+  if (gate.ownerOnly) return user.isOwner;
   if (!hasPermission(user, gate.key)) return false;
   return gate.sensitive === undefined || hasSensitive(user, gate.sensitive);
 }
