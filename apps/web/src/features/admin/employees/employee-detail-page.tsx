@@ -6,6 +6,7 @@ import { LoadingState } from "@/components/states/loading-state";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { Tabs } from "@/components/ui/tabs";
 import { AccessTab } from "../access/access-tab";
+import { MembershipsTab } from "../department-screens/memberships-tab";
 import { adminApi } from "../api/admin-api";
 import { adminKeys } from "../query-keys";
 import { ActivationCard } from "./activation-card";
@@ -17,6 +18,7 @@ import { ProfileTab } from "./profile-tab";
 const DETAIL_TABS = [
   { id: "profile", label: "Profile" },
   { id: "access", label: "Access" },
+  { id: "departments", label: "Departments" },
 ] as const;
 
 type DetailTab = (typeof DETAIL_TABS)[number]["id"];
@@ -71,6 +73,8 @@ export function EmployeeDetailPage() {
       >
         {tab === "access" ? (
           <AccessTab employee={employee} />
+        ) : tab === "departments" ? (
+          <MembershipsTab employee={employee} />
         ) : (
           <div className="space-y-8">
             <ProfileTab employee={employee} />

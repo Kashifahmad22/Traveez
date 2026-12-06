@@ -35,6 +35,8 @@ export function ReviewPanel({
   canSave,
   saving,
   onSave,
+  submitLabel = "Save access",
+  savingLabel = "Saving...",
 }: {
   response: AccessPreview;
   reason: string;
@@ -42,6 +44,9 @@ export function ReviewPanel({
   canSave: boolean;
   saving: boolean;
   onSave: () => void;
+  /** Button text: "Save access" for the grid, "Apply template" or "Copy access" from the dialogs. */
+  submitLabel?: string;
+  savingLabel?: string;
 }) {
   const reasonId = useId();
   const errorId = `${reasonId}-error`;
@@ -151,7 +156,7 @@ export function ReviewPanel({
 
       <div className="flex justify-end">
         <Button onClick={onSave} disabled={!canSave}>
-          {saving ? "Saving..." : "Save access"}
+          {saving ? savingLabel : submitLabel}
         </Button>
       </div>
     </section>

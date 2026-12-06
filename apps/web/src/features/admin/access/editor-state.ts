@@ -32,6 +32,20 @@ export interface EditorState {
   discountText: string;
 }
 
+/** Editor state from any access snapshot (a template or a preset), with no server version attached. */
+export function stateFromSnapshot(
+  snapshot: Parameters<typeof draftFrom>[0],
+  baseVersion = 0,
+): EditorState {
+  const draft = draftFrom(snapshot);
+  return {
+    baseline: draft,
+    baseVersion,
+    draft,
+    discountText: bpsToPercentText(draft.maxDiscountBps),
+  };
+}
+
 export function initialEditorState(config: EmployeeAccessConfig): EditorState {
   const draft = draftFrom(config);
   return {

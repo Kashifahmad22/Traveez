@@ -13,6 +13,7 @@ import { ApiError } from "@/lib/api/errors";
 import { adminApi, type In as AdminIn } from "../api/admin-api";
 import { FORBIDDEN_CHANGE_MESSAGE, fieldErrorsOf, mutationErrorMessage } from "../api-messages";
 import { adminKeys } from "../query-keys";
+import { AccessChangeActions } from "./access-change-actions";
 import { AccessGrid } from "./access-grid";
 import { ConflictPanel } from "./conflict-panel";
 import { DiscountField } from "./discount-field";
@@ -43,6 +44,7 @@ interface ReviewResult {
 
 export interface AccessEditorProps {
   config: EmployeeAccessConfig;
+  employeeName: string;
   /** Cosmetic: the viewer holds employees.edit and is not the employee being viewed. */
   canEdit: boolean;
   readOnlyMessage?: string | undefined;
@@ -66,6 +68,7 @@ function saveErrorMessage(error: unknown): string {
  */
 export function AccessEditor({
   config,
+  employeeName,
   canEdit,
   readOnlyMessage,
   templateName,
@@ -111,6 +114,15 @@ export function AccessEditor({
     !reviewBlocked &&
     reasonOk &&
     !saveMutation.isPending;
+
+  /** Saved access from an apply or copy: adopt it as the new baseline, with no optimistic change before it. */
+  function onActionApplied(saved: EmployeeAccessConfig) {
+    queryClient.setQueryData(adminKeys.access(employeeId), saved);
+    setState(initialEditorState(saved));
+    setReview(undefined);
+    setConflict(false);
+    setError(undefined);
+  }
 
   function edit(update: (prev: EditorState) => EditorState) {
     setState(update);
@@ -255,6 +267,16 @@ export function AccessEditor({
             </Button>
           </div>
         </div>
+      ) : null}
+
+      {canEdit ? (
+        <AccessChangeActions
+          employeeId={employeeId}
+          employeeName={employeeName}
+          config={config}
+          dirty={dirty}
+          onApplied={onActionApplied}
+        />
       ) : null}
 
       <AccessGrid

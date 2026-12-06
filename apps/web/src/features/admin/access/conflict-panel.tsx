@@ -11,7 +11,8 @@ export function ConflictPanel({
 }: {
   busy: boolean;
   onReload: () => void;
-  onKeepAndReview: () => void;
+  /** Omitted when there are no local edits to keep (for example a template apply from a dialog). */
+  onKeepAndReview?: (() => void) | undefined;
 }) {
   return (
     <div role="alert" className="space-y-3 rounded-md border border-danger bg-red-50 p-4">
@@ -19,16 +20,19 @@ export function ConflictPanel({
         Someone else changed this employee&apos;s access while you were editing.
       </p>
       <p className="text-sm text-foreground">
-        Reload the latest access to discard your edits, or keep your edits and review them again
-        against the latest access. Nothing has been saved.
+        {onKeepAndReview
+          ? "Reload the latest access to discard your edits, or keep your edits and review them again against the latest access. Nothing has been saved."
+          : "Reload the latest access, then review the change again. Nothing has been saved."}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={onReload} disabled={busy}>
           Reload latest
         </Button>
-        <Button onClick={onKeepAndReview} disabled={busy}>
-          Keep my changes and review again
-        </Button>
+        {onKeepAndReview ? (
+          <Button onClick={onKeepAndReview} disabled={busy}>
+            Keep my changes and review again
+          </Button>
+        ) : null}
       </div>
     </div>
   );

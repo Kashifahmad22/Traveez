@@ -8,5 +8,9 @@ export const adminKeys = {
   activation: (employeeId: string) => ["admin", "activation", employeeId] as const,
   access: (employeeId: string) => ["admin", "access", employeeId] as const,
   templates: ["admin", "templates"] as const,
+  template: (templateId: string) => ["admin", "template", templateId] as const,
   departments: (includeArchived: boolean) => ["admin", "departments", includeArchived] as const,
+  departmentMembers: (departmentId: string, page: number) =>
+    ["admin", "department-members", departmentId, page] as const,
+  membershipHistory: (employeeId: string) => ["admin", "membership-history", employeeId] as const,
 };

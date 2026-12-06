@@ -51,6 +51,7 @@ export function AccessTab({ employee }: { employee: EmployeeDetail }) {
     <AccessEditor
       key={config.employeeId}
       config={config}
+      employeeName={employee.name}
       canEdit={canEdit && !isSelf}
       readOnlyMessage={readOnlyMessage}
       templateName={template?.name}
