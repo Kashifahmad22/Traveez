@@ -6,7 +6,7 @@
  * (apps/api/src/pricing-data), so the engine itself encodes no tax treatment: rates, valuation,
  * place-of-supply method and input-tax-credit policy all come from TaxRule data.
  *
- * Per line: cost → FX → supplier tax (creditable / non-creditable) → landed cost → markup →
+ * Per line: cost → FX → supplier tax (+ ITC assessment) → landed cost → markup →
  * line discount → share of quote discount → selling price ex tax → customer tax (per component).
  */
 import {
@@ -28,7 +28,23 @@ import type {
   TaxRuleStatus,
 } from "@ghar/contracts";
 
-export const ENGINE_VERSION = "pricing-engine/1.0.0";
+export const ENGINE_VERSION = "pricing-engine/1.1.0";
+
+/** Markup ratio resolution for target pricing: parts per 10^9 of landed cost. */
+export const TARGET_RATIO_SCALE = 1_000_000_000n;
+
+export type ItcStatus = "NOT_APPLICABLE" | "NOT_ELIGIBLE" | "UNCONFIRMED";
+export type ItcCondition =
+  | "CA_APPROVAL_PENDING"
+  | "SUPPLIER_TAX_INVOICE_UNVERIFIED"
+  | "SUPPLIER_RETURN_FILING_UNVERIFIED"
+  | "SUPPLIER_STATE_UNVERIFIED"
+  | "SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION"
+  | "BLOCKED_CREDIT_NOT_REVIEWED";
+export interface ItcAssessment {
+  status: ItcStatus;
+  conditions: ItcCondition[];
+}
 
 export class PricingError extends Error {
   constructor(
@@ -115,8 +131,9 @@ export interface LineResult {
   supplierTaxRuleCode: string | null;
   netCostPaise: bigint;
   supplierTaxPaise: bigint;
-  creditableSupplierTaxPaise: bigint;
-  nonCreditableSupplierTaxPaise: bigint;
+  supplierTaxInLandedCostPaise: bigint;
+  potentialItcPaise: bigint;
+  itc: ItcAssessment;
   landedCostPaise: bigint;
   markupPaise: bigint;
   listPricePaise: bigint;
@@ -134,8 +151,8 @@ export interface LineResult {
 export interface Totals {
   netCostPaise: bigint;
   supplierTaxPaise: bigint;
-  creditableSupplierTaxPaise: bigint;
-  nonCreditableSupplierTaxPaise: bigint;
+  supplierTaxInLandedCostPaise: bigint;
+  potentialItcPaise: bigint;
   landedCostPaise: bigint;
   markupPaise: bigint;
   listPricePaise: bigint;
@@ -149,14 +166,22 @@ export interface Totals {
 }
 
 export type WarningCode =
-  "SELLING_BELOW_COST" | "TARGET_NOT_EXACT" | "PLACE_OF_SUPPLY_DEFAULTED_TO_AGENCY_STATE";
+  | "ITC_UNCONFIRMED"
+  | "SELLING_BELOW_COST"
+  | "TARGET_NOT_EXACT"
+  | "PLACE_OF_SUPPLY_DEFAULTED_TO_AGENCY_STATE";
 
 export interface EngineResult {
   lines: LineResult[];
   taxSummary: TaxComponent[];
   totals: Totals;
   warnings: { code: WarningCode; lineId: string | null }[];
-  target: { requested: bigint; achieved: bigint } | null;
+  target: {
+    requested: bigint;
+    achieved: bigint;
+    /** Markup ratio found, parts per 10^9 of landed cost (negative = below cost). */
+    ratioPpb: bigint;
+  } | null;
   /** Every rule the calculation used, sorted by code then effectiveFrom. */
   rulesUsed: ResolvedRule[];
   /** Every FX rate the calculation used, sorted by currency. */
@@ -295,9 +320,36 @@ interface CostStage {
   fx: ResolvedFx | null;
   netCostPaise: bigint;
   supplierTaxPaise: bigint;
-  creditable: bigint;
-  nonCreditable: bigint;
+  itc: ItcAssessment;
+  potentialItc: bigint;
   landed: bigint;
+}
+
+/**
+ * Input tax credit assessment (D-054 hardening). Two rule flags can only EXCLUDE credit; they can
+ * never confirm it. Credit also depends on facts the engine cannot know at quotation time: a valid
+ * tax invoice in the agency's name, the supplier's return filing, the supplier's state against the
+ * agency registration, and the blocked-credit list. So the best a quotation can say is UNCONFIRMED,
+ * and unconfirmed credit stays in landed cost (it is reported separately as potential ITC).
+ */
+export function assessItc(
+  line: EngineLine,
+  supplierTaxPaise: bigint,
+  agencyStateCode: string,
+): ItcAssessment {
+  if (supplierTaxPaise === 0n || line.supplierRule === null)
+    return { status: "NOT_APPLICABLE", conditions: [] };
+  if (line.supplierRule.itcPolicy !== "FULL" || line.customerRule.itcPolicy !== "FULL")
+    return { status: "NOT_ELIGIBLE", conditions: [] };
+  const conditions: ItcCondition[] = [];
+  if (line.supplierRule.status !== "APPROVED" || line.customerRule.status !== "APPROVED")
+    conditions.push("CA_APPROVAL_PENDING");
+  conditions.push("SUPPLIER_TAX_INVOICE_UNVERIFIED", "SUPPLIER_RETURN_FILING_UNVERIFIED");
+  if (line.propertyStateCode === undefined) conditions.push("SUPPLIER_STATE_UNVERIFIED");
+  else if (line.propertyStateCode !== agencyStateCode)
+    conditions.push("SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION");
+  conditions.push("BLOCKED_CREDIT_NOT_REVIEWED");
+  return { status: "UNCONFIRMED", conditions };
 }
 
 function costStage(input: EngineInput, line: EngineLine, index: number): CostStage {
@@ -323,10 +375,7 @@ function costStage(input: EngineInput, line: EngineLine, index: number): CostSta
     });
   }
   const s = supplierTax(line, costPaise, path);
-  // Creditable only if the supplier's tax is eligible AND the customer-side treatment allows ITC.
-  const itc = line.customerRule.itcPolicy === "FULL" && line.supplierRule?.itcPolicy === "FULL";
-  const creditable = itc ? s.supplierTaxPaise : 0n;
-  const nonCreditable = s.supplierTaxPaise - creditable;
+  const itc = assessItc(line, s.supplierTaxPaise, input.agencyStateCode);
   return {
     line,
     path,
@@ -334,9 +383,10 @@ function costStage(input: EngineInput, line: EngineLine, index: number): CostSta
     fx,
     netCostPaise: s.netCostPaise,
     supplierTaxPaise: s.supplierTaxPaise,
-    creditable,
-    nonCreditable,
-    landed: assertInt64(s.netCostPaise + nonCreditable),
+    itc,
+    potentialItc: itc.status === "UNCONFIRMED" ? s.supplierTaxPaise : 0n,
+    // No credit is confirmed at quotation time, so all supplier tax is cost.
+    landed: assertInt64(s.netCostPaise + s.supplierTaxPaise),
   };
 }
 
@@ -377,8 +427,9 @@ function priceWithMarkups(
       supplierTaxRuleCode: c.line.supplierRule?.code ?? null,
       netCostPaise: c.netCostPaise,
       supplierTaxPaise: c.supplierTaxPaise,
-      creditableSupplierTaxPaise: c.creditable,
-      nonCreditableSupplierTaxPaise: c.nonCreditable,
+      supplierTaxInLandedCostPaise: c.supplierTaxPaise,
+      potentialItcPaise: c.potentialItc,
+      itc: c.itc,
       landedCostPaise: c.landed,
       markupPaise: markup,
       listPricePaise: lists[i] ?? 0n,
@@ -398,41 +449,73 @@ function priceWithMarkups(
 
 const grandTotal = (lines: LineResult[]) => sum(lines.map((l) => l.totalPaise));
 
-/** Splits a total markup across lines by landed cost (equal weights if every line costs 0). */
-function spreadMarkup(total: bigint, costs: CostStage[]): bigint[] {
-  const weights = costs.map((c) => (c.landed < 0n ? 0n : c.landed));
-  return allocate(total, weights.some((w) => w > 0n) ? weights : weights.map(() => 1n));
+/** Per-line markup for a uniform ratio r (parts per 10^9): round(landed × r / 10^9). */
+function markupsForRatio(r: bigint, costs: CostStage[]): bigint[] {
+  return costs.map((c) => divRound(c.landed * r, TARGET_RATIO_SCALE));
+}
+
+/** True when a line's customer tax can only rise as its selling value rises. */
+function taxIsMonotone(rule: ResolvedRule): boolean {
+  if (rule.valuationMethod !== "TARIFF_SLAB") return true;
+  const slabs = rule.conditions.tariffSlabs ?? [];
+  return slabs.every((s, i) => i === 0 || s.rateBps >= (slabs[i - 1]?.rateBps ?? 0));
 }
 
 /**
- * "All-inclusive ₹X": finds the total markup M whose grand total is closest to the target
- * (ties → the lower total, so the customer is never charged more than asked). Binary search on the
- * near-monotonic total, then an exact scan of the neighbourhood (per-line rounding can make the
- * function step by more than one paisa or wobble by one).
+ * Target price ("all-inclusive ₹X"), solved exactly within a stated domain.
+ *
+ * One uniform markup ratio r (parts per 10^9) is applied to every line's landed cost. Let
+ * F(r) = grand total. F is NON-DECREASING in r because, for every line:
+ *   - markup = round(landed × r / 10^9) is non-decreasing in r (landed ≥ 0, rounding is monotone);
+ *   - customer tax is non-decreasing in the selling value (FULL_VALUE, DEEMED_VALUE and
+ *     OUT_OF_SCOPE trivially; TARIFF_SLAB when slab rates never decrease, otherwise rejected);
+ *   - discounts cannot be combined with a target (contract), and place of supply does not depend
+ *     on r.
+ * Domain: r ∈ [−10^9, hi]. r = −10^9 sells every line at 0, so F = 0 ≤ target (target ≥ 0); hi is
+ * found with F(hi) > target. Binary search on a monotone F returns r* = max{r : F(r) ≤ target}.
+ * GUARANTEE: F(r*) ≤ target and F(r* + 1) > target, so no uniform ratio gets closer from below.
+ * An exact hit is NOT guaranteed (rounding steps, slab jumps): the result reports it.
  */
 function solveTarget(input: EngineInput, costs: CostStage[], target: bigint) {
   const landed = sum(costs.map((c) => c.landed));
-  const f = (m: bigint) => grandTotal(priceWithMarkups(input, costs, spreadMarkup(m, costs)).lines);
-  let lo = -landed;
-  let hi = target;
-  while (lo < hi) {
-    const mid = lo + (hi - lo + 1n) / 2n;
+  if (landed <= 0n)
+    throw new PricingError(
+      "target_needs_cost",
+      "targetGrandTotalPaise",
+      "Target pricing needs a positive landed cost",
+    );
+  costs.forEach((c) => {
+    if (!taxIsMonotone(c.line.customerRule))
+      throw new PricingError(
+        "target_not_supported",
+        `${c.path}.category`,
+        `${c.line.customerRule.code}: slab rates decrease, so a target price is not well defined`,
+      );
+  });
+  const f = (r: bigint) =>
+    grandTotal(priceWithMarkups(input, costs, markupsForRatio(r, costs)).lines);
+  let lo = -TARGET_RATIO_SCALE;
+  // Selling value at ratio r is about landed × (1 + r/10^9), which exceeds the target once
+  // r > (target − landed) × 10^9 / landed; start just above that and widen if rounding disagrees.
+  let hi = ((target - landed) * TARGET_RATIO_SCALE) / landed + 2n;
+  if (hi <= lo) hi = lo + 1n;
+  while (f(hi) <= target) hi += hi > 0n ? hi : TARGET_RATIO_SCALE;
+  while (hi - lo > 1n) {
+    const mid = lo + (hi - lo) / 2n;
     if (f(mid) <= target) lo = mid;
-    else hi = mid - 1n;
+    else hi = mid;
   }
-  let best = lo;
-  let bestDiff: bigint | null = null;
-  for (let m = lo - 25n; m <= lo + 25n; m++) {
-    if (m < -landed) continue;
-    const d = target - f(m);
-    const abs = d < 0n ? -d : d;
-    const bestAbs = bestDiff === null ? null : bestDiff < 0n ? -bestDiff : bestDiff;
-    if (bestAbs === null || abs < bestAbs || (abs === bestAbs && d > 0n && (bestDiff ?? 0n) < 0n)) {
-      best = m;
-      bestDiff = d;
-    }
-  }
-  return spreadMarkup(best, costs);
+  return { markups: markupsForRatio(lo, costs), ratioPpb: lo };
+}
+
+/**
+ * Grand total at a uniform markup ratio (parts per 10^9), with no discounts. Exposed so tests can
+ * check the solver's guarantee (monotonicity, maximality) directly.
+ */
+export function grandTotalAtRatio(input: EngineInput, ratioPpb: bigint): bigint {
+  const sorted = [...input.lines].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const costs = sorted.map((l, i) => costStage(input, l, i));
+  return grandTotal(priceWithMarkups(input, costs, markupsForRatio(ratioPpb, costs)).lines);
 }
 
 function summarise(lines: LineResult[]): TaxComponent[] {
@@ -464,8 +547,9 @@ export function calculate(input: EngineInput): EngineResult {
   const costs = sorted.map((l, i) => costStage(input, l, i));
 
   let markups: bigint[];
+  let ratioPpb = 0n;
   if (input.targetGrandTotalPaise !== undefined) {
-    markups = solveTarget(input, costs, input.targetGrandTotalPaise);
+    ({ markups, ratioPpb } = solveTarget(input, costs, input.targetGrandTotalPaise));
   } else {
     markups = costs.map((c) =>
       c.line.markup.kind === "bps"
@@ -474,6 +558,8 @@ export function calculate(input: EngineInput): EngineResult {
     );
   }
   const { lines, warnings } = priceWithMarkups(input, costs, markups);
+  for (const l of lines)
+    if (l.itc.status === "UNCONFIRMED") warnings.push({ code: "ITC_UNCONFIRMED", lineId: l.id });
 
   const t = (k: keyof LineResult) => sum(lines.map((l) => l[k] as bigint));
   const markupTotal = t("markupPaise");
@@ -483,8 +569,8 @@ export function calculate(input: EngineInput): EngineResult {
   const totals: Totals = {
     netCostPaise: t("netCostPaise"),
     supplierTaxPaise: t("supplierTaxPaise"),
-    creditableSupplierTaxPaise: t("creditableSupplierTaxPaise"),
-    nonCreditableSupplierTaxPaise: t("nonCreditableSupplierTaxPaise"),
+    supplierTaxInLandedCostPaise: t("supplierTaxInLandedCostPaise"),
+    potentialItcPaise: t("potentialItcPaise"),
     landedCostPaise: landedTotal,
     markupPaise: markupTotal,
     listPricePaise: t("listPricePaise"),
@@ -499,7 +585,7 @@ export function calculate(input: EngineInput): EngineResult {
 
   let target: EngineResult["target"] = null;
   if (input.targetGrandTotalPaise !== undefined) {
-    target = { requested: input.targetGrandTotalPaise, achieved: totals.grandTotalPaise };
+    target = { requested: input.targetGrandTotalPaise, achieved: totals.grandTotalPaise, ratioPpb };
     if (target.achieved !== target.requested)
       warnings.push({ code: "TARGET_NOT_EXACT", lineId: null });
   }
