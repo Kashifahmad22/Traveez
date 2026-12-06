@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# ORC-004 mutation check: each mutation deliberately weakens one security control in the source
+# and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
+# Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
+#   bash test/authz/mutation-check.sh
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+
+declare -a NAMES FILES FROMS TOS
+add() { NAMES+=("$1"); FILES+=("$2"); FROMS+=("$3"); TOS+=("$4"); }
+
+add "M1a permission check removed from the global guard" \
+  src/access/auth.guard.ts \
+  'if (!can(loaded.principal, guard.permission))' \
+  'if (false && !can(loaded.principal, guard.permission))'
+add "M1b PATCH /employees/:id weakened from employees.edit to employees.view" \
+  src/employees/directory.controller.ts \
+  '@Requires("employees.edit")' \
+  '@Requires("employees.view")'
+add "M2a organisation filter removed from employee scope (scope all)" \
+  src/access/employee-scope.ts \
+  'if (f.kind === "all") return org;' \
+  'if (f.kind === "all") return {};'
+add "M2b organisation filter removed from department lookup" \
+  src/departments/departments.service.ts \
+  'findFirst({ where: { id, organizationId } })' \
+  'findFirst({ where: { id } })'
+add "M3 CSRF verification removed from the global guard" \
+  src/access/auth.guard.ts \
+  'if (!ok) throw new CsrfRejectedException();' \
+  'if (false && !ok) throw new CsrfRejectedException();'
+
+BACKUP=$(mktemp -d)
+restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
+trap restore EXIT INT TERM
+for f in "${FILES[@]}"; do cp "$f" "$BACKUP/$(echo "$f" | tr / _)"; done
+
+status=0
+for i in "${!NAMES[@]}"; do
+  f=${FILES[$i]}
+  python3 - "$f" "${FROMS[$i]}" "${TOS[$i]}" <<'PY' || { echo "SETUP FAILED: ${NAMES[$i]}"; status=1; continue; }
+import sys
+path, old, new = sys.argv[1:4]
+s = open(path).read()
+if s.count(old) != 1:
+    sys.exit(f"pattern found {s.count(old)} times in {path}")
+open(path, "w").write(s.replace(old, new))
+PY
+  out=$(pnpm -s exec vitest run -c vitest.db.config.mts test/authz 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+  code=$?
+  restore
+  summary=$(echo "$out" | grep -E "^\s+Tests " | tail -1 | xargs)
+  if echo "$summary" | grep -q "failed"; then
+    echo "KILLED   ${NAMES[$i]}  ($summary)"
+  else
+    echo "SURVIVED ${NAMES[$i]}  ($summary, exit $code)"
+    status=1
+  fi
+done
+exit $status
