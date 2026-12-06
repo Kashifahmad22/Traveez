@@ -24,7 +24,37 @@ const SECRET_KEY_PATHS = SECRET_KEYS.flatMap((key) =>
   ),
 );
 
+/**
+ * Query parameters whose values are personal data (CRM-1: customer phone lookup and search).
+ * Redacted both in the parsed `req.query` object and inside `req.url`.
+ */
+const PERSONAL_QUERY_PARAMS = ["phone", "q"] as const;
+
+/** Replaces the values of personal query parameters in a request URL, keeping everything else. */
+export function redactUrlQuery(url: string): string {
+  const at = url.indexOf("?");
+  if (at < 0) return url;
+  const params = url
+    .slice(at + 1)
+    .split("&")
+    .map((pair) => {
+      const name = pair.split("=", 1)[0] ?? "";
+      let decoded = name;
+      try {
+        decoded = decodeURIComponent(name.replace(/\+/g, " "));
+      } catch {
+        // Malformed escape: redact defensively.
+        return `${name}=[Redacted]`;
+      }
+      return (PERSONAL_QUERY_PARAMS as readonly string[]).includes(decoded)
+        ? `${name}=[Redacted]`
+        : pair;
+    });
+  return `${url.slice(0, at)}?${params.join("&")}`;
+}
+
 export const REDACT_PATHS: string[] = [
+  ...PERSONAL_QUERY_PARAMS.map((k) => `req.query.${k}`),
   "req.headers.cookie",
   "req.headers.authorization",
   'req.headers["x-csrf-token"]',
@@ -51,6 +81,13 @@ export function buildPinoHttpOptions({ env, logStream }: LoggingOptions) {
       return id;
     },
     redact: { paths: REDACT_PATHS, censor: "[Redacted]" },
+    serializers: {
+      // Receives pino's standard serialized request; only the URL's personal query values change.
+      req: (req: { url?: string }) => {
+        if (typeof req.url === "string") req.url = redactUrlQuery(req.url);
+        return req;
+      },
+    },
     ...(logStream ? { stream: logStream } : {}),
   };
 }

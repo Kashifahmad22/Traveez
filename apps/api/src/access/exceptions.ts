@@ -41,3 +41,25 @@ export class VersionConflictException extends ConflictException {
     this.name = "VersionConflictException";
   }
 }
+
+/**
+ * 409 DUPLICATE_RECORD (D-062): a unique business key (a customer phone number) is taken.
+ * `existingId` only when the caller may view the existing record; otherwise it is omitted.
+ */
+export class DuplicateRecordException extends ConflictException {
+  constructor(
+    readonly fieldErrors: FieldError[],
+    readonly existingId?: string,
+  ) {
+    super("Duplicate record");
+    this.name = "DuplicateRecordException";
+  }
+}
+
+/** 422 BUSINESS_RULE_VIOLATION: well-formed request that the current state does not allow. */
+export class BusinessRuleException extends HttpException {
+  constructor(readonly fieldErrors: FieldError[]) {
+    super("Business rule violation", HttpStatus.UNPROCESSABLE_ENTITY);
+    this.name = "BusinessRuleException";
+  }
+}

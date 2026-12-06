@@ -21,6 +21,8 @@ import {
 } from "@ghar/contracts";
 import { AuthRequiredException } from "../access/auth-exceptions";
 import {
+  BusinessRuleException,
+  DuplicateRecordException,
   InvalidInputException,
   PermissionDeniedException,
   TooManyRequestsException,
@@ -30,7 +32,12 @@ import {
 type ProblemExtra = Partial<
   Pick<
     Problem,
-    "detail" | "fieldErrors" | "requiredPermission" | "retryAfterSeconds" | "currentRevision"
+    | "detail"
+    | "fieldErrors"
+    | "requiredPermission"
+    | "retryAfterSeconds"
+    | "currentRevision"
+    | "existingId"
   >
 >;
 
@@ -82,6 +89,17 @@ export class ProblemFilter implements ExceptionFilter {
     }
     if (exception instanceof InvalidInputException) {
       return this.build(400, "VALIDATION_FAILED", "Validation failed", correlationId, {
+        fieldErrors: this.nonEmpty(exception.fieldErrors),
+      });
+    }
+    if (exception instanceof DuplicateRecordException) {
+      return this.build(409, "DUPLICATE_RECORD", "Duplicate record", correlationId, {
+        fieldErrors: this.nonEmpty(exception.fieldErrors),
+        ...(exception.existingId !== undefined ? { existingId: exception.existingId } : {}),
+      });
+    }
+    if (exception instanceof BusinessRuleException) {
+      return this.build(422, "BUSINESS_RULE_VIOLATION", "Business rule violation", correlationId, {
         fieldErrors: this.nonEmpty(exception.fieldErrors),
       });
     }

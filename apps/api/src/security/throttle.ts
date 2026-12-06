@@ -7,6 +7,8 @@
  * MVP runs a single API instance, so the default store is in-memory (D-038). A Postgres-backed store
  * implementing the same interface is required before running more than one instance.
  */
+import { TooManyRequestsException } from "../access/exceptions";
+
 export interface ThrottleStore {
   get(key: string, nowMs: number): { count: number; windowEndsMs: number } | undefined;
   increment(key: string, nowMs: number, windowMs: number): { count: number; windowEndsMs: number };
@@ -70,5 +72,27 @@ export class LoginThrottle {
 
   recordSuccess(email: string): void {
     this.store.clear(`email:${email}`);
+  }
+}
+
+/**
+ * Customer lookup and access-request throttle (D-062): fixed window per employee, shared by
+ * GET /customers/lookup and POST /customer-access-requests, so probing phone numbers is bounded.
+ * In-memory like the login throttle (single API instance, D-038).
+ */
+export const CUSTOMER_LOOKUP_POLICY = { windowMs: 10 * 60 * 1000, max: 30 } as const;
+
+export class CustomerLookupThrottle {
+  constructor(
+    private readonly store: ThrottleStore,
+    private readonly policy: typeof CUSTOMER_LOOKUP_POLICY = CUSTOMER_LOOKUP_POLICY,
+  ) {}
+
+  /** Counts one lookup; throws 429 (with Retry-After) once the employee exceeds the window budget. */
+  hit(employeeId: string, nowMs: number): void {
+    const v = this.store.increment(`customer-lookup:${employeeId}`, nowMs, this.policy.windowMs);
+    if (v.count > this.policy.max) {
+      throw new TooManyRequestsException(Math.ceil((v.windowEndsMs - nowMs) / 1000));
+    }
   }
 }
