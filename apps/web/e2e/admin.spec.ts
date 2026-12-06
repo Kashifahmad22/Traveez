@@ -216,7 +216,8 @@ test("7. revoking the permission removes access after the /me refresh", async ()
   // The employee's open page still shows the old navigation until /me is fetched again.
   await employeePage.reload();
   const nav = employeePage.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link", { name: "Customers", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("link")).toHaveText(["Home"]);
+  await employeePage.goto("/");
   await expect(
     employeePage.getByText("You don't have access to any areas yet. Ask your administrator."),
   ).toBeVisible();
