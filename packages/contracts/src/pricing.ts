@@ -298,16 +298,29 @@ export const updateFinancialSettingsRequestSchema = z.strictObject({
 });
 
 export const gstRegistrationTypeSchema = z.enum(["REGULAR", "COMPOSITION", "UNREGISTERED"]);
+/**
+ * A registration is in force on every day from effectiveFrom to effectiveTo, both inclusive
+ * (effectiveTo null = open-ended). A DEFAULT registration supplies the agency state for pricing on
+ * the days of its period; default periods of one organisation never overlap (database trigger).
+ * Rows are never rewritten: the only change allowed is ending an open period once.
+ */
 export const createGstRegistrationRequestSchema = z
   .strictObject({
     gstin: gstinSchema.nullable(),
     stateCode: stateCodeSchema,
     registrationType: gstRegistrationTypeSchema,
     effectiveFrom: calendarDateSchema,
+    effectiveTo: calendarDateSchema.nullable().default(null),
     isDefault: z.boolean().default(false),
     reason,
   })
   .superRefine((r, ctx) => {
+    if (r.effectiveTo !== null && r.effectiveTo < r.effectiveFrom)
+      ctx.addIssue({
+        code: "custom",
+        path: ["effectiveTo"],
+        message: "Must not be before effectiveFrom",
+      });
     if (r.gstin !== null && r.gstin.slice(0, 2) !== r.stateCode)
       ctx.addIssue({ code: "custom", path: ["stateCode"], message: "Must match the GSTIN" });
     if ((r.gstin === null) !== (r.registrationType === "UNREGISTERED"))
@@ -323,10 +336,16 @@ export const gstRegistrationSchema = z.strictObject({
   stateCode: stateCodeSchema,
   registrationType: gstRegistrationTypeSchema,
   effectiveFrom: calendarDateSchema,
+  effectiveTo: calendarDateSchema.nullable(),
   isDefault: z.boolean(),
   createdAt: instantSchema,
 });
 export type GstRegistration = z.infer<typeof gstRegistrationSchema>;
+/** Ends an open-ended registration on `effectiveTo` (inclusive). Allowed once. */
+export const endGstRegistrationRequestSchema = z.strictObject({
+  effectiveTo: calendarDateSchema,
+  reason,
+});
 
 // ---- Pricing preview: request --------------------------------------------------------------------
 
@@ -364,8 +383,21 @@ export type PricingLineInput = z.infer<typeof pricingLineInputSchema>;
 export const fxSelectionSchema = z.discriminatedUnion("mode", [
   /** Latest stored rate on or before quoteDate, plus the org buffer. */
   z.strictObject({ mode: z.literal("LATEST_ON_DATE") }),
-  /** Re-price with the exact rates of an earlier calculation ("keep previous rates"). */
-  z.strictObject({ mode: z.literal("PINNED"), rates: z.array(fxSnapshotSchema).min(1).max(30) }),
+  /**
+   * Re-price with the exact rates of an earlier calculation ("keep previous rates"). One rate per
+   * currency; the set must equal the foreign currencies the lines use (checked by the server).
+   */
+  z.strictObject({
+    mode: z.literal("PINNED"),
+    rates: z
+      .array(fxSnapshotSchema)
+      .min(1)
+      .max(30)
+      .refine((rs) => new Set(rs.map((r) => r.currency)).size === rs.length, {
+        error: "One pinned rate per currency",
+      })
+      .refine((rs) => rs.every((r) => r.currency !== "INR"), { error: "INR needs no rate" }),
+  }),
 ]);
 
 export const pricingPreviewRequestSchema = z
@@ -390,6 +422,15 @@ export const pricingPreviewRequestSchema = z
     const ids = r.lines.map((l) => l.id);
     if (new Set(ids).size !== ids.length)
       ctx.addIssue({ code: "custom", path: ["lines"], message: "Line ids must be unique" });
+    if (r.fx.mode === "PINNED")
+      r.fx.rates.forEach((x, i) => {
+        if (x.rateDate > r.quoteDate)
+          ctx.addIssue({
+            code: "custom",
+            path: ["fx", "rates", i, "rateDate"],
+            message: "A pinned rate cannot be dated after the quote date",
+          });
+      });
     if (r.customer.gstin !== null && r.customer.stateCode !== r.customer.gstin.slice(0, 2))
       ctx.addIssue({
         code: "custom",
@@ -426,6 +467,25 @@ export const tcsNoticeSchema = z.strictObject({
   rateBps: percentBpsSchema.nullable(),
 });
 
+/**
+ * Input tax credit is never decided by rule flags alone. NOT_APPLICABLE: no supplier tax.
+ * NOT_ELIGIBLE: the supplier rule or the customer treatment excludes credit. UNCONFIRMED: credit is
+ * possible but unverified; `conditions` lists what is still open. ORC-005 has no CONFIRMED state:
+ * confirmation needs the supplier's tax invoice and return data (Phase 5) and CA-approved rules.
+ */
+export const ITC_CONDITIONS = [
+  "CA_APPROVAL_PENDING",
+  "SUPPLIER_TAX_INVOICE_UNVERIFIED",
+  "SUPPLIER_RETURN_FILING_UNVERIFIED",
+  "SUPPLIER_STATE_UNVERIFIED",
+  "SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION",
+  "BLOCKED_CREDIT_NOT_REVIEWED",
+] as const;
+export const itcAssessmentSchema = z.strictObject({
+  status: z.enum(["NOT_APPLICABLE", "NOT_ELIGIBLE", "UNCONFIRMED"]),
+  conditions: z.array(z.enum(ITC_CONDITIONS)),
+});
+
 const customerLineFields = {
   id: z.string(),
   category: pricingLineCategorySchema,
@@ -452,8 +512,11 @@ const costingLineFields = {
   supplierTaxRuleCode: taxRuleCodeSchema.nullable(),
   netCostPaise: minorUnitsSchema,
   supplierTaxPaise: minorUnitsSchema,
-  creditableSupplierTaxPaise: minorUnitsSchema,
-  nonCreditableSupplierTaxPaise: minorUnitsSchema,
+  /** Supplier tax carried in landed cost: ALL supplier tax while no credit is confirmed. */
+  supplierTaxInLandedCostPaise: minorUnitsSchema,
+  /** Supplier tax that MAY be creditable once every condition is met; not deducted from cost. */
+  potentialItcPaise: minorUnitsSchema,
+  itc: itcAssessmentSchema,
   landedCostPaise: minorUnitsSchema,
 };
 const marginFields = {
@@ -479,8 +542,8 @@ const costingTotalsFields = {
   ...salesTotalsFields,
   netCostPaise: minorUnitsSchema,
   supplierTaxPaise: minorUnitsSchema,
-  creditableSupplierTaxPaise: minorUnitsSchema,
-  nonCreditableSupplierTaxPaise: minorUnitsSchema,
+  supplierTaxInLandedCostPaise: minorUnitsSchema,
+  potentialItcPaise: minorUnitsSchema,
   landedCostPaise: minorUnitsSchema,
 };
 
@@ -491,6 +554,8 @@ export const roundingPolicySchema = z.strictObject({
   discountAllocation: z.literal("LARGEST_REMAINDER_BY_LINE_ID"),
   fxConversion: z.literal("RATE_AND_BUFFER_SINGLE_ROUNDING"),
   markupBase: z.literal("LANDED_COST"),
+  itcTreatment: z.literal("UNCONFIRMED_ITC_INCLUDED_IN_LANDED_COST"),
+  targetSolver: z.literal("UNIFORM_MARKUP_PPB_HIGHEST_NOT_EXCEEDING_TARGET"),
 });
 export type RoundingPolicy = z.infer<typeof roundingPolicySchema>;
 
@@ -520,7 +585,10 @@ export const pricingSnapshotSchema = z.strictObject({
   quoteDate: calendarDateSchema,
   supplyModel: supplyModelSchema,
   agencyStateCode: stateCodeSchema,
+  /** The default GST registration whose period covered the quote date. */
+  gstRegistrationId: idSchema,
   customerStateCode: stateCodeSchema.nullable(),
+  tcs: tcsNoticeSchema,
   fx: z.array(fxSnapshotSchema),
   rules: z.array(ruleSnapshotSchema),
   /** True while any rule used is not APPROVED by the CA: figures are estimates. */
@@ -530,11 +598,19 @@ export const pricingSnapshotSchema = z.strictObject({
 });
 export type PricingSnapshot = z.infer<typeof pricingSnapshotSchema>;
 
+/**
+ * Target price ("all-inclusive ₹X"). Guarantee: achieved ≤ requested, and achieved is the highest
+ * grand total reachable with one uniform markup ratio (parts per 10^9 of landed cost) that does not
+ * exceed the request. `exact` is false when no ratio hits it (rounding steps, slab jumps).
+ */
 const targetSchema = z.strictObject({
   requestedGrandTotalPaise: minorUnitsSchema,
   achievedGrandTotalPaise: minorUnitsSchema,
-  /** requested − achieved: per-line rounding can make an exact hit impossible (a few paise). */
-  differencePaise: minorUnitsSchema,
+  /** requested − achieved, never negative. */
+  differencePaise: nonNegativeMinorUnitsSchema,
+  exact: z.boolean(),
+  /** The markup ratio found is negative: the price is below landed cost. */
+  belowLandedCost: z.boolean(),
 });
 
 export const pricingWarningSchema = z.strictObject({
@@ -543,6 +619,7 @@ export const pricingWarningSchema = z.strictObject({
     "SELLING_BELOW_COST",
     "TARGET_NOT_EXACT",
     "PLACE_OF_SUPPLY_DEFAULTED_TO_AGENCY_STATE",
+    "ITC_UNCONFIRMED",
   ]),
   lineId: z.string().nullable(),
 });
@@ -561,23 +638,63 @@ export const salesPricingViewSchema = z.strictObject({
   tcs: tcsNoticeSchema,
   estimate: z.boolean(),
 });
-export const costingPricingViewSchema = z.strictObject({
-  lines: z.array(z.strictObject(costingLineFields)),
+/** Full costing view: costs, selling side, markup and margin. Needs sensitive.margins. */
+export const costingWithMarginsPricingViewSchema = z.strictObject({
+  lines: z.array(z.strictObject({ ...costingLineFields, ...marginFields })),
   taxSummary: z.array(customerTaxLineSchema),
-  totals: z.strictObject(costingTotalsFields),
+  totals: z.strictObject({ ...costingTotalsFields, ...marginFields }),
   tcs: tcsNoticeSchema,
   estimate: z.boolean(),
   warnings: z.array(pricingWarningSchema),
   target: targetSchema.nullable(),
   snapshot: pricingSnapshotSchema,
 });
-export const costingWithMarginsPricingViewSchema = costingPricingViewSchema.extend({
-  lines: z.array(z.strictObject({ ...costingLineFields, ...marginFields })),
-  totals: z.strictObject({ ...costingTotalsFields, ...marginFields }),
+
+/**
+ * Supplier-cost view for callers with sensitive.supplier_costs but WITHOUT sensitive.margins.
+ * It carries only the cost side. Any selling-side figure (selling price, discount, customer tax,
+ * total) together with landed cost would let the reader compute the margin exactly
+ * (margin = sellExTax − landedCost), so none is included. Snapshot rules and FX are cost inputs.
+ */
+const supplierCostLineFields = {
+  id: z.string(),
+  category: pricingLineCategorySchema,
+  description: z.string(),
+  quantity: z.number().int(),
+  costCurrency: currencyCodeSchema,
+  unitCostMinor: minorUnitsSchema,
+  costMinor: minorUnitsSchema,
+  fx: fxSnapshotSchema.nullable(),
+  supplierTaxRuleCode: taxRuleCodeSchema.nullable(),
+  netCostPaise: minorUnitsSchema,
+  supplierTaxPaise: minorUnitsSchema,
+  supplierTaxInLandedCostPaise: minorUnitsSchema,
+  potentialItcPaise: minorUnitsSchema,
+  itc: itcAssessmentSchema,
+  landedCostPaise: minorUnitsSchema,
+};
+export const supplierCostPricingViewSchema = z.strictObject({
+  lines: z.array(z.strictObject(supplierCostLineFields)),
+  totals: z.strictObject({
+    netCostPaise: minorUnitsSchema,
+    supplierTaxPaise: minorUnitsSchema,
+    supplierTaxInLandedCostPaise: minorUnitsSchema,
+    potentialItcPaise: minorUnitsSchema,
+    landedCostPaise: minorUnitsSchema,
+  }),
+  estimate: z.boolean(),
+  warnings: z.array(pricingWarningSchema),
+  snapshot: pricingSnapshotSchema.omit({ tcs: true }),
 });
+/**
+ * Value-carrying selling-side keys that must never appear in the supplier-cost view (tests scan for
+ * them recursively). Policy names in the snapshot (e.g. roundingPolicy.markupBase) carry no amount.
+ */
+export const SELLING_SIDE_KEY_PATTERN =
+  /^(sellExTaxPaise|listPricePaise|lineDiscountPaise|quoteDiscountPaise|discountPaise|customerTax|customerTaxPaise|taxSummary|totalPaise|grandTotalPaise|markupPaise|markupBps|marginPaise|marginBps|target|tcs)$/;
 export type CustomerPricingView = z.infer<typeof customerPricingViewSchema>;
 export type SalesPricingView = z.infer<typeof salesPricingViewSchema>;
-export type CostingPricingView = z.infer<typeof costingPricingViewSchema>;
+export type SupplierCostPricingView = z.infer<typeof supplierCostPricingViewSchema>;
 export type CostingWithMarginsPricingView = z.infer<typeof costingWithMarginsPricingViewSchema>;
 
 /**
@@ -600,5 +717,8 @@ export const PRICING_ERROR_CODES = [
   "gst_registration_missing",
   "slab_needs_unit_days",
   "supply_model_missing",
+  "target_needs_cost",
+  "target_not_supported",
+  "invalid_rate",
 ] as const;
 export type PricingErrorCode = (typeof PRICING_ERROR_CODES)[number];

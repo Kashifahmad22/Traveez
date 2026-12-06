@@ -119,7 +119,8 @@ export const fxSnapshotSchema = z.strictObject({
   rateToInr: fxRateSchema,
   rateDate: z.iso.date(),
   source: z.enum(["MANUAL", "RBI_REF", "PROVIDER"]),
-  bufferBps: bpsSchema,
+  /** Agency buffer on top of the rate, 0–100% (conversion rejects anything larger). */
+  bufferBps: percentBpsSchema,
 });
 export type FxSnapshot = z.infer<typeof fxSnapshotSchema>;
 

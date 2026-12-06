@@ -315,6 +315,7 @@ export const AUDIT_ACTIONS = {
   TAX_RULE_APPROVED: { category: "tax", module: "gst" },
   TAX_RULE_RETIRED: { category: "tax", module: "gst" },
   GST_REGISTRATION_CREATED: { category: "tax", module: "gst" },
+  GST_REGISTRATION_ENDED: { category: "tax", module: "gst" },
   EXCHANGE_RATE_CREATED: { category: "finance", module: "finance" },
   FINANCIAL_SETTINGS_UPDATED: { category: "finance", module: "settings" },
   SEED_RUN: { category: "system", module: null },
