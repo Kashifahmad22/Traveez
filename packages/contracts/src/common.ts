@@ -122,6 +122,8 @@ export const ERROR_CODES = [
   "IDEMPOTENCY_CONFLICT",
   "RATE_LIMITED",
   "BUSINESS_RULE_VIOLATION",
+  /** 409: a unique business key (e.g. a customer phone number) is already taken (D-062). */
+  "DUPLICATE_RECORD",
   "INTERNAL_ERROR",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -135,7 +137,8 @@ export const fieldErrorSchema = z.strictObject({
 });
 export type FieldError = z.infer<typeof fieldErrorSchema>;
 
-const problemBase = {
+/** Fields every problem carries (exported for problem schemas defined in other contract files). */
+export const problemBase = {
   type: z.string().min(1).max(200),
   title: z.string().min(1).max(200),
   detail: z.string().max(1000).optional(),
@@ -155,6 +158,8 @@ export const problemSchema = z.strictObject({
   updatedBy: z.string().optional(),
   updatedAt: instantSchema.optional(),
   retryAfterSeconds: z.number().int().min(0).optional(),
+  /** DUPLICATE_RECORD only, and only when the caller may view the existing record. */
+  existingId: idSchema.optional(),
 });
 export type Problem = z.infer<typeof problemSchema>;
 

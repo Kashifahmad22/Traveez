@@ -29,6 +29,7 @@ export const CATEGORY_LABELS: Record<AuditCategory, string> = {
   access_review: "Access review",
   tax: "Tax",
   finance: "Finance",
+  customers: "Customers",
   system: "System",
 };
 

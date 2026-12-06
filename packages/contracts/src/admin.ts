@@ -280,6 +280,7 @@ export const AUDIT_CATEGORIES = [
   "access_review",
   "tax",
   "finance",
+  "customers",
   "system",
 ] as const;
 export const auditCategorySchema = z.enum(AUDIT_CATEGORIES);
@@ -318,6 +319,17 @@ export const AUDIT_ACTIONS = {
   GST_REGISTRATION_ENDED: { category: "tax", module: "gst" },
   EXCHANGE_RATE_CREATED: { category: "finance", module: "finance" },
   FINANCIAL_SETTINGS_UPDATED: { category: "finance", module: "settings" },
+  CUSTOMER_CREATED: { category: "customers", module: "customers" },
+  CUSTOMER_UPDATED: { category: "customers", module: "customers" },
+  CUSTOMER_ARCHIVED: { category: "customers", module: "customers" },
+  CUSTOMER_RESTORED: { category: "customers", module: "customers" },
+  CUSTOMER_OWNER_CHANGED: { category: "customers", module: "customers" },
+  /** A lookup matched a customer outside the caller's scope (probing detection, D-062). */
+  CUSTOMER_LOOKUP_RESTRICTED: { category: "customers", module: "customers" },
+  CUSTOMER_ACCESS_REQUESTED: { category: "customers", module: "customers" },
+  CUSTOMER_ACCESS_APPROVED: { category: "customers", module: "customers" },
+  CUSTOMER_ACCESS_REJECTED: { category: "customers", module: "customers" },
+  CUSTOMER_ACCESS_CANCELLED: { category: "customers", module: "customers" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,
