@@ -90,11 +90,11 @@ describe("owner candidate picker paging", () => {
 
   it("keeps the loaded employees when Show more fails, and says so", async () => {
     const { load } = fakeLoad(30);
-    const failing = vi.fn(async (q: string, page: number, signal: AbortSignal) => {
+    const failing = vi.fn(async (q: string, page: number) => {
       if (page === 2) throw new Error("network down");
-      return load(q, page, signal);
+      return load(q, page);
     });
-    renderPicker(failing as unknown as ReturnType<typeof fakeLoad>["load"]);
+    renderPicker(failing);
     const list = await screen.findByRole("list", { name: "Eligible employees" });
     await userEvent.setup().click(screen.getByRole("button", { name: "Show more" }));
     expect(await screen.findByText("Could not load more employees.")).toBeInTheDocument();
