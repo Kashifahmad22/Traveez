@@ -290,6 +290,65 @@ describe("GET /customers/owner-candidates (owner on create)", () => {
     expect(customerDetailSchema.parse(created.body).owner.employeeId).toBe(emp("S1").employeeId);
   });
 
+  it("an owner listed on the create form who becomes ineligible before Save is refused; the default owner still works", async () => {
+    const s3 = emp("S3");
+    const create = (phone: string, ownerKey?: string) =>
+      br("DA").post(`${API}/customers`, {
+        type: "INDIVIDUAL",
+        displayName: `Ineligible owner ${phone}`,
+        phone,
+        ...(ownerKey ? { ownerEmployeeId: emp(ownerKey).employeeId } : {}),
+      });
+    const listed = async () => ids((await ownerCandidates("DA", "?pageSize=100")).body);
+    const viewGrant = await prisma.employeePermission.findUniqueOrThrow({
+      where: { employeeId_module_action: { employeeId: s3.employeeId, module: "customers", action: "view" } },
+    });
+    const sales = s3.departmentId;
+    const hotels = emp("H1").departmentId;
+    const reasons: { name: string; apply: () => Promise<unknown>; undo: () => Promise<unknown> }[] = [
+      {
+        name: "suspended",
+        apply: () => prisma.user.update({ where: { id: s3.userId }, data: { status: "SUSPENDED" } }),
+        undo: () => prisma.user.update({ where: { id: s3.userId }, data: { status: "ACTIVE" } }),
+      },
+      {
+        name: "customers.view revoked",
+        apply: () =>
+          prisma.employeePermission.delete({
+            where: { employeeId_module_action: { employeeId: s3.employeeId, module: "customers", action: "view" } },
+          }),
+        undo: () => prisma.employeePermission.create({ data: viewGrant }),
+      },
+      {
+        name: "moved out of the assigner's departments",
+        apply: () => prisma.employee.update({ where: { id: s3.employeeId }, data: { primaryDepartmentId: hotels } }),
+        undo: () => prisma.employee.update({ where: { id: s3.employeeId }, data: { primaryDepartmentId: sales } }),
+      },
+    ];
+    let n = 0;
+    for (const r of reasons) {
+      const phone = `+91639004${String(++n).padStart(4, "0")}`;
+      expect(await listed(), r.name).toContain(s3.employeeId);
+      await r.apply();
+      try {
+        expect(await listed(), r.name).not.toContain(s3.employeeId);
+        const res = await create(phone, "S3");
+        expect(res.status, r.name).toBe(400);
+        expect(res.body.fieldErrors, r.name).toEqual([
+          expect.objectContaining({ path: "ownerEmployeeId", code: "invalid_owner" }),
+        ]);
+        const stored = await prisma.customerPhone.count({ where: { organizationId: orgA, phoneE164: phone } });
+        expect(stored, `${r.name}: nothing written`).toBe(0);
+      } finally {
+        await r.undo();
+      }
+    }
+    // Retrying without a picked owner creates the customer with the caller as owner (D-064).
+    const retry = await create("+916390049999");
+    expect(retry.status).toBe(201);
+    expect(customerDetailSchema.parse(retry.body).owner.employeeId).toBe(emp("DA").employeeId);
+  });
+
   it("without customers.assign → 403; other organisations never appear", async () => {
     expect((await ownerCandidates("NOV")).status).toBe(403);
     expect((await ownerCandidates("NOA")).status).toBe(403);

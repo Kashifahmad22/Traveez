@@ -103,6 +103,10 @@ add "M20 owner candidates and owner checks accept inactive employees" \
   src/customers/owner-eligibility.ts \
   'user: { status: "ACTIVE" },' \
   'user: {},'
+add "M21 owner candidates and owner checks drop the customers.view requirement" \
+  src/customers/owner-eligibility.ts \
+  '{ permissions: { some: { module: "customers", action: "view" } } },' \
+  '{ organizationId: p.organizationId },'
 
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
