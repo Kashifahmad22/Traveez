@@ -1,0 +1,582 @@
+/**
+ * CRM-1 customers CRUD (CRM-1 task 3). Every record decision goes through CustomerAccessService
+ * (orchestrator-owned); every phone decision through PhoneRegistry. Each mutation runs in one
+ * transaction together with its audit row (one per changed record).
+ */
+import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
+import {
+  normalizePhone,
+  type CreateCustomerRequest,
+  type CustomerDetail,
+  type CustomerListQuery,
+  type CustomerSummary,
+  type FieldError,
+  type UpdateCustomerRequest,
+} from "@ghar/contracts";
+import { can, type Principal, scopeOf } from "../access/access-core";
+import {
+  BusinessRuleException,
+  InvalidInputException,
+  PermissionDeniedException,
+  VersionConflictException,
+} from "../access/exceptions";
+import { AuditService } from "../audit/audit.service";
+import { PrismaService } from "../db/prisma.service";
+import type { Prisma } from "../generated/prisma/client";
+import {
+  CUSTOMER_ROW_INCLUDE,
+  CustomerAccessService,
+  type CustomerRow,
+} from "./customer-access.service";
+import { isPhoneUniqueViolation, PhoneRegistry } from "./phone-registry";
+
+/** Request metadata for audit rows (see common/request-meta.ts). */
+export interface CustomerMeta {
+  ip?: string | undefined;
+  requestId?: string | undefined;
+}
+
+type PhoneCheck = { path: string; e164: string };
+
+/** Fields the audit diff never reports: identity, concurrency token and timestamps. */
+const NOT_AUDITED = new Set(["id", "version", "createdAt", "updatedAt"]);
+
+function primaryPhone(row: CustomerRow): string {
+  const primary = row.phones.find((x) => x.isPrimary === true);
+  if (!primary) throw new Error(`customer ${row.id} has no primary phone`);
+  return primary.phoneE164;
+}
+
+function alternatePhones(row: CustomerRow): string[] {
+  return row.phones.filter((x) => x.isPrimary !== true).map((x) => x.phoneE164);
+}
+
+/** Detail fields of a customer, without allowedActions (also the audit snapshot). */
+function detailFields(row: CustomerRow) {
+  return {
+    id: row.id,
+    type: row.type,
+    displayName: row.displayName,
+    phoneE164: primaryPhone(row),
+    alternatePhones: alternatePhones(row),
+    email: row.email,
+    city: row.city,
+    stateCode: row.stateCode,
+    country: row.country,
+    gstin: row.gstin,
+    source: row.source,
+    tags: row.tags,
+    lifecycle: row.lifecycle,
+    archived: row.archivedAt !== null,
+    owner: { employeeId: row.owner.id, name: row.owner.name },
+    departmentId: row.departmentId,
+    createdBy: row.createdBy ? { employeeId: row.createdBy.id, name: row.createdBy.name } : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    version: row.version,
+  };
+}
+
+function summaryOf(row: CustomerRow): CustomerSummary {
+  return {
+    id: row.id,
+    type: row.type,
+    displayName: row.displayName,
+    phoneE164: primaryPhone(row),
+    email: row.email,
+    city: row.city,
+    lifecycle: row.lifecycle,
+    owner: { employeeId: row.owner.id, name: row.owner.name },
+    departmentId: row.departmentId,
+    tags: row.tags,
+    archived: row.archivedAt !== null,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** Only the keys whose values differ, as before/after objects for the audit row. */
+function changedFields(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const b: Record<string, unknown> = {};
+  const a: Record<string, unknown> = {};
+  for (const k of Object.keys(before)) {
+    if (NOT_AUDITED.has(k)) continue;
+    if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) {
+      b[k] = before[k];
+      a[k] = after[k];
+    }
+  }
+  return { before: b as Prisma.InputJsonObject, after: a as Prisma.InputJsonObject };
+}
+
+/** The same cross-field rules the request contract applies, re-run on the merged stored values. */
+function mergedFieldErrors(m: {
+  country: string;
+  stateCode: string | null;
+  gstin: string | null;
+  primary: string;
+  alternates: readonly string[];
+}): FieldError[] {
+  const errors: FieldError[] = [];
+  if (m.country !== "IN") {
+    if (m.stateCode !== null)
+      errors.push({ path: "stateCode", code: "invalid", message: "Only for Indian customers" });
+    if (m.gstin !== null)
+      errors.push({ path: "gstin", code: "invalid", message: "Only for Indian customers" });
+  }
+  if (m.gstin !== null && m.stateCode !== null && m.gstin.slice(0, 2) !== m.stateCode) {
+    errors.push({ path: "stateCode", code: "invalid", message: "Must match the GSTIN" });
+  }
+  const seen = new Set([m.primary]);
+  m.alternates.forEach((p, i) => {
+    if (seen.has(p)) {
+      errors.push({
+        path: `alternatePhones.${i}`,
+        code: "invalid",
+        message: "This number is already listed for the customer",
+      });
+    }
+    seen.add(p);
+  });
+  return errors;
+}
+
+function sortOrder(sort: CustomerListQuery["sort"]): Prisma.CustomerOrderByWithRelationInput[] {
+  const desc = sort.startsWith("-");
+  const field = (desc ? sort.slice(1) : sort) as "displayName" | "createdAt" | "updatedAt";
+  return [{ [field]: desc ? "desc" : "asc" }, { id: "asc" }];
+}
+
+/** `q`: name or email (case-insensitive), or phone digits once there are at least three. */
+function searchWhere(q: string): Prisma.CustomerWhereInput {
+  const or: Prisma.CustomerWhereInput[] = [
+    { displayName: { contains: q, mode: "insensitive" } },
+    { email: { contains: q, mode: "insensitive" } },
+  ];
+  const digits = q.replace(/\D/g, "");
+  if (digits.length >= 3) or.push({ phones: { some: { phoneE164: { contains: digits } } } });
+  // A complete number in any accepted spelling (e.g. "098765 43210") matches its E.164 form.
+  const e164 = normalizePhone(q);
+  if (e164 !== null) or.push({ phones: { some: { phoneE164: e164 } } });
+  return { OR: or };
+}
+
+@Injectable()
+export class CustomersService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(CustomerAccessService) private readonly access: CustomerAccessService,
+    @Inject(PhoneRegistry) private readonly registry: PhoneRegistry,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  async list(
+    p: Principal,
+    q: CustomerListQuery,
+  ): Promise<{
+    items: CustomerSummary[];
+    page: number;
+    pageSize: number;
+    total: number;
+  }> {
+    const filters: Prisma.CustomerWhereInput[] = [await this.access.listWhere(p, "customers.view")];
+    if (q.type) filters.push({ type: q.type });
+    if (q.lifecycle) filters.push({ lifecycle: q.lifecycle });
+    if (q.ownerEmployeeId) filters.push({ ownerId: q.ownerEmployeeId });
+    if (q.departmentId) filters.push({ departmentId: q.departmentId });
+    if (q.tag) filters.push({ tags: { has: q.tag } });
+    if (!q.includeArchived) filters.push({ archivedAt: null });
+    if (q.q) filters.push(searchWhere(q.q));
+    const where: Prisma.CustomerWhereInput = { AND: filters };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.customer.count({ where }),
+      this.prisma.customer.findMany({
+        where,
+        include: CUSTOMER_ROW_INCLUDE,
+        orderBy: sortOrder(q.sort),
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+      }),
+    ]);
+    return { items: rows.map(summaryOf), page: q.page, pageSize: q.pageSize, total };
+  }
+
+  async get(p: Principal, id: string): Promise<CustomerDetail> {
+    return this.toDetail(p, await this.access.loadScoped(p, "customers.view", id));
+  }
+
+  async create(
+    p: Principal,
+    b: CreateCustomerRequest,
+    meta: CustomerMeta,
+  ): Promise<CustomerDetail> {
+    const ownerId = b.ownerEmployeeId ?? p.employeeId;
+    if (ownerId !== p.employeeId && !can(p, "customers.assign")) {
+      throw new PermissionDeniedException("customers.assign");
+    }
+    // D-064: the creator becomes the owner; the owner rules apply when someone else is named.
+    const owner =
+      ownerId === p.employeeId
+        ? await this.selfAsOwner(p)
+        : await this.assignableOwner(p, ownerId, "ownerEmployeeId");
+
+    const phones: PhoneCheck[] = [
+      { path: "phone", e164: b.phone },
+      ...b.alternatePhones.map((e164, i) => ({ path: `alternatePhones.${i}`, e164 })),
+    ];
+    await this.registry.assertFree(p, phones);
+
+    try {
+      const row = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.customer.create({
+          data: {
+            organizationId: p.organizationId,
+            type: b.type,
+            displayName: b.displayName,
+            email: b.email ?? null,
+            city: b.city ?? null,
+            stateCode: b.stateCode ?? null,
+            country: b.country,
+            gstin: b.gstin ?? null,
+            source: b.source ?? null,
+            tags: b.tags,
+            lifecycle: "PROSPECT",
+            ownerId: owner.id,
+            createdById: p.employeeId,
+            departmentId: owner.primaryDepartmentId,
+          },
+          select: { id: true },
+        });
+        await this.registry.replace(tx, p.organizationId, created.id, b.phone, b.alternatePhones);
+        const loaded = await tx.customer.findUniqueOrThrow({
+          where: { id: created.id },
+          include: CUSTOMER_ROW_INCLUDE,
+        });
+        await this.audit.record(tx, {
+          organizationId: p.organizationId,
+          actorUserId: p.userId,
+          actorIp: meta.ip,
+          requestId: meta.requestId,
+          action: "CUSTOMER_CREATED",
+          entityType: "Customer",
+          entityId: created.id,
+          after: detailFields(loaded) as Prisma.InputJsonObject,
+        });
+        return loaded;
+      });
+      return this.toDetail(p, row);
+    } catch (e) {
+      if (isPhoneUniqueViolation(e)) await this.registry.assertFree(p, phones);
+      throw e;
+    }
+  }
+
+  async update(
+    p: Principal,
+    id: string,
+    b: UpdateCustomerRequest,
+    meta: CustomerMeta,
+  ): Promise<CustomerDetail> {
+    const cur = await this.access.loadScoped(p, "customers.edit", id);
+    if (cur.archivedAt !== null) {
+      throw new BusinessRuleException([
+        { path: "", code: "customer_archived", message: "Restore the customer before editing it" },
+      ]);
+    }
+
+    const currentPrimary = primaryPhone(cur);
+    const currentAlternates = alternatePhones(cur);
+    const primary = b.phone ?? currentPrimary;
+    const alternates = b.alternatePhones ?? currentAlternates;
+    const merged = {
+      country: b.country ?? cur.country,
+      stateCode: b.stateCode !== undefined ? b.stateCode : cur.stateCode,
+      gstin: b.gstin !== undefined ? b.gstin : cur.gstin,
+      primary,
+      alternates,
+    };
+    const errors = mergedFieldErrors(merged);
+    if (errors.length > 0) throw new InvalidInputException(errors);
+
+    const phonesChanged =
+      primary !== currentPrimary || alternates.join("|") !== currentAlternates.join("|");
+
+    // A request that changes nothing writes nothing (no version bump, no audit row), but a stale
+    // expectedVersion is still a conflict.
+    const fieldChanged = (
+      [
+        ["type", cur.type],
+        ["displayName", cur.displayName],
+        ["email", cur.email],
+        ["city", cur.city],
+        ["stateCode", cur.stateCode],
+        ["country", cur.country],
+        ["gstin", cur.gstin],
+        ["source", cur.source],
+        ["tags", cur.tags],
+      ] as const
+    ).some(([k, stored]) => b[k] !== undefined && JSON.stringify(b[k]) !== JSON.stringify(stored));
+    if (!phonesChanged && !fieldChanged) {
+      if (b.expectedVersion !== cur.version)
+        throw new VersionConflictException(String(cur.version));
+      return this.toDetail(p, cur);
+    }
+    if (phonesChanged) {
+      await this.registry.assertFree(
+        p,
+        [
+          { path: "phone", e164: primary },
+          ...alternates.map((e164, i) => ({ path: `alternatePhones.${i}`, e164 })),
+        ],
+        id,
+      );
+    }
+
+    const data: Prisma.CustomerUncheckedUpdateManyInput = { version: { increment: 1 } };
+    if (b.type !== undefined) data.type = b.type;
+    if (b.displayName !== undefined) data.displayName = b.displayName;
+    if (b.email !== undefined) data.email = b.email;
+    if (b.city !== undefined) data.city = b.city;
+    if (b.stateCode !== undefined) data.stateCode = b.stateCode;
+    if (b.country !== undefined) data.country = b.country;
+    if (b.gstin !== undefined) data.gstin = b.gstin;
+    if (b.source !== undefined) data.source = b.source;
+    if (b.tags !== undefined) data.tags = b.tags;
+
+    try {
+      const row = await this.prisma.$transaction(async (tx) => {
+        const res = await tx.customer.updateMany({
+          where: { id, organizationId: p.organizationId, version: b.expectedVersion },
+          data,
+        });
+        if (res.count === 0) {
+          const current = await tx.customer.findFirstOrThrow({
+            where: { id, organizationId: p.organizationId },
+            select: { version: true },
+          });
+          throw new VersionConflictException(String(current.version));
+        }
+        if (phonesChanged) {
+          await this.registry.replace(tx, p.organizationId, id, primary, alternates);
+        }
+        const loaded = await tx.customer.findUniqueOrThrow({
+          where: { id },
+          include: CUSTOMER_ROW_INCLUDE,
+        });
+        const diff = changedFields(detailFields(cur), detailFields(loaded));
+        await this.audit.record(tx, {
+          organizationId: p.organizationId,
+          actorUserId: p.userId,
+          actorIp: meta.ip,
+          requestId: meta.requestId,
+          action: "CUSTOMER_UPDATED",
+          entityType: "Customer",
+          entityId: id,
+          before: diff.before,
+          after: diff.after,
+        });
+        return loaded;
+      });
+      return this.toDetail(p, row);
+    } catch (e) {
+      if (phonesChanged && isPhoneUniqueViolation(e)) {
+        await this.registry.assertFree(
+          p,
+          [
+            { path: "phone", e164: primary },
+            ...alternates.map((e164, i) => ({ path: `alternatePhones.${i}`, e164 })),
+          ],
+          id,
+        );
+      }
+      throw e;
+    }
+  }
+
+  async archive(
+    p: Principal,
+    id: string,
+    reason: string,
+    meta: CustomerMeta,
+  ): Promise<CustomerDetail> {
+    await this.access.loadScoped(p, "customers.delete", id);
+    return this.setArchived(p, id, true, reason, meta);
+  }
+
+  async restore(
+    p: Principal,
+    id: string,
+    reason: string,
+    meta: CustomerMeta,
+  ): Promise<CustomerDetail> {
+    await this.access.loadScoped(p, "customers.delete", id);
+    return this.setArchived(p, id, false, reason, meta);
+  }
+
+  async transferOwner(
+    p: Principal,
+    id: string,
+    b: { employeeId: string; reason: string; expectedVersion: number },
+    meta: CustomerMeta,
+  ): Promise<CustomerDetail> {
+    const cur = await this.access.loadScoped(p, "customers.assign", id);
+    if (b.employeeId === cur.ownerId) {
+      throw new InvalidInputException([
+        {
+          path: "employeeId",
+          code: "same_owner",
+          message: "The customer already belongs to this employee",
+        },
+      ]);
+    }
+    // D-050: a non-owner never transfers a customer to themselves.
+    if (!p.isOwner && b.employeeId === p.employeeId) throw new ForbiddenException();
+    const newOwner = await this.assignableOwner(p, b.employeeId, "employeeId");
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.customer.updateMany({
+        where: { id, organizationId: p.organizationId, version: b.expectedVersion },
+        data: {
+          ownerId: newOwner.id,
+          departmentId: newOwner.primaryDepartmentId,
+          version: { increment: 1 },
+        },
+      });
+      if (res.count === 0) {
+        const current = await tx.customer.findFirstOrThrow({
+          where: { id, organizationId: p.organizationId },
+          select: { version: true },
+        });
+        throw new VersionConflictException(String(current.version));
+      }
+      const loaded = await tx.customer.findUniqueOrThrow({
+        where: { id },
+        include: CUSTOMER_ROW_INCLUDE,
+      });
+      await this.audit.record(tx, {
+        organizationId: p.organizationId,
+        actorUserId: p.userId,
+        actorIp: meta.ip,
+        requestId: meta.requestId,
+        action: "CUSTOMER_OWNER_CHANGED",
+        entityType: "Customer",
+        entityId: id,
+        before: { ownerId: cur.ownerId, departmentId: cur.departmentId },
+        after: { ownerId: newOwner.id, departmentId: newOwner.primaryDepartmentId },
+        reason: b.reason,
+      });
+      return loaded;
+    });
+    return this.toDetail(p, row);
+  }
+
+  /** The detail view for one caller: allowedActions follow the caller's scope and the archive state. */
+  async toDetail(p: Principal, row: CustomerRow): Promise<CustomerDetail> {
+    const [edit, remove, assign] = await Promise.all([
+      this.access.canAccess(p, "customers.edit", row),
+      this.access.canAccess(p, "customers.delete", row),
+      this.access.canAccess(p, "customers.assign", row),
+    ]);
+    const archived = row.archivedAt !== null;
+    const allowedActions: CustomerDetail["allowedActions"] = [];
+    if (edit && !archived) allowedActions.push("edit");
+    if (remove && !archived) allowedActions.push("archive");
+    if (remove && archived) allowedActions.push("restore");
+    if (assign) allowedActions.push("transfer_owner");
+    return { ...detailFields(row), allowedActions } as CustomerDetail;
+  }
+
+  private async setArchived(
+    p: Principal,
+    id: string,
+    archive: boolean,
+    reason: string,
+    meta: CustomerMeta,
+  ): Promise<CustomerDetail> {
+    const row = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.customer.updateMany({
+        where: {
+          id,
+          organizationId: p.organizationId,
+          archivedAt: archive ? null : { not: null },
+        },
+        data: {
+          archivedAt: archive ? new Date() : null,
+          version: { increment: 1 },
+        },
+      });
+      if (res.count === 0) {
+        throw new BusinessRuleException([
+          archive
+            ? { path: "", code: "already_archived", message: "The customer is already archived" }
+            : { path: "", code: "not_archived", message: "The customer is not archived" },
+        ]);
+      }
+      const loaded = await tx.customer.findUniqueOrThrow({
+        where: { id },
+        include: CUSTOMER_ROW_INCLUDE,
+      });
+      await this.audit.record(tx, {
+        organizationId: p.organizationId,
+        actorUserId: p.userId,
+        actorIp: meta.ip,
+        requestId: meta.requestId,
+        action: archive ? "CUSTOMER_ARCHIVED" : "CUSTOMER_RESTORED",
+        entityType: "Customer",
+        entityId: id,
+        before: { archived: !archive },
+        after: { archived: archive },
+        reason,
+      });
+      return loaded;
+    });
+    return this.toDetail(p, row);
+  }
+
+  private async selfAsOwner(
+    p: Principal,
+  ): Promise<{ id: string; primaryDepartmentId: string | null }> {
+    const e = await this.prisma.employee.findFirstOrThrow({
+      where: { id: p.employeeId, organizationId: p.organizationId },
+      select: { id: true, primaryDepartmentId: true },
+    });
+    return e;
+  }
+
+  /**
+   * The employee who may own a customer: ACTIVE, holding customers.view (or the organisation owner).
+   * Below customers.assign scope all, a new owner other than the caller must be in one of the caller's
+   * departments (D-050). Anything else answers the same 400 `invalid_owner`.
+   */
+  private async assignableOwner(
+    p: Principal,
+    employeeId: string,
+    path: "ownerEmployeeId" | "employeeId",
+  ): Promise<{ id: string; primaryDepartmentId: string | null }> {
+    const e = await this.prisma.employee.findFirst({
+      where: { id: employeeId, organizationId: p.organizationId },
+      select: {
+        id: true,
+        primaryDepartmentId: true,
+        user: { select: { status: true, ownedOrganization: { select: { id: true } } } },
+        permissions: { where: { module: "customers", action: "view" }, select: { scope: true } },
+      },
+    });
+    const invalid = (message: string): never => {
+      throw new InvalidInputException([{ path, code: "invalid_owner", message }]);
+    };
+    if (!e) return invalid("Unknown or inactive employee");
+    const isOwner = e.user.ownedOrganization?.id === p.organizationId;
+    if (e.user.status !== "ACTIVE") return invalid("Unknown or inactive employee");
+    if (!isOwner && e.permissions.length === 0) {
+      return invalid("This employee cannot view customers");
+    }
+    const assignAll = scopeOf(p, "customers.assign") === "all";
+    if (employeeId !== p.employeeId && !assignAll) {
+      if (e.primaryDepartmentId === null || !p.departmentIds.includes(e.primaryDepartmentId)) {
+        return invalid("This employee is outside your departments");
+      }
+    }
+    return { id: e.id, primaryDepartmentId: e.primaryDepartmentId };
+  }
+}

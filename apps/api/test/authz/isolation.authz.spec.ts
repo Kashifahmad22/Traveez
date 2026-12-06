@@ -42,7 +42,7 @@ function callWith(b: Browser, r: RouteSpec, id: string) {
 
 describe("consistent 404 across organisations", () => {
   it("owner A: foreign, missing and malformed ids are indistinguishable on every :id route", async () => {
-    expect(idRoutes.length).toBe(31);
+    expect(idRoutes.length).toBe(39);
     const before = await fingerprint();
     for (const r of idRoutes) {
       const kind = r.idKind as NonNullable<RouteSpec["idKind"]>;
@@ -226,6 +226,10 @@ describe("no cross-organisation data in any response", () => {
       `/api/v1/employees/${o.employee}/departments/history`,
       `/api/v1/employees/${o.employee}/activation`,
       `/api/v1/access-review/employees/${o.employee}`,
+      "/api/v1/customers?pageSize=100",
+      `/api/v1/customers/${o.customer}`,
+      "/api/v1/customer-access-requests?pageSize=100",
+      "/api/v1/customer-access-requests/mine",
       `/api/v1/assignments?resourceType=HOTEL&resourceId=${o === w.A ? "0193a9f2-6c1e-7b3a-9f00-00000000aa01" : RESOURCE_B}`,
     ];
     const bodies: unknown[] = [];

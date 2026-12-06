@@ -18,7 +18,15 @@ export type Guard =
 
 /** Which record a route's `:id` refers to. */
 export type IdKind =
-  "employee" | "department" | "template" | "assignment" | "audit" | "taxRule" | "gstRegistration";
+  | "employee"
+  | "department"
+  | "template"
+  | "assignment"
+  | "audit"
+  | "taxRule"
+  | "gstRegistration"
+  | "customer"
+  | "accessRequest";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -70,6 +78,10 @@ const route = (
   noGrant: guard.kind === "public" ? "self" : "denied",
   ...extra,
 });
+
+/** A random Indian mobile number (10 digits, starts with 9), unique enough per call. */
+export const randomMobile = (): string =>
+  `9${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
 
 /** A valid draft tax rule body (unique code each call). */
 export const sampleTaxRule = () => ({
@@ -262,6 +274,48 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/permission-templates/:id/reapply", P("employees.edit"), {
     idKind: "template",
     body: (r) => ({ employeeIds: [r.employee], reason }),
+  }),
+
+  // ---- CRM-1: customers, phone deduplication, access requests (D-060…D-065) ----
+  route("GET", "/customers", P("customers.view")),
+  route("POST", "/customers", P("customers.create"), {
+    body: () => ({ type: "INDIVIDUAL", displayName: "Matrix customer", phone: randomMobile() }),
+  }),
+  route("GET", "/customers/lookup", P("customers.create"), {
+    query: () => "?phone=%2B919876543210",
+  }),
+  route("GET", "/customers/:id", P("customers.view"), { idKind: "customer" }),
+  route("PATCH", "/customers/:id", P("customers.edit"), {
+    idKind: "customer",
+    body: () => ({ expectedVersion: 1, displayName: "Matrix edit" }),
+  }),
+  route("POST", "/customers/:id/archive", P("customers.delete"), {
+    idKind: "customer",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/customers/:id/restore", P("customers.delete"), {
+    idKind: "customer",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/customers/:id/owner", P("customers.assign"), {
+    idKind: "customer",
+    body: (r) => ({ employeeId: r.employee, reason, expectedVersion: 1 }),
+  }),
+  route("POST", "/customer-access-requests", P("customers.create"), {
+    body: () => ({ phone: randomMobile(), reason }),
+  }),
+  route("GET", "/customer-access-requests/mine", P("customers.create")),
+  route("POST", "/customer-access-requests/:id/cancel", P("customers.create"), {
+    idKind: "accessRequest",
+  }),
+  route("GET", "/customer-access-requests", P("customers.assign")),
+  route("POST", "/customer-access-requests/:id/approve", P("customers.assign"), {
+    idKind: "accessRequest",
+    body: () => ({ note: reason }),
+  }),
+  route("POST", "/customer-access-requests/:id/reject", P("customers.assign"), {
+    idKind: "accessRequest",
+    body: () => ({ note: reason }),
   }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----

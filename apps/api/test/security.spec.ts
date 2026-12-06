@@ -6,7 +6,13 @@ import {
   needsRehash,
   verifyPassword,
 } from "../src/security/password";
-import { InMemoryThrottleStore, LoginThrottle } from "../src/security/throttle";
+import { TooManyRequestsException } from "../src/access/exceptions";
+import {
+  CUSTOMER_LOOKUP_POLICY,
+  CustomerLookupThrottle,
+  InMemoryThrottleStore,
+  LoginThrottle,
+} from "../src/security/throttle";
 import { generateToken, hashToken, safeEqual } from "../src/security/tokens";
 import {
   base32Decode,
@@ -204,5 +210,26 @@ describe("login throttling", () => {
     t.recordSuccess("a@x.in");
     t.recordFailure("a@x.in", "1.1.1.1", now);
     expect(t.check("a@x.in", "1.1.1.1", now)).toBeNull();
+  });
+});
+
+describe("customer lookup throttle (CRM-1, D-062)", () => {
+  it("allows 30 lookups per employee in 10 minutes, then 429 until the window ends", () => {
+    const t = new CustomerLookupThrottle(new InMemoryThrottleStore());
+    const start = 1_000_000;
+    for (let i = 0; i < CUSTOMER_LOOKUP_POLICY.max; i++) t.hit("emp-1", start + i);
+    expect(CUSTOMER_LOOKUP_POLICY).toEqual({ windowMs: 600_000, max: 30 });
+    let err: unknown;
+    try {
+      t.hit("emp-1", start + 60_000);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(TooManyRequestsException);
+    expect((err as TooManyRequestsException).retryAfterSeconds).toBe(540);
+    // Another employee has their own budget.
+    expect(() => t.hit("emp-2", start + 60_000)).not.toThrow();
+    // A new window starts after 10 minutes.
+    expect(() => t.hit("emp-1", start + 600_000)).not.toThrow();
   });
 });

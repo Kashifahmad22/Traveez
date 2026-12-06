@@ -155,6 +155,9 @@ model Organization {
   exchangeRates        ExchangeRate[]
   gstRegistrations     GstRegistration[]
   financialSetting     FinancialSetting?
+  customers            Customer[]
+  customerPhones       CustomerPhone[]
+  customerAccessReqs   CustomerAccessRequest[]
 }
 
 // ---------------------------------------------------------------------------
@@ -274,6 +277,7 @@ model Department {
   organization     Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   memberships      DepartmentMembership[]
   primaryEmployees Employee[]             @relation("PrimaryDepartment")
+  customers        Customer[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code])
@@ -303,11 +307,15 @@ model Employee {
   reports           Employee[]          @relation("Manager")
   templateApplied   PermissionTemplate? @relation(fields: [templateAppliedId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
-  memberships          DepartmentMembership[]
-  permissions          EmployeePermission[]
-  sensitivePermissions EmployeeSensitivePermission[]
-  assignments          ResourceAssignment[]          @relation("Assignee")
-  assignmentsMade      ResourceAssignment[]          @relation("Assigner")
+  memberships           DepartmentMembership[]
+  permissions           EmployeePermission[]
+  sensitivePermissions  EmployeeSensitivePermission[]
+  assignments           ResourceAssignment[]          @relation("Assignee")
+  assignmentsMade       ResourceAssignment[]          @relation("Assigner")
+  customersOwned        Customer[]                    @relation("CustomerOwner")
+  customersCreated      Customer[]                    @relation("CustomerCreatedBy")
+  accessRequestsMade    CustomerAccessRequest[]       @relation("AccessRequester")
+  accessRequestsDecided CustomerAccessRequest[]       @relation("AccessDecider")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -625,4 +633,132 @@ model FinancialSetting {
   updatedAt                  DateTime        @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+}
+
+// ---------------------------------------------------------------------------
+// CRM-1: customers, phone deduplication and access requests (D-060…D-064)
+// Customers are permanent (archived, never deleted). Scoped like every CRM table: ownerId,
+// createdById, departmentId, organizationId (EMPLOYEE_ACCESS §4.3).
+// ---------------------------------------------------------------------------
+
+enum CustomerType {
+  INDIVIDUAL
+  CORPORATE
+}
+
+enum CustomerLifecycle {
+  PROSPECT
+  ACTIVE
+  INACTIVE
+}
+
+enum CustomerSource {
+  WALK_IN
+  PHONE_CALL
+  WHATSAPP
+  WEBSITE
+  REFERRAL
+  SOCIAL_MEDIA
+  REPEAT
+  OTHER
+}
+
+enum CustomerAccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model Customer {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @db.Uuid
+  type           CustomerType
+  displayName    String
+  email          String?
+  city           String?
+  /// 2-digit GST state code; India only.
+  stateCode      String?           @db.Char(2)
+  /// ISO 3166-1 alpha-2.
+  country        String            @default("IN") @db.Char(2)
+  gstin          String?           @db.Char(15)
+  source         CustomerSource?
+  tags           String[]          @default([])
+  lifecycle      CustomerLifecycle @default(PROSPECT)
+  ownerId        String            @db.Uuid
+  createdById    String            @db.Uuid
+  /// The owner's primary department (D-064); follows the owner on transfer.
+  departmentId   String?           @db.Uuid
+  archivedAt     DateTime?         @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int               @default(1)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
+
+  organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  owner          Employee                @relation("CustomerOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee                @relation("CustomerCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department     Department?             @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  phones         CustomerPhone[]
+  accessRequests CustomerAccessRequest[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, createdById])
+  @@index([organizationId, departmentId])
+  @@index([organizationId, updatedAt(sort: Desc)])
+  @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Customer_displayName_trgm_idx")
+}
+
+/// Every number of a customer (one primary, up to 5 alternates). The deduplication key (D-061):
+/// a number belongs to at most one customer per organisation, archived customers included.
+model CustomerPhone {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  customerId     String   @db.Uuid
+  phoneE164      String
+  /// TRUE for the primary number, NULL for alternates: the unique (customerId, isPrimary) then
+  /// allows exactly one primary per customer and any number of alternates.
+  isPrimary      Boolean?
+  /// Display order of alternates (0 for the primary).
+  position       Int      @default(0)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([organizationId, phoneE164])
+  @@unique([customerId, isPrimary])
+  @@index([customerId])
+}
+
+/// "Customer exists, owned by another team member → request access" (D-063).
+model CustomerAccessRequest {
+  id             String                      @id @default(uuid(7)) @db.Uuid
+  organizationId String                      @db.Uuid
+  customerId     String                      @db.Uuid
+  requesterId    String                      @db.Uuid
+  /// The number the requester asked with (normalised); shown back to them instead of customer data.
+  phoneE164      String
+  reason         String
+  status         CustomerAccessRequestStatus @default(PENDING)
+  /// TRUE while PENDING, NULL otherwise: unique (customerId, requesterId, isPending) allows at most
+  /// one pending request per requester and customer, and any number of decided ones.
+  isPending      Boolean?                    @default(true)
+  decidedById    String?                     @db.Uuid
+  decidedAt      DateTime?                   @db.Timestamptz(3)
+  decisionNote   String?
+  /// The SECONDARY ResourceAssignment created on approval.
+  assignmentId   String?                     @db.Uuid
+  createdAt      DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                    @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  requester    Employee     @relation("AccessRequester", fields: [requesterId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  decidedBy    Employee?    @relation("AccessDecider", fields: [decidedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([customerId, requesterId, isPending])
+  @@index([organizationId, status, createdAt(sort: Desc)])
+  @@index([organizationId, requesterId, createdAt(sort: Desc)])
 }

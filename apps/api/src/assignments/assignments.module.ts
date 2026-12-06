@@ -1,10 +1,11 @@
 import { Module } from "@nestjs/common";
+import { CustomerCoreModule } from "../customers/customer-core.module";
 import { EmployeesModule } from "../employees/employees.module";
 import { AssignmentsController } from "./assignments.controller";
 import { AssignmentsService } from "./assignments.service";
 
 @Module({
-  imports: [EmployeesModule],
+  imports: [EmployeesModule, CustomerCoreModule],
   controllers: [AssignmentsController],
   providers: [AssignmentsService],
   exports: [AssignmentsService],

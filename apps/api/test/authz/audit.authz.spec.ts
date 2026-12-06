@@ -11,7 +11,14 @@ import type { Response } from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createEmployee, g, login, PASSWORD } from "../db/support/fixtures";
 import type { Browser } from "../db/support/http";
-import { ROUTES, routeKey, sampleTaxRule, urlFor, verb } from "./support/route-matrix";
+import {
+  randomMobile,
+  ROUTES,
+  routeKey,
+  sampleTaxRule,
+  urlFor,
+  verb,
+} from "./support/route-matrix";
 import { allKeys, buildWorld, type World } from "./support/world";
 
 let w: World;
@@ -54,7 +61,8 @@ async function audited(
   expected: Expected[],
   actorUserId = w.A.owner.userId,
 ): Promise<Response> {
-  covered.add(route);
+  // The coverage pin is about unsafe routes; audited reads (lookup RESTRICTED) are not counted.
+  if (!route.startsWith("GET ")) covered.add(route);
   const seen = new Set(
     (await w.prisma.auditLog.findMany({ select: { id: true } })).map((r) => r.id),
   );
@@ -460,6 +468,132 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
         bufferBps: 150,
       },
     ]);
+  });
+
+  it("CRM-1: customers and access requests, one audit row per change, actor = the person acting", async () => {
+    const o = () => w.ownerA;
+    const phone = randomMobile();
+    const created = await audited(
+      "POST /customers",
+      () =>
+        send(o(), "post", "/api/v1/customers", {
+          type: "INDIVIDUAL",
+          displayName: "Audit customer",
+          phone,
+        }),
+      [{ action: "CUSTOMER_CREATED" }],
+    );
+    const C = created.body.id as string;
+    await audited(
+      "PATCH /customers/:id",
+      () =>
+        send(o(), "patch", `/api/v1/customers/${C}`, {
+          expectedVersion: 1,
+          displayName: "Audit customer renamed",
+        }),
+      [{ action: "CUSTOMER_UPDATED", entityId: C, diff: true }],
+    );
+    await audited(
+      "POST /customers/:id/archive",
+      () => send(o(), "post", `/api/v1/customers/${C}/archive`, { reason }),
+      [{ action: "CUSTOMER_ARCHIVED", entityId: C }],
+    );
+    await audited(
+      "POST /customers/:id/restore",
+      () => send(o(), "post", `/api/v1/customers/${C}/restore`, { reason }),
+      [{ action: "CUSTOMER_RESTORED", entityId: C }],
+    );
+    const viewer = await createEmployee(w.prisma, w.A.organizationId, {
+      email: "customer-viewer@ghar-a.test",
+      name: "Customer Viewer",
+      departmentCode: "SALES",
+      grants: [g("customers", "view", "all")],
+    });
+    const version = (await o().get(`/api/v1/customers/${C}`)).body.version as number;
+    await audited(
+      "POST /customers/:id/owner",
+      () =>
+        send(o(), "post", `/api/v1/customers/${C}/owner`, {
+          employeeId: viewer.employeeId,
+          reason,
+          expectedVersion: version,
+        }),
+      [{ action: "CUSTOMER_OWNER_CHANGED", entityId: C, diff: true }],
+    );
+
+    // A requester who holds customers.view at "assigned" cannot see C (owned by the viewer).
+    const requester = await createEmployee(w.prisma, w.A.organizationId, {
+      email: "audit-requester@ghar-a.test",
+      name: "Audit Requester",
+      departmentCode: "SALES",
+      grants: [g("customers", "view", "assigned"), g("customers", "create", "own")],
+    });
+    const RB = await login(w.app, "audit-requester@ghar-a.test");
+    const rq = requester.userId;
+    await audited(
+      "GET /customers/lookup",
+      () => send(RB, "get", `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${phone}`)}`),
+      [{ action: "CUSTOMER_LOOKUP_RESTRICTED" }],
+      rq,
+    );
+
+    const R1 = await audited(
+      "POST /customer-access-requests",
+      () =>
+        send(RB, "post", "/api/v1/customer-access-requests", {
+          phone,
+          reason: "Guest needs this record",
+        }),
+      [{ action: "CUSTOMER_ACCESS_REQUESTED" }],
+      rq,
+    );
+    await audited(
+      "POST /customer-access-requests/:id/cancel",
+      () => send(RB, "post", `/api/v1/customer-access-requests/${R1.body.id as string}/cancel`),
+      [{ action: "CUSTOMER_ACCESS_CANCELLED", entityId: R1.body.id as string }],
+      rq,
+    );
+
+    // Fresh pending request for C, approved by the owner: a SECONDARY assignment plus the decision.
+    const pending = await send(RB, "post", "/api/v1/customer-access-requests", {
+      phone,
+      reason: "Guest needs this record",
+    });
+    expect(pending.status).toBe(201);
+    const approveId = pending.body.id as string;
+    await audited(
+      "POST /customer-access-requests/:id/approve",
+      () =>
+        send(o(), "post", `/api/v1/customer-access-requests/${approveId}/approve`, {
+          note: reason,
+        }),
+      [
+        { action: "ASSIGNMENT_CREATED" },
+        { action: "CUSTOMER_ACCESS_APPROVED", entityId: approveId },
+      ],
+    );
+
+    // A second customer (approval above made C visible to the requester): reject this one.
+    const phone2 = randomMobile();
+    const second = await send(o(), "post", "/api/v1/customers", {
+      type: "INDIVIDUAL",
+      displayName: "Audit customer two",
+      phone: phone2,
+    });
+    expect(second.status).toBe(201);
+    const toReject = await send(RB, "post", "/api/v1/customer-access-requests", {
+      phone: phone2,
+      reason: "Guest needs this record",
+    });
+    expect(toReject.status).toBe(201);
+    await audited(
+      "POST /customer-access-requests/:id/reject",
+      () =>
+        send(o(), "post", `/api/v1/customer-access-requests/${toReject.body.id as string}/reject`, {
+          note: reason,
+        }),
+      [{ action: "CUSTOMER_ACCESS_REJECTED", entityId: toReject.body.id as string }],
+    );
   });
 
   it("covers every unsafe admin route of the matrix", () => {
