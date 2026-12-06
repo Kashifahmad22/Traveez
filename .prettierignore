@@ -9,3 +9,7 @@ apps/api/src/generated
 prisma/migrations
 apps/web/playwright-report
 apps/web/test-results
+
+# Claude Code skills: third-party ones are vendored byte-for-byte (hashes in skills-lock.json)
+.claude/skills
+skills-lock.json
