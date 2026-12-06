@@ -94,25 +94,32 @@ export function OwnerCandidatePicker({
           No eligible employees.
         </p>
       ) : (
-        <ul
-          aria-label="Eligible employees"
-          className="divide-y divide-border rounded-md border border-border"
-        >
-          {candidates.data.items.map((candidate) => (
-            <li key={candidate.employeeId}>
-              <button
-                type="button"
-                onClick={() => onChange(candidate)}
-                className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <span className="font-medium text-foreground">{candidate.name}</span>
-                <span className="text-muted-foreground">
-                  {candidate.departmentName ?? "No department"}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul
+            aria-label="Eligible employees"
+            className="divide-y divide-border rounded-md border border-border"
+          >
+            {candidates.data.items.map((candidate) => (
+              <li key={candidate.employeeId}>
+                <button
+                  type="button"
+                  onClick={() => onChange(candidate)}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <span className="font-medium text-foreground">{candidate.name}</span>
+                  <span className="text-muted-foreground">
+                    {candidate.departmentName ?? "No department"}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {candidates.data.total > candidates.data.items.length ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {`Showing ${candidates.data.items.length} of ${candidates.data.total}. Type a name to narrow the list.`}
+            </p>
+          ) : null}
+        </>
       )}
       <FieldError id={errorId} message={error} />
     </div>
