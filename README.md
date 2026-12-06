@@ -9,7 +9,7 @@ It is designed to cover the full customer journey (enquiry → itinerary → quo
 ### What is implemented (backend)
 - Sessions with Argon2id passwords, CSRF protection, mandatory TOTP for the owner and privileged staff, login throttling, invitation and activation.
 - Employees, departments, per-employee permissions with record scopes and sensitive keys, permission templates, delegation limits, resource assignments, access review and an append-only audit log.
-- An authorization security suite covering every API route (60 routes) with a mutation check in CI.
+- An authorization security suite covering every API route (61 routes) with a mutation check in CI.
 - Integer-only money arithmetic, a pure pricing and tax engine, tax rules that need a recorded CA approval, exchange rates, GST registrations and a non-persisting pricing preview.
 
 ## Technology
