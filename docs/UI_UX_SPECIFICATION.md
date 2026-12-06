@@ -1,6 +1,19 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.2 (6 Dec 2026, owner UI requirements added; pending orchestrator approval). Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.3 (6 Dec 2026, FE-001 web skeleton decisions recorded; pending orchestrator approval). Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.3 (FE-001)
+- Home (`/`) is open to every signed-in user. It shows only the user's own name, email, primary department and the areas they can open (the visible nav items). It shows no metrics, counts or charts. Dashboard figures arrive with FE-003 (`dashboard.view`).
+- A pending sign-in (TOTP or enrolment) is not resumable after a reload: no endpoint reports the pending state. On boot, `GET /me` answering `401 TOTP_REQUIRED` triggers `POST /auth/logout`, then the login page shows "Your sign-in was interrupted. Please sign in again."
+- Sign out clears local state (query cache, user) after the first attempt. The normal notice "You have been signed out." appears only after the server confirms: `POST /auth/logout` succeeds or answers 401.
+- Unconfirmed sign-out (network error, 15 s timeout, 5xx): the login page shows a prominent "Sign-out not confirmed" warning saying the session may still be active on the server, with advice to close every browser window on a shared computer. It stays until the server confirms.
+- Retry: "Retry sign out" sends a new `POST /auth/logout` through the same-origin client and CSRF mechanism. Only one logout request is in flight at a time. While a request is still waiting for the server (including after the 15 s timeout), the warning says "Your sign-out request is still being processed by the server. You can retry once it finishes." and the button is a disabled "Waiting for the server…" control, not a retry. If that request later succeeds or answers 401, the warning is replaced by the normal notice; if it fails, "Retry sign out" becomes available again.
+- Known limitation: the login form stays usable while the warning is shown. Signing in again creates a new session; the old, unconfirmed session may stay valid on the server until it expires. FE-001 adds no endpoint for this.
+- FE-001 does not include owner admin screens (access review, audit log). They arrive with FE-002.
+- Tax settings (`/settings/tax`) read key is `gst.view`, which matches the implemented `GET /tax-rules`. The `gst.edit` key still gates saving. Needs #7 remains open for the invoice and bank settings.
+- Navigation gates come from the contracts registry (`permissionKey`, `hasPermission`, `hasSensitive`). Reports require `reports.view` plus `sensitive.financial_reports`. Nav items and their routes share one gate definition.
+- Auth state rules: the current user lives only in the query cache under `["me"]`. Pending sign-in status lives only in memory. The app writes nothing to browser storage (enforced by ESLint).
+- List routes that the route table does not name (`/trips/itineraries`, `/finance`) are placeholder routes so their nav items have a target. Activities has no screen key yet, so it is not in the sidebar.
 Keys and endpoints come from `API_CONTRACTS.md`, `RBAC_PERMISSION_MATRIX.md` and `EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md` (§4.6, 6, 7, 9). Where this file disagrees with them, they win.
 
 ## Changed in v0.2
@@ -34,7 +47,7 @@ Routes are UI-level. Read key gates the screen; action keys gate buttons (also v
 
 | Route | Screen | Read key | Action keys |
 |---|---|---|---|
-| `/` | Home | `dashboard.view` | — |
+| `/` | Home (every signed-in user; own profile and accessible areas only, see v0.3) | — (dashboard figures: `dashboard.view`, FE-003) | — |
 | `/sales/enquiries[/:id]` | Enquiries | `enquiries.view` | `enquiries.create`, `.edit`, `.assign` |
 | `/sales/follow-ups` | Follow-ups (tasks) | `followups.view` | `followups.create`, `.edit`, `.assign` |
 | `/sales/customers[/:id]` | Customer 360 | `customers.view` | `customers.create`, `.edit`, `.assign` |
@@ -53,7 +66,7 @@ Routes are UI-level. Read key gates the screen; action keys gate buttons (also v
 | `/team/departments` | Departments | `employees.view` | `employees.create`, `.edit` |
 | `/team/templates` | Permission templates | `employees.view` | `employees.edit` |
 | `/settings/organisation` | Organisation | `settings.view` | `settings.edit` |
-| `/settings/tax` | Tax / GST | See Needs #7 | `gst.edit` |
+| `/settings/tax` | Tax / GST | `gst.view` (v0.3; matches `GET /tax-rules`) | `gst.edit` |
 
 Customer 360 tabs: Timeline · Enquiries · Quotations · Bookings · Payments · Travellers · Documents · Communication (`crm.view`, message log) · Notes (`crm.view`, badge Private/Record) · Assignment history.
 
@@ -118,7 +131,7 @@ Customer 360 tabs: Timeline · Enquiries · Quotations · Bookings · Payments �
 4. Quotation version list endpoint (for version history). Only single-version GET and compare exist.
 5. List endpoints for refund requests and adjustments. Only POST exists.
 6. Customer-level Payments tab: no customer-level payments endpoint.
-7. Invoice and bank settings endpoints. Also confirm the read key for `GET /settings/tax` (listed as `gst.edit`; RBAC has `gst.view`).
+7. Invoice and bank settings endpoints. Read key for `GET /settings/tax`: resolved in v0.3 as `gst.view`. Invoice and bank endpoints still open.
 8. Customer assignment history endpoint (only enquiries have one), and a reassignment-request endpoint.
 9. "Copy from employee": no endpoint. Proposal: UI reads the source access and loads it into the grid, then saves with PUT and a reason. Confirm.
 10. Department membership changes (additional departments): no endpoint in the inventory.

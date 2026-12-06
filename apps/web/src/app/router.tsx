@@ -1,0 +1,83 @@
+import { createBrowserRouter, type RouteObject } from "react-router";
+import { NotFoundState } from "@/components/states/not-found-state";
+import { ActivatePage } from "@/features/activation/activate-page";
+import { LoginPage } from "@/features/auth/login-page";
+import { TotpEnrollPage } from "@/features/auth/totp-enroll-page";
+import { TotpVerifyPage } from "@/features/auth/totp-verify-page";
+import { RequirePhase } from "./guards";
+import { AppRoot, RootErrorBoundary } from "./app-root";
+import { AppShell } from "./shell/app-shell";
+import { HomePage } from "./shell/home-page";
+import { allNavItems } from "./shell/nav-config";
+import { PlaceholderPage } from "./shell/placeholder-page";
+import { RequirePermission } from "./shell/require-permission";
+
+/**
+ * Route tree. Every route states which auth phases may render it; `RequirePhase` redirects the rest.
+ * Placeholder routes are generated from the nav config, so a nav item and its route share one gate.
+ */
+export function appRoutes(): RouteObject[] {
+  return [
+    {
+      element: <AppRoot />,
+      errorElement: <RootErrorBoundary />,
+      children: [
+        {
+          path: "/login",
+          element: (
+            <RequirePhase allow={["signedOut"]}>
+              <LoginPage />
+            </RequirePhase>
+          ),
+        },
+        {
+          path: "/login/verify",
+          element: (
+            <RequirePhase allow={["pendingTotp"]}>
+              <TotpVerifyPage />
+            </RequirePhase>
+          ),
+        },
+        {
+          path: "/login/enroll",
+          element: (
+            <RequirePhase allow={["pendingEnrollment"]}>
+              <TotpEnrollPage />
+            </RequirePhase>
+          ),
+        },
+        {
+          path: "/activate",
+          element: (
+            <RequirePhase allow={["signedOut"]}>
+              <ActivatePage />
+            </RequirePhase>
+          ),
+        },
+        {
+          element: (
+            <RequirePhase allow={["authenticated"]}>
+              <AppShell />
+            </RequirePhase>
+          ),
+          children: [
+            { index: true, element: <HomePage /> },
+            ...allNavItems().map((item) => ({
+              path: item.to,
+              element: (
+                <RequirePermission gate={item.requires}>
+                  <PlaceholderPage area={item.label} />
+                </RequirePermission>
+              ),
+            })),
+            { path: "*", element: <NotFoundState /> },
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+export function createAppRouter(): ReturnType<typeof createBrowserRouter> {
+  return createBrowserRouter(appRoutes());
+}
