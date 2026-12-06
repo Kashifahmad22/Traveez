@@ -8,6 +8,7 @@ import { AccessAdminModule } from "./access-admin/access-admin.module";
 import { AccessReviewModule } from "./access-review/access-review.module";
 import { AssignmentsModule } from "./assignments/assignments.module";
 import { AuthModule } from "./auth/auth.module";
+import { CustomersModule } from "./customers/customers.module";
 import { AuditLogsModule } from "./audit-logs/audit-logs.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { PricingModule } from "./pricing/pricing.module";
@@ -50,6 +51,7 @@ export class AppModule {
         AuthModule,
         AccessAdminModule,
         AssignmentsModule,
+        CustomersModule,
         AccessReviewModule,
         EmployeesModule,
         DepartmentsModule,

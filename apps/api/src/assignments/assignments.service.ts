@@ -11,7 +11,10 @@
  * - Reading assignees of a resource follows `<module>.view` record scope; an employee's assignment
  *   history only lists resource types whose `<module>.view` the caller holds.
  * - History is kept: ending sets unassignedAt; transfers end + create. Every change is audited.
- * Resource rows (hotels, vendors…) arrive in Phase 3; existence checks are added then.
+ * - CUSTOMER resources (CRM-1): the customer must exist in the caller's organisation and lie in the
+ *   caller's customer record scope (`customers.assign` to manage, `customers.view` to read), decided
+ *   by CustomerAccessService; otherwise 404, exactly like an unknown id. Other resource rows
+ *   (hotels, vendors…) arrive in Phase 3; their existence checks are added then.
  */
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
@@ -24,11 +27,20 @@ import {
 import { can, type Principal, scopeFilter, scopeOf } from "../access/access-core";
 import { InvalidInputException, PermissionDeniedException } from "../access/exceptions";
 import { AuditService } from "../audit/audit.service";
+import { CustomerAccessService } from "../customers/customer-access.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import { EmployeesService, type Meta } from "../employees/employees.service";
 import type { AssignmentRole } from "../generated/prisma/client";
 
 const moduleOf = (t: ResourceType) => RESOURCE_TYPE_MODULE[t];
+
+export interface NewAssignment {
+  resourceType: ResourceType;
+  resourceId: string;
+  employeeId: string;
+  role: AssignmentRole;
+  reason?: string | undefined;
+}
 
 @Injectable()
 export class AssignmentsService {
@@ -36,7 +48,27 @@ export class AssignmentsService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(EmployeesService) private readonly employees: EmployeesService,
+    @Inject(CustomerAccessService) private readonly customers: CustomerAccessService,
   ) {}
+
+  /** CUSTOMER resources: exists in the caller's organisation and inside the caller's `key` scope. */
+  private async customerInScope(
+    actor: Principal,
+    customerId: string,
+    key: "customers.assign" | "customers.view",
+  ): Promise<boolean> {
+    const c = await this.prisma.customer.findFirst({
+      where: { id: customerId, organizationId: actor.organizationId },
+      select: {
+        id: true,
+        organizationId: true,
+        ownerId: true,
+        createdById: true,
+        departmentId: true,
+      },
+    });
+    return c !== null && (await this.customers.canAccess(actor, key, c));
+  }
 
   private requireAssign(actor: Principal, type: ResourceType): void {
     const k = `${moduleOf(type)}.assign` as PermissionKey;
@@ -51,6 +83,7 @@ export class AssignmentsService {
   ): Promise<boolean> {
     const s = scopeOf(actor, `${moduleOf(type)}.assign` as PermissionKey);
     if (s === undefined) return false;
+    if (type === "CUSTOMER") return this.customerInScope(actor, resourceId, "customers.assign");
     if (s === "all") return true;
     const assignees = await this.prisma.resourceAssignment.findMany({
       where: {
@@ -154,35 +187,43 @@ export class AssignmentsService {
     });
   }
 
-  async create(
-    actor: Principal,
-    input: {
-      resourceType: ResourceType;
-      resourceId: string;
-      employeeId: string;
-      role: AssignmentRole;
-      reason?: string | undefined;
-    },
-    meta: Meta,
-  ) {
+  async create(actor: Principal, input: NewAssignment, meta: Meta) {
+    await this.prepare(actor, input);
+    // Commit first, then read: a read through the main client cannot see the uncommitted row.
+    const id = await this.prisma.$transaction((tx) => this.insert(tx, actor, input, meta));
+    return this.view(id);
+  }
+
+  /**
+   * Every check for a new assignment, without writing. Also used by customer access-request
+   * approval (D-063), which then inserts inside its own transaction. Throws 403/404/400.
+   */
+  async prepare(actor: Principal, input: NewAssignment): Promise<void> {
     this.requireAssign(actor, input.resourceType);
+    if (
+      input.resourceType === "CUSTOMER" &&
+      !(await this.customerInScope(actor, input.resourceId, "customers.assign"))
+    )
+      throw new NotFoundException();
     const assignee = await this.assertAssignee(
       actor.organizationId,
       input.employeeId,
       input.resourceType,
     );
     this.assertAssigneeInReach(actor, input.resourceType, assignee);
-    const existing = await this.prisma.resourceAssignment.count({
-      where: {
-        organizationId: actor.organizationId,
-        resourceType: input.resourceType,
-        resourceId: input.resourceId,
-        unassignedAt: null,
-      },
-    });
-    // A brand-new resource (no assignees yet) may be assigned by anyone holding .assign; afterwards scope applies.
-    if (existing > 0 && !(await this.canManage(actor, input.resourceType, input.resourceId)))
-      throw new NotFoundException();
+    if (input.resourceType !== "CUSTOMER") {
+      const existing = await this.prisma.resourceAssignment.count({
+        where: {
+          organizationId: actor.organizationId,
+          resourceType: input.resourceType,
+          resourceId: input.resourceId,
+          unassignedAt: null,
+        },
+      });
+      // A brand-new resource (no assignees yet) may be assigned by anyone holding .assign; afterwards scope applies.
+      if (existing > 0 && !(await this.canManage(actor, input.resourceType, input.resourceId)))
+        throw new NotFoundException();
+    }
     const dup = await this.prisma.resourceAssignment.findFirst({
       where: {
         organizationId: actor.organizationId,
@@ -196,37 +237,37 @@ export class AssignmentsService {
       throw new InvalidInputException([
         { path: "employeeId", code: "already_assigned", message: "Already assigned" },
       ]);
-    // Commit first, then read: a read through the main client cannot see the uncommitted row.
-    const id = await this.prisma.$transaction(async (tx) => {
-      const a = await tx.resourceAssignment.create({
-        data: {
-          organizationId: actor.organizationId,
-          resourceType: input.resourceType,
-          resourceId: input.resourceId,
-          employeeId: input.employeeId,
-          role: input.role,
-          assignedById: actor.employeeId,
-          ...(input.reason ? { reason: input.reason } : {}),
-        },
-      });
-      await this.record(
-        tx,
-        actor,
-        meta,
-        "ASSIGNMENT_CREATED",
-        a.id,
-        undefined,
-        {
-          resourceType: a.resourceType,
-          resourceId: a.resourceId,
-          employeeId: a.employeeId,
-          role: a.role,
-        },
-        input.reason,
-      );
-      return a.id;
+  }
+
+  /** Writes a prepared assignment and its audit row inside the caller's transaction; returns its id. */
+  async insert(tx: Tx, actor: Principal, input: NewAssignment, meta: Meta): Promise<string> {
+    const a = await tx.resourceAssignment.create({
+      data: {
+        organizationId: actor.organizationId,
+        resourceType: input.resourceType,
+        resourceId: input.resourceId,
+        employeeId: input.employeeId,
+        role: input.role,
+        assignedById: actor.employeeId,
+        ...(input.reason ? { reason: input.reason } : {}),
+      },
     });
-    return this.view(id);
+    await this.record(
+      tx,
+      actor,
+      meta,
+      "ASSIGNMENT_CREATED",
+      a.id,
+      undefined,
+      {
+        resourceType: a.resourceType,
+        resourceId: a.resourceId,
+        employeeId: a.employeeId,
+        role: a.role,
+      },
+      input.reason,
+    );
+    return a.id;
   }
 
   private async loadManaged(actor: Principal, assignmentId: string) {
@@ -447,6 +488,11 @@ export class AssignmentsService {
       },
       include: { employee: { select: { name: true, primaryDepartmentId: true } } },
     });
+    if (type === "CUSTOMER") {
+      if (!(await this.customerInScope(actor, resourceId, "customers.view")))
+        throw new NotFoundException();
+      return rows.map((a) => this.toView(a));
+    }
     const f = scopeFilter(actor, k);
     if (f.kind !== "all") {
       const inScope =
