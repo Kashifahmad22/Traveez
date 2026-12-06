@@ -403,7 +403,16 @@ export class EmployeesService {
     });
     if (violations.length > 0) throw new ForbiddenException();
     const change = diffAccess(before, after);
-    if (isEmptyChange(change) && input.templateAppliedId === undefined) return before;
+    if (isEmptyChange(change)) {
+      // A no-op writes nothing: no version bump, no audit row. Only recording a DIFFERENT template
+      // as the access source counts as a change (ORC-004 found re-apply auditing no-ops).
+      if (input.templateAppliedId === undefined) return before;
+      const current = await this.prisma.employee.findUniqueOrThrow({
+        where: { id: emp.id },
+        select: { templateAppliedId: true },
+      });
+      if (current.templateAppliedId === input.templateAppliedId) return before;
+    }
 
     const needed2faBefore = requiresSecondFactor(toPrincipalShape(before));
     const needs2faAfter = requiresSecondFactor(toPrincipalShape(after));
