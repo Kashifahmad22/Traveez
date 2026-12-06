@@ -1,6 +1,10 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.6 (6 Dec 2026, FE-003 dashboard area implemented on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.7 (CRM-1, customers)
+- Customers screens, the lookup-before-create flow and access requests are implemented as described in "Customers (CRM-1)" below (`apps/web/src/features/customers`). Only the endpoints in `customers.ts` are called.
+- The old note "if `exists` with no details, show ..." under "Access and error handling" is replaced by the RESTRICTED rules in that section.
 
 ## Changed in v0.6 (FE-003, implemented)
 - Home renders a "Dashboard" area (`apps/web/src/features/dashboard`) only when the user holds `dashboard.view`. Without it there is no request to `/dashboard/summary` and no area.
@@ -141,11 +145,25 @@ As implemented in FE-002 (`apps/web/src/features/admin`). Client checks are cosm
 - Invoice and bank: form only; no endpoint yet (Needs #7).
 - Forms show API values only. No defaults invented in the UI.
 
+## Customers (CRM-1)
+Screens: `/sales/customers` (list), `/sales/customers/new` (create), `/sales/customers/:id` (detail), `/sales/access-requests` (reviewer queue), `/sales/my-access-requests` (requester). Nav: Customers (`customers.view`), Access requests (`customers.assign`), My access requests (`customers.create`). The create route is a sibling of the list, not nested under its gate, so a `customers.create` holder can create without `customers.view`.
+
+- **List.** Search (debounced), type, lifecycle, include archived, sort, page; the URL holds the state. The count is the server's `total` ("Showing 1–25 of 57"). Loading, empty, filtered-empty, error and 403 states. Desktop table; cards on narrow screens.
+- **Lookup before create.** A number the contract accepts (`normalizePhone`) is looked up once typing pauses. NOT_FOUND: the form continues. VISIBLE: the name, owner and a link to the customer; saving is disabled. RESTRICTED: "This customer already exists and is owned by another team member." with no name, owner or phone. Then one of: a reason form when `canRequestAccess` (reason at least 5 characters; `pendingRequestId` replaces it with "Access request pending"), or "You cannot request access to this customer. Ask your administrator if you need it."
+- **Save.** Validation uses the contract schema; a contract-invalid number shows the contract message. 409 `DUPLICATE_RECORD`: the message sits on the phone field (or the alternate field `alternatePhones.N`), plus "Open the existing customer" only when `existingId` is present.
+- **Owner on create.** The owner picker appears only with `customers.assign` and `employees.view` (it lists employees through `GET /employees`).
+- **Detail.** Buttons come only from the server's `allowedActions`: edit, archive, restore, transfer_owner. Transfer also needs `employees.view`; without it the button is hidden. A missing or out-of-scope customer shows "Not found or no access."; the screen never says which.
+- **Edit.** PATCH sends only the changed fields with `expectedVersion`. 409 `VERSION_CONFLICT`: "This customer was changed by someone else while you were editing. Your changes were not saved." with "Reload latest", which says plainly that unsaved edits are replaced. Nothing is overwritten silently.
+- **Archive and restore.** Reason of at least 5 characters (reason dialog). 422 sub-codes (`already_archived`, `not_archived`, `customer_archived`) are read from `fieldErrors[].code` and explained; the detail refreshes so the buttons match.
+- **Access requests.** Requester: status, decision note, cancel for PENDING only, "Open customer" once APPROVED (`customerId`). Reviewer: queue defaults to PENDING; approve with an optional note; reject requires a note of at least 5 characters. 422 `not_pending` and `requester_scope_insufficient` are explained.
+- **Rate limits.** 429 on lookup or request: "Too many lookups, try again in N minutes." (from `retryAfterSeconds`, rounded up, at least one minute).
+- No money, PAN or cost data appears in CRM-1.
+
 ## Access and error handling (UX rules)
 - Nav groups and feature buttons follow `GET /me` grants and entity `allowedActions`. Client checks are cosmetic; the API enforces.
 - 403 (missing module or action): "You do not have permission for this action."
 - 404 (missing or out of scope): "Not found or no access." Same copy in both cases. No link to the record and no hint that it exists.
-- Customer lookup by phone: if `exists` with no details, show "This customer is already registered. Ask for reassignment." (action needs Needs #8).
+- Customer lookup by phone: see "Customers (CRM-1)" (RESTRICTED shows no details; access is requested, not reassigned).
 - Field absent from a response is not rendered anywhere in the UI.
 
 ## Needs from orchestrator

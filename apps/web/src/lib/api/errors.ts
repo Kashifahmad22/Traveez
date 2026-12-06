@@ -12,6 +12,8 @@ export class ApiError extends Error {
   readonly fieldErrors: readonly FieldError[];
   readonly requiredPermission: string | undefined;
   readonly retryAfterSeconds: number | undefined;
+  /** DUPLICATE_RECORD only: the id of the existing record, present only when the caller may view it. */
+  readonly existingId: string | undefined;
 
   constructor(init: {
     status: number;
@@ -21,6 +23,7 @@ export class ApiError extends Error {
     fieldErrors?: readonly FieldError[] | undefined;
     requiredPermission?: string | undefined;
     retryAfterSeconds?: number | undefined;
+    existingId?: string | undefined;
   }) {
     super(init.message);
     this.name = "ApiError";
@@ -30,6 +33,7 @@ export class ApiError extends Error {
     this.fieldErrors = init.fieldErrors ?? [];
     this.requiredPermission = init.requiredPermission;
     this.retryAfterSeconds = init.retryAfterSeconds;
+    this.existingId = init.existingId;
   }
 
   /** 401: the session is missing, expired, or still waiting for its second factor. */
@@ -67,6 +71,7 @@ export async function apiErrorFromResponse(res: Response): Promise<ApiError> {
       fieldErrors: p.fieldErrors,
       requiredPermission: p.requiredPermission,
       retryAfterSeconds: p.retryAfterSeconds,
+      existingId: p.existingId,
     });
   }
   return new ApiError({
