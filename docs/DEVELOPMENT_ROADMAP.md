@@ -63,6 +63,8 @@ Design and decisions: DECISION_LOG D-060…D-064 (merged, PR #13) and D-065 (imp
 - E2E (real API): Sales A creates a customer; Sales B looks up the same number in another format → "exists, owned by another team member", requests access; owner approves; Sales B now sees the customer and still cannot see Sales A's other customers; a no-grant employee has no Customers navigation and gets 403 from the API.
 
 ### CRM-2 — Customer 360 timeline
+**Status:** CRM-2-C in review (draft PR, contracts 0.8.0, D-068). CRM-2-BE and CRM-2-FE not started; they wait for the contract merge.
+
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
 | CRM-2-C | `ActivityEvent` contract: event-type registry (type → sensitivity NORMAL/FINANCIAL/COST, required module), timeline item views per type, `GET /customers/{id}/timeline` (cursor, D-015) | O | CRM-1-BE | `packages/contracts/src/timeline.ts` | Unit tests: every event type has a view; no view carries cost/payment fields |
