@@ -40,17 +40,6 @@ function randomPassword(): string {
   return randomBytes(18).toString("base64url");
 }
 
-/** RFC 9562 version-7 shaped UUID for a resource id that no table holds yet (CRM is not built). */
-function uuidV7(): string {
-  const b = randomBytes(16);
-  const ms = BigInt(Date.now());
-  for (let i = 0; i < 6; i += 1) b[i] = Number((ms >> BigInt(8 * (5 - i))) & 0xffn);
-  b[6] = ((b[6] ?? 0) & 0x0f) | 0x70;
-  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80;
-  const h = b.toString("hex");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
-
 let owner: OwnerState;
 let ownerContext: BrowserContext;
 let ownerPage: Page;
@@ -232,7 +221,14 @@ test("7. revoking the permission removes access after the /me refresh", async ()
 });
 
 test("8. an assignment alone does not grant module access", async () => {
-  const resourceId = uuidV7();
+  // A real customer: the API checks that the resource exists (CRM-1) before it checks the assignee's access.
+  const created = await api(ownerPage, "POST", "/customers", {
+    type: "INDIVIDUAL",
+    displayName: "E2E Assignment Customer",
+    phone: `+919${String(RUN).slice(-9)}`,
+  });
+  expect(created.status()).toBe(201);
+  const resourceId = ((await created.json()) as { id: string }).id;
   const assign = (id: string) =>
     api(ownerPage, "POST", "/assignments", {
       resourceType: "CUSTOMER",

@@ -9,8 +9,6 @@
 import { describe, it } from "vitest";
 
 const DEFERRED: readonly [id: string, title: string, enabledBy: string][] = [
-  ["AC-02", "S1 GET /customers/{id} for S2's customer → 404", "Phase 2 CRM (customers)"],
-  ["AC-03", "S1 lists customers with ?ownerId=S2 → only S1-visible records", "Phase 2 CRM"],
   ["AC-04", "S1 PATCH /enquiries/{id} on S2's enquiry → 404", "Phase 2 CRM (enquiries)"],
   [
     "AC-05",

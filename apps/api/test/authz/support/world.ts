@@ -3,8 +3,10 @@
  * with two organisations whose records are created through the real API where possible.
  *
  * Org A (caller side): owner, a no-grant employee, a fully privileged non-owner, a department-scoped
- * admin, targets, and real department/template/assignment/audit rows.
- * Org B (foreign side): its own owner, employee, department, template, assignment and audit rows.
+ * admin, targets, real department/template/assignment/audit rows, and CRM-1 customer, requester and
+ * PENDING access request.
+ * Org B (foreign side): its own owner, employee, department, template, assignment, audit rows and
+ * CRM-1 customer, requester and access request.
  */
 import type { INestApplication } from "@nestjs/common";
 import {
@@ -59,6 +61,12 @@ export interface OrgRecords {
   taxRule: string;
   /** An open-ended, non-default GST registration created through the API. */
   gstRegistration: string;
+  /** A customer created through POST /customers by the owner. */
+  customer: string;
+  /** An employee with customers.view "assigned" and customers.create "own" (cannot see `customer`). */
+  requester: Person;
+  /** A PENDING access request by `requester` for `customer`. */
+  accessRequest: string;
 }
 
 export interface World {
@@ -148,6 +156,7 @@ async function person(
 
 /** Creates an org's shared records through the real API as its owner. */
 async function buildRecords(
+  app: INestApplication,
   prisma: PrismaClient,
   owner: Browser,
   s: SeedResult,
@@ -212,6 +221,36 @@ async function buildRecords(
   const audit = await prisma.auditLog.findFirstOrThrow({
     where: { organizationId: org, action: "ASSIGNMENT_CREATED" },
   });
+
+  // CRM-1: the owner's customer, and a requester who must ask for access to it.
+  const customerPhone = tag === "ghar-a" ? "9876590001" : "9876590002";
+  const cust = await owner.post("/api/v1/customers", {
+    type: "INDIVIDUAL",
+    displayName: `Customer ${tag}`,
+    phone: customerPhone,
+  });
+  if (cust.status !== 201)
+    throw new Error(`customer create failed: ${cust.status} ${JSON.stringify(cust.body)}`);
+  const requester = await person(
+    prisma,
+    org,
+    `requester@${tag}.test`,
+    `Requester ${tag}`,
+    "SALES",
+    [g("customers", "view", "assigned"), g("customers", "create", "own")],
+  );
+  const rq = await login(app, `requester@${tag}.test`);
+  const look = await rq.get(
+    `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
+  );
+  if (look.status !== 200 || look.body.result !== "RESTRICTED")
+    throw new Error(`lookup failed: ${look.status} ${JSON.stringify(look.body)}`);
+  const areq = await rq.post("/api/v1/customer-access-requests", {
+    phone: customerPhone,
+    reason: "Guest booking needs this customer record",
+  });
+  if (areq.status !== 201)
+    throw new Error(`access request failed: ${areq.status} ${JSON.stringify(areq.body)}`);
   return {
     organizationId: org,
     owner: await ownerPerson(prisma, s, ownerEmail),
@@ -224,6 +263,9 @@ async function buildRecords(
     audit: audit.id,
     taxRule: tr.body.id as string,
     gstRegistration: gst.body.id as string,
+    customer: cust.body.id as string,
+    requester,
+    accessRequest: areq.body.id as string,
   };
 }
 
@@ -237,8 +279,8 @@ export async function buildWorld(): Promise<World> {
   const sB = await seedOrg(prisma, OWNER_B_EMAIL, "Other Agency");
   const ownerB = await activateOwner(app, sB, OWNER_B_EMAIL);
 
-  const A = await buildRecords(prisma, ownerA, sA, OWNER_EMAIL, "ghar-a", RESOURCE_A);
-  const B = await buildRecords(prisma, ownerB, sB, OWNER_B_EMAIL, "ghar-b", RESOURCE_B);
+  const A = await buildRecords(app, prisma, ownerA, sA, OWNER_EMAIL, "ghar-a", RESOURCE_A);
+  const B = await buildRecords(app, prisma, ownerB, sB, OWNER_B_EMAIL, "ghar-b", RESOURCE_B);
   const org = A.organizationId;
 
   const people = {
