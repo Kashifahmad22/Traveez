@@ -155,7 +155,7 @@ Fixtures: owner **O**; Sales **S1**, **S2** (same department, scope `own/assigne
 
 | # | Test | Expect |
 |---|---|---|
-| AC-01 | N calls every non-public endpoint | 403 everywhere except `GET /me` |
+| AC-01 | N calls every non-public endpoint | 403 everywhere except `GET /me` and the authenticated self-service routes (`GET /auth/csrf`, `POST /auth/logout`, TOTP enrolment/verification, `POST /auth/password/change`), which are listed with `noGrant: "self"` in `route-matrix.ts` |
 | AC-02 | S1 `GET /customers/{id}` for S2's customer | 404 |
 | AC-03 | S1 lists customers with `?ownerId=S2` | Only S1-visible records (filter cannot widen scope) |
 | AC-04 | S1 `PATCH /enquiries/{id}` on S2's enquiry | 404 |
