@@ -12,7 +12,7 @@ export const NOTICE_TEXT: Record<SignOutNotice, string> = {
   interrupted: "Your sign-in was interrupted. Please sign in again.",
   signedOut: "You have been signed out.",
   signOutUnconfirmed:
-    "You are signed out on this page, but the server could not confirm it. If this is a shared computer, close the browser.",
+    "The server did not confirm that your session ended, so it may still be active. Retry sign out. If this keeps failing on a shared computer, close every browser window.",
   activated: "Your account is active. Sign in to continue.",
 };
 

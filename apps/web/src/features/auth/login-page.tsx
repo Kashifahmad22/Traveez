@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { NOTICE_TEXT } from "./auth-types";
 import { AuthLayout, FieldError, FormAlert, Notice } from "./auth-layout";
 import { loginErrorMessage } from "./auth-messages";
+import { SignOutUnconfirmed } from "./sign-out-unconfirmed";
 import { useAuth } from "./use-auth";
 
 type LoginFormValues = z.input<typeof loginRequestSchema>;
@@ -36,7 +37,11 @@ export function LoginPage() {
 
   return (
     <AuthLayout title="Sign in">
-      {notice ? <Notice text={NOTICE_TEXT[notice]} /> : null}
+      {notice === "signOutUnconfirmed" ? (
+        <SignOutUnconfirmed />
+      ) : notice ? (
+        <Notice text={NOTICE_TEXT[notice]} />
+      ) : null}
       <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="login-email">Email</Label>

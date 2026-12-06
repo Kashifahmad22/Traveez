@@ -19,6 +19,15 @@ type Internal =
   | { kind: "pendingEnrollment" }
   | { kind: "signedIn" };
 
+/**
+ * How long a sign-out request may take before the UI reports it as unconfirmed. The request itself is
+ * not aborted: if it later succeeds the server session is gone, which only errs on the safe side.
+ */
+export const LOGOUT_TIMEOUT_MS = 15_000;
+
+/** "confirmed": the server revoked the session, or answered 401 (no valid session any more). */
+type LogoutOutcome = "confirmed" | "unconfirmed";
+
 /** setTimeout stores delays in a signed 32-bit integer; longer delays must be chained. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
@@ -198,18 +207,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [endIfUnauthorized, queryClient, transition],
   );
 
-  const logout = useCallback(async () => {
-    // The local state is cleared whatever the server said. A 401 means the session was already gone.
-    // Any other failure (offline, 5xx) may leave the server session alive, so the user is told.
-    let notice: SignOutNotice = "signedOut";
-    try {
-      await authApi.logout();
-    } catch (error) {
-      if (!isUnauthorized(error)) notice = "signOutUnconfirmed";
+  /**
+   * The single in-flight POST /auth/logout, shared by "Sign out" and "Retry sign out". A second click
+   * (or a retry while an earlier, timed-out request is still pending) waits for the same request
+   * instead of sending another one.
+   */
+  const logoutRequestRef = useRef<Promise<LogoutOutcome> | null>(null);
+
+  const requestServerLogout = useCallback((): Promise<LogoutOutcome> => {
+    let request = logoutRequestRef.current;
+    if (!request) {
+      // Uses the same-origin client: the httpOnly session cookie is sent by the browser and the CSRF
+      // header comes from the current cookie (or GET /auth/csrf). Nothing is stored by this code.
+      const started: Promise<LogoutOutcome> = authApi.logout().then(
+        () => "confirmed" as const,
+        (error: unknown) =>
+          isUnauthorized(error) ? ("confirmed" as const) : ("unconfirmed" as const),
+      );
+      request = started.finally(() => {
+        if (logoutRequestRef.current === request) logoutRequestRef.current = null;
+      });
+      logoutRequestRef.current = request;
     }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<LogoutOutcome>((resolve) => {
+      timer = setTimeout(() => resolve("unconfirmed"), LOGOUT_TIMEOUT_MS);
+    });
+    return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+  }, []);
+
+  const logout = useCallback(async () => {
+    const outcome = await requestServerLogout();
+    // Local state is cleared after the first attempt whatever the outcome. Only a confirmed sign-out
+    // shows the normal notice; otherwise the login page keeps a warning with "Retry sign out".
     queryClient.clear();
-    transition({ kind: "signedOut", notice });
-  }, [queryClient, transition]);
+    transition({
+      kind: "signedOut",
+      notice: outcome === "confirmed" ? "signedOut" : "signOutUnconfirmed",
+    });
+  }, [queryClient, requestServerLogout, transition]);
+
+  const retryLogout = useCallback(async (): Promise<boolean> => {
+    const outcome = await requestServerLogout();
+    if (outcome !== "confirmed") return false;
+    const current = internalRef.current;
+    // Only clear the warning if the user is still on the unconfirmed sign-out screen.
+    if (current.kind === "signedOut" && current.notice === "signOutUnconfirmed") {
+      transition({ kind: "signedOut", notice: "signedOut" });
+    }
+    return true;
+  }, [requestServerLogout, transition]);
 
   const markActivated = useCallback(() => {
     transition({ kind: "signedOut", notice: "activated" });
@@ -243,8 +290,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [internal, meData, meError, refetchMe]);
 
   const actions = useMemo<AuthActions>(
-    () => ({ signIn, submitTotp, startEnrollment, confirmEnrollment, logout, markActivated }),
-    [signIn, submitTotp, startEnrollment, confirmEnrollment, logout, markActivated],
+    () => ({
+      signIn,
+      submitTotp,
+      startEnrollment,
+      confirmEnrollment,
+      logout,
+      retryLogout,
+      markActivated,
+    }),
+    [signIn, submitTotp, startEnrollment, confirmEnrollment, logout, retryLogout, markActivated],
   );
 
   const value = useMemo<AuthContextValue>(() => ({ state, actions }), [state, actions]);

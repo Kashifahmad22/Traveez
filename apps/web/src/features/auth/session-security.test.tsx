@@ -100,7 +100,11 @@ describe("session security", () => {
     await user.click(screen.getByRole("button", { name: "Account menu" }));
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("the server could not confirm it");
+    const warning = await screen.findByRole("alert");
+    expect(warning).toHaveTextContent("Sign-out not confirmed");
+    expect(warning).toHaveTextContent("The server did not confirm that your session ended");
+    expect(screen.getByRole("button", { name: "Retry sign out" })).toBeInTheDocument();
+    expect(screen.queryByText("You have been signed out.")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(queryClient.getQueryData(["me"])).toBeUndefined();
   });

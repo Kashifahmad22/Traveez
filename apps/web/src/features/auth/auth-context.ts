@@ -11,8 +11,17 @@ export interface AuthActions {
   startEnrollment(): Promise<TotpEnrollmentStart>;
   /** Completes enrolment and signs in. */
   confirmEnrollment(code: string): Promise<void>;
-  /** Revokes the session server-side (best effort) and clears all client auth state. */
+  /**
+   * Asks the server to revoke the session, then clears all client auth state. If the server does not
+   * confirm (network error, timeout, 5xx), the state is signedOut with notice "signOutUnconfirmed".
+   */
   logout(): Promise<void>;
+  /**
+   * Sends POST /auth/logout again after an unconfirmed sign-out. Resolves true when the server
+   * confirmed (success or 401), which also clears the warning; false when it is still unconfirmed.
+   * Never sends a second request while one is in flight.
+   */
+  retryLogout(): Promise<boolean>;
   /** Called after a successful activation: the user must sign in afterwards. */
   markActivated(): void;
 }
