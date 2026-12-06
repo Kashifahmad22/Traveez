@@ -178,6 +178,9 @@ export const ROUTES: readonly RouteSpec[] = [
     }),
   }),
 
+  // ---- dashboard (BE-006, D-059): sections inside follow employees.view scope / owner ----
+  route("GET", "/dashboard/summary", P("dashboard.view")),
+
   // ---- departments ----
   route("GET", "/departments", P("employees.view")),
   route("POST", "/departments", P("employees.create"), {

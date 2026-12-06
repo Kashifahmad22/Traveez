@@ -17,6 +17,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import { type Meta } from "./employees.service";
+import { LATEST_INVITATION_FIRST, invitationState } from "./invitation-state";
 type ListQuery = z.output<typeof employeeListQuerySchema>;
 type ProfileUpdate = z.output<typeof updateEmployeeProfileRequestSchema>;
 type ActivationStatus = z.output<typeof activationStatusSchema>;
@@ -72,16 +73,6 @@ function toDetail(e: EmployeeRow, ownerUserId: string | null): EmployeeDetail {
       isPrimary: m.isPrimary,
     })),
   });
-}
-
-function invitationState(
-  inv: { usedAt: Date | null; revokedAt: Date | null; expiresAt: Date },
-  now: Date,
-): "USED" | "REVOKED" | "EXPIRED" | "PENDING" {
-  if (inv.usedAt) return "USED";
-  if (inv.revokedAt) return "REVOKED";
-  if (inv.expiresAt <= now) return "EXPIRED";
-  return "PENDING";
 }
 
 function isUniqueViolation(e: unknown): boolean {
@@ -193,7 +184,7 @@ export class DirectoryService {
     const [inv, credential, user] = await Promise.all([
       this.prisma.userInvitation.findFirst({
         where: { organizationId: p.organizationId, userId: e.userId },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        orderBy: [...LATEST_INVITATION_FIRST],
       }),
       this.prisma.totpCredential.findUnique({
         where: { userId: e.userId },

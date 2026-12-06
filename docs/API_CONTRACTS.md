@@ -96,8 +96,8 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
 
-## Contract written, not yet implemented
-**Dashboard (BE-006/FE-003, D-059):** `GET /dashboard/summary` [dashboard.view] → `dashboardSummarySchema` (`packages/contracts/src/dashboard.ts`): `generatedAt`; `team` only with `employees.view` (`scope`, `headcount` {total, active, invited, suspended, deactivated}, `invitations` {pending, expired}, all counted within the caller's `employees.view` record scope); `recentActivity` only for the owner (≤ 10 newest audit events: id, at, action, category, module, actorName, entityType, entityId). Hidden sections are absent, not null.
+## Implemented endpoints (BE-006): guard in brackets
+**Dashboard (D-059):** `GET /dashboard/summary` [dashboard.view] → `dashboardSummarySchema` (`packages/contracts/src/dashboard.ts`): `generatedAt`; `team` only with `employees.view` (`scope`, `headcount` {total, active, invited, suspended, deactivated}, `invitations` {pending, expired}, all counted within the caller's `employees.view` record scope, by the latest invitation of each invited employee); `recentActivity` only for the owner (≤ 10 newest audit events: id, at, action, category, module, actorName, entityType, entityId). Hidden sections are absent, not null.
 
 ## Implemented endpoints (ORC-003 + BE-005, PR #2): guard in brackets
 **Auth:** `POST /auth/login` [public] · `POST /auth/activate` [public] · `POST /auth/logout`, `GET /auth/csrf`, `POST /auth/totp/enroll/start|confirm`, `POST /auth/totp/verify` [authenticated, pending session allowed] · `POST /auth/password/change` [authenticated; revokes the user's other sessions] · `GET /me` [authenticated]

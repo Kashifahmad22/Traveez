@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005 mutation check (security, ITC, solver, registration periods): each mutation deliberately weakens one security control in the source
+# ORC-004/ORC-005/BE-006 mutation check (security, ITC, solver, registration periods, dashboard scope): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
 #   bash test/authz/mutation-check.sh
@@ -52,6 +52,27 @@ add "M8 target solver allowed to exceed the target" \
   'if (f(mid) <= target) lo = mid;' \
   'if (f(mid) <= target + 1n) lo = mid;'
 
+add "M9 dashboard headcount counts the whole organisation instead of the caller's scope" \
+  src/dashboard/dashboard.service.ts \
+  'where: { organizationId: p.organizationId, employee: { is: inScope } },' \
+  'where: { organizationId: p.organizationId, employee: { is: { organizationId: p.organizationId } } },'
+add "M10 dashboard invitation counts ignore the caller's scope" \
+  src/dashboard/dashboard.service.ts \
+  'where: { AND: [inScope, { user: { status: "INVITED" } }] },' \
+  'where: { AND: [{ organizationId: p.organizationId }, { user: { status: "INVITED" } }] },'
+add "M11 dashboard recent activity returned to non-owners" \
+  src/dashboard/dashboard.service.ts \
+  'p.isOwner ? this.recentActivity(p) : undefined,' \
+  'this.recentActivity(p),'
+add "M12 dashboard team section returned without employees.view" \
+  src/dashboard/dashboard.service.ts \
+  'can(p, "employees.view") ? this.team(p, now) : undefined,' \
+  'can(p, "dashboard.view") ? this.team(p, now) : undefined,'
+add "M13 dashboard invitations use the oldest instead of the latest invitation" \
+  src/employees/invitation-state.ts \
+  '{ createdAt: "desc" },' \
+  '{ createdAt: "asc" },'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -69,7 +90,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts
+    pnpm -s exec vitest run -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts
     pnpm -s exec vitest run test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
