@@ -159,8 +159,8 @@ describe("navigation", () => {
   });
 
   it("a gated placeholder renders for a user who holds the key", async () => {
-    me(() => HttpResponse.json(makeGrantedUser(["customers.view"])));
-    renderApp("/sales/customers");
-    expect(await screen.findByText("Customers — coming in a later phase.")).toBeInTheDocument();
+    me(() => HttpResponse.json(makeGrantedUser(["enquiries.view"])));
+    renderApp("/sales/enquiries");
+    expect(await screen.findByText("Enquiries — coming in a later phase.")).toBeInTheDocument();
   });
 });

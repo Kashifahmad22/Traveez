@@ -58,6 +58,16 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Customers",
         requires: { key: permissionKey("customers", "view") },
       },
+      {
+        to: "/sales/access-requests",
+        label: "Access requests",
+        requires: { key: permissionKey("customers", "assign") },
+      },
+      {
+        to: "/sales/my-access-requests",
+        label: "My access requests",
+        requires: { key: permissionKey("customers", "create") },
+      },
     ],
   },
   {
