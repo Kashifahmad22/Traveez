@@ -9,3 +9,4 @@ apps/api/src/generated
 prisma/migrations
 apps/web/playwright-report
 apps/web/test-results
+apps/web/e2e/.state

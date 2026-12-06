@@ -1,6 +1,13 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.3 (6 Dec 2026, FE-001 web skeleton decisions recorded; pending orchestrator approval). Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.4 (6 Dec 2026, FE-002 admin screens as implemented; pending owner review of PR #7). v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.4 (FE-002)
+- Admin screens are implemented as described in "Team and access" below. They use only the implemented endpoints (`apps/web/src/features/admin/api/admin-api.ts` lists each one with its controller).
+- Audit log is owner only, matching the API (`@OwnerOnly`, D-046). The earlier "Owner, or `settings.view` + `reports.view`" rule is withdrawn.
+- Templates list/detail need `employees.view`; create/edit are owner only (D-046); apply, re-apply and copy need `employees.edit` within the caller's delegation.
+- Reactivation applies to `DEACTIVATED` employees (the contract status), not "DISABLED".
+- Open API gaps (no endpoint, so not built): resource-level access review ("who can see record X"); a resource directory to pick records from when creating an assignment (the API does not verify that a resource exists, so the UI has no create-assignment form); `GET /departments/{id}` (the detail page reads the department list); a documented shape for the `PERMISSIONS_CHANGED` audit `before`/`after` payload (shown as JSON); `EmployeePublicView` for callers without `employees.view` (not implemented; such callers get 403).
 
 ## Changed in v0.3 (FE-001)
 - Home (`/`) is open to every signed-in user. It shows only the user's own name, email, primary department and the areas they can open (the visible nav items). It shows no metrics, counts or charts. Dashboard figures arrive with FE-003 (`dashboard.view`).
@@ -60,11 +67,11 @@ Routes are UI-level. Read key gates the screen; action keys gate buttons (also v
 | `/catalog/suppliers` | Suppliers and activities | `suppliers.view` | `suppliers.create`, `.edit`, `.delete`, `.approve` |
 | `/finance/...` | Invoices, receipts, exchange rates | `finance.view` | `finance.create`, `.edit`, `.approve`, `.export` |
 | `/finance/reports` | Revenue, receivables, GST/TCS | `reports.view` + `sensitive.financial_reports` | `reports.export` |
-| `/team/employees[/:id]` | Employees (tabs: Access, Assignments) | `employees.view` | `employees.edit` (access), `employees.assign` |
-| `/team/access-review` | Access review | Owner only | — |
-| `/team/audit` | Audit log | Owner, or `settings.view` + `reports.view` (all) | — |
-| `/team/departments` | Departments | `employees.view` | `employees.create`, `.edit` |
-| `/team/templates` | Permission templates | `employees.view` | `employees.edit` |
+| `/team/employees[/:id]` | Employees (tabs: Profile, Access, Departments, Assignments) | `employees.view` | `employees.create` (invite), `employees.edit` (profile, access, lifecycle, departments), `<module>.assign` (assignments) |
+| `/team/access-review[/:employeeId]` | Access review | Owner only | Owner only (mark reviewed) |
+| `/team/audit` | Audit log | Owner only | — |
+| `/team/departments[/:id]` | Departments | `employees.view` | `employees.create`, `.edit` at scope all (D-050) |
+| `/team/templates[/:id]`, `/team/templates/new`, `/team/templates/:id/edit` | Permission templates | `employees.view` | Owner only (create, edit); `employees.edit` (apply, re-apply) |
 | `/settings/organisation` | Organisation | `settings.view` | `settings.edit` |
 | `/settings/tax` | Tax / GST | `gst.view` (v0.3; matches `GET /tax-rules`) | `gst.edit` |
 
@@ -103,13 +110,17 @@ Customer 360 tabs: Timeline · Enquiries · Quotations · Bookings · Payments �
 - `Idempotency-Key` is sent on payments, reversals, refunds and send actions.
 
 ## Team and access (owner admin area)
-- Employees list: department, status, last login, template applied, quick filters. Without `employees.view` the list shows `EmployeePublicView` fields only.
-- Access tab: loads `GET /employees/{id}/access`. Edits a module × action grid (scope dropdown own / assigned / department / all), 8 sensitive toggles, max discount %, apply template (reason required).
-- Save flow: diff preview (loaded state vs. edited state), mandatory reason, then `PUT /employees/{id}/access` (full replacement). A delegation-guard 403 shows as a plain message.
-- Assignments tab: hotels, transport vendors, suppliers, customers, enquiries. Add or end a single assignment; bulk transfer in the deactivation wizard.
-- Access review (owner only): "who can see X" for a record or sensitive key; "what can Y see" per employee.
-- Audit log: cursor feed, read-only. Filters: actor, entity, action, date.
-- Templates: editing a template offers "re-apply to N employees" (audited).
+As implemented in FE-002 (`apps/web/src/features/admin`). Client checks are cosmetic; the API decides every request.
+- Employees list: server-side pagination (25), search (`q`), status and department filters kept in the URL; name, email, department, designation, status, last login. Invite dialog (`employees.create`) shows the one-time activation link once, never stored, with "They have no access until you grant it on the Access tab."
+- Employee detail tabs: Profile (edit changed fields with a reason; activation status; reissue invitation; deactivate/reactivate with a reason, never the owner or yourself), Access, Departments, Assignments.
+- Access tab: module × action grid from the contracts registry (unavailable actions shown muted and labelled), scope select (own / assigned / department / all), a separate warning-styled panel for the 8 sensitive keys, maximum discount as a percent parsed to integer basis points. Unsaved cells are marked. "Review changes" calls the server preview: the server's change list, the resulting access, delegation violations (block saving, with reasons), and the two-step / session-revocation notice. A reason is required. Save sends `expectedPermissionsVersion`; the grid changes only after the API confirms. `409 VERSION_CONFLICT` offers "Reload latest" or "Keep my changes and review again". The owner's access and your own access are read-only.
+- Apply template (merge by default; replace only after an explicit confirmation) and Copy from employee: both previewed on the server, reason required. They send the version the preview was checked against. Disabled while the grid has unsaved edits or a conflict is open.
+- Conflicts (manual save, template or copy; a `409 VERSION_CONFLICT`, or a preview reporting a newer version): one conflict panel owned by the Access editor says what was not saved, applied or copied. Nothing is retried. "Reload latest" replaces the shown access and its version with a fresh server read (a failed read keeps the panel and changes nothing); a template or copy must then be started and previewed again. With unsaved grid edits the panel says that reloading discards them and offers "Keep my changes and review again", which re-applies them to the latest access and requires a new preview. A failed background refetch never replaces the editor.
+- Templates: list and detail for `employees.view`; owner-only editor (same grid). Re-apply (merge default, replace confirmed) shows per-employee outcomes (UPDATED / UNCHANGED / SKIPPED). Templates are copied presets: editing one changes nobody's access until it is re-applied.
+- Departments: list (show archived), detail with paginated members ("members you can see", server-side pages and scope), create / rename / archive with a reason at scope all; system departments cannot be archived. Archived departments show an "Archived" badge and a note that employees cannot be added. Without `GET /departments/{id}` (API gap) the detail page reads `GET /departments?includeArchived=true`, the organisation's complete, unpaginated list, and always waits for its own fresh read before deciding; an id not in it shows "Not found or no access.", like the API's 404, and members are not requested. Employee Departments tab: primary and additional memberships with a reason; history only from the audit log.
+- Assignments tab: active and ended assignments, filter by resource type; end and transfer with a reason when the user holds `<module>.assign`; bulk transfer at scope all. Always states: "Assignments decide which records someone works on. They do not give access to a module; that comes only from the Access tab." No create form until a resource directory exists.
+- Access review (owner only): employee index, then per employee: effective grants, sensitive keys, discount, two-step status, active sessions, assignments, last review and permission history; "Mark as reviewed" with notes.
+- Audit log (owner only): cursor feed with "Load more"; filters for category, action, module, employee, actor and date range (IST day bounds); detail shows every returned field, `before`/`after` as text JSON.
 
 ## Settings
 - Organisation: `GET/PATCH /settings/organization`.

@@ -1,6 +1,7 @@
-import { createBrowserRouter, type RouteObject } from "react-router";
+import { createBrowserRouter, Outlet, type RouteObject } from "react-router";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { ActivatePage } from "@/features/activation/activate-page";
+import { ADMIN_ROUTES } from "@/features/admin/routes";
 import { LoginPage } from "@/features/auth/login-page";
 import { TotpEnrollPage } from "@/features/auth/totp-enroll-page";
 import { TotpVerifyPage } from "@/features/auth/totp-verify-page";
@@ -62,14 +63,18 @@ export function appRoutes(): RouteObject[] {
           ),
           children: [
             { index: true, element: <HomePage /> },
-            ...allNavItems().map((item) => ({
-              path: item.to,
-              element: (
-                <RequirePermission gate={item.requires}>
-                  <PlaceholderPage area={item.label} />
-                </RequirePermission>
-              ),
-            })),
+            ...allNavItems().map((item) => {
+              const adminChildren = ADMIN_ROUTES[item.to];
+              return {
+                path: item.to,
+                element: (
+                  <RequirePermission gate={item.requires}>
+                    {adminChildren ? <Outlet /> : <PlaceholderPage area={item.label} />}
+                  </RequirePermission>
+                ),
+                ...(adminChildren ? { children: adminChildren } : {}),
+              };
+            }),
             { path: "*", element: <NotFoundState /> },
           ],
         },
