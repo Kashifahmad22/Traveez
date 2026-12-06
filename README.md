@@ -2,7 +2,7 @@
 
 A business management platform for **Ghar Beyond**, an Indian travel agency that designs customised domestic and international holiday packages.
 
-It covers the full customer journey (enquiry → itinerary → quotation PDF on WhatsApp → booking → instalment payments → GST invoicing) with **admin-controlled, backend-enforced employee access**. For example, sales staff never see supplier costs, and hotel and transport teams are isolated from each other.
+It is designed to cover the full customer journey (enquiry → itinerary → quotation PDF on WhatsApp → booking → instalment payments → GST invoicing) with **admin-controlled, backend-enforced employee access**. For example, sales staff never see supplier costs, and hotel and transport teams are isolated from each other.
 
 > Status (6 Dec 2026): **Phase 1 – Foundation, backend done; frontend not started.** Merged into `main`: shared contracts (PR #1), authentication, employee access and admin APIs (PR #2), the authorization security suite (PR #3) and the money, pricing and tax-rule engine (PR #4). The system is usable **through the API only**: there is no web app yet (`apps/web` arrives with FE-001), so owner activation, login and administration have no browser screens. Production invoicing stays disabled until the CA signs off. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
 
