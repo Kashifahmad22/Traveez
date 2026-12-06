@@ -4,16 +4,17 @@ import {
   hasPermission,
   permissionKey,
   type CreateCustomerRequest,
+  type OwnerCandidate,
   zodIssuesToFieldErrors,
 } from "@ghar/contracts";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Link, useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
-import { EmployeePicker, type PickedEmployee } from "@/features/admin/shared/employee-picker";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { ApiError } from "@/lib/api/errors";
 import { customersApi } from "../api/customers-api";
+import { OwnerCandidatePicker } from "../components/owner-candidate-picker";
 import { useCustomerLookup } from "../hooks/use-customer-lookup";
 import { PhoneLookupPanel } from "../lookup/phone-lookup-panel";
 import { customerMutationMessage } from "../messages";
@@ -35,7 +36,8 @@ export function CreateCustomerPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const form = useForm<CustomerFormValues>({ defaultValues: emptyCustomerFormValues() });
-  const [owner, setOwner] = useState<PickedEmployee | undefined>();
+  /** The default owner is the caller: nothing is sent unless someone else is picked (D-064). */
+  const [owner, setOwner] = useState<OwnerCandidate | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
   const [duplicateId, setDuplicateId] = useState<string | undefined>();
 
@@ -43,9 +45,7 @@ export function CreateCustomerPage() {
   const lookup = useCustomerLookup(phone);
   const lookupBlocks =
     lookup.current && lookup.query.data !== undefined && lookup.query.data.result !== "NOT_FOUND";
-  const canPickOwner =
-    hasPermission(user, permissionKey("customers", "assign")) &&
-    hasPermission(user, permissionKey("employees", "view"));
+  const canPickOwner = hasPermission(user, permissionKey("customers", "assign"));
 
   const create = useMutation({
     mutationFn: (body: CreateCustomerRequest) => customersApi.create(body),
@@ -62,7 +62,7 @@ export function CreateCustomerPage() {
       return;
     }
     const parsed = createCustomerRequestSchema.safeParse(
-      buildCreatePayload({ ...values, ownerEmployeeId: owner?.id ?? "" }),
+      buildCreatePayload({ ...values, ownerEmployeeId: owner?.employeeId ?? "" }),
     );
     if (!parsed.success) {
       setFormError(applyFieldIssues(zodIssuesToFieldErrors(parsed.error), form.setError)[0]);
@@ -112,10 +112,12 @@ export function CreateCustomerPage() {
           }
           ownerSlot={
             canPickOwner ? (
-              <EmployeePicker
+              <OwnerCandidatePicker
                 label="Owner (optional, defaults to you)"
                 value={owner}
                 onChange={setOwner}
+                load={(q, signal) => customersApi.ownerCandidates(q, signal)}
+                queryKeyFor={(q) => customerKeys.ownerCandidates(q)}
               />
             ) : null
           }

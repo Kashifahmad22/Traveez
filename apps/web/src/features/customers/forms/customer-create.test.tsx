@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -6,12 +6,15 @@ import {
   accessRequest,
   CUSTOMER_ONE,
   customerDetail,
+  customerPage,
+  ownerCandidate,
   PHONE,
   REQUEST_ID,
 } from "@/test/customer-fixtures";
 import { IDS, makeGrantedUser } from "@/test/fixtures";
 import { API, customerDefaultHandlers } from "@/test/msw/customer-handlers";
 import { problem } from "@/test/msw/problems";
+import { RIYA_ID } from "@/test/admin-fixtures";
 import { registerMswLifecycle, server } from "@/test/msw/server";
 import { renderApp } from "@/test/render-app";
 
@@ -307,16 +310,81 @@ describe("create customer: owner picker", () => {
     expect(screen.queryByLabelText(/Owner \(optional/)).not.toBeInTheDocument();
   });
 
-  it("appears with customers.assign and employees.view", async () => {
+  it("appears with customers.assign alone, lists the server's owner candidates, and never reads /employees", async () => {
+    const candidateSearches: string[] = [];
+    let employeesRead = false;
     server.use(...customerDefaultHandlers());
     server.use(
       http.get(`${API}/me`, () =>
-        HttpResponse.json(
-          makeGrantedUser(["customers.create", "customers.assign", "employees.view"]),
-        ),
+        HttpResponse.json(makeGrantedUser(["customers.create", "customers.assign"])),
       ),
+      http.get(`${API}/customers/owner-candidates`, ({ request }) => {
+        candidateSearches.push(new URL(request.url).search);
+        return HttpResponse.json(customerPage([ownerCandidate()]));
+      }),
+      http.get(`${API}/employees`, () => {
+        employeesRead = true;
+        return problem(403, "FORBIDDEN", { requiredPermission: "employees.view" });
+      }),
     );
     await openCreate();
-    expect(await screen.findByLabelText("Owner (optional, defaults to you)")).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Eligible employees" });
+    expect(within(list).getByRole("button", { name: /Riya Sharma.*Sales/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("Owner (optional, defaults to you)")).toBeInTheDocument();
+    expect(candidateSearches.length).toBeGreaterThan(0);
+    expect(employeesRead).toBe(false);
+  });
+
+  it("sends ownerEmployeeId only when someone other than the default owner is picked", async () => {
+    const bodies: unknown[] = [];
+    lookupAnswers({ result: "NOT_FOUND" });
+    server.use(...customerDefaultHandlers());
+    server.use(
+      http.get(`${API}/me`, () =>
+        HttpResponse.json(makeGrantedUser(["customers.create", "customers.assign"])),
+      ),
+      http.get(`${API}/customers/owner-candidates`, () =>
+        HttpResponse.json(customerPage([ownerCandidate()])),
+      ),
+      http.post(`${API}/customers`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(customerDetail(), { status: 201 });
+      }),
+      http.get(`${API}/customers/${CUSTOMER_ONE}`, () => HttpResponse.json(customerDetail())),
+    );
+    const user = userEvent.setup();
+    await openCreate();
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Meera Kapoor");
+    await user.type(screen.getByLabelText("Primary phone"), "9876543210");
+    await user.click(await screen.findByRole("button", { name: /Riya Sharma/ }));
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ ownerEmployeeId: RIYA_ID });
+  });
+
+  it("omits ownerEmployeeId (the caller is the owner) when nobody is picked", async () => {
+    const bodies: unknown[] = [];
+    lookupAnswers({ result: "NOT_FOUND" });
+    server.use(...customerDefaultHandlers());
+    server.use(
+      http.get(`${API}/me`, () =>
+        HttpResponse.json(makeGrantedUser(["customers.create", "customers.assign"])),
+      ),
+      http.get(`${API}/customers/owner-candidates`, () =>
+        HttpResponse.json(customerPage([ownerCandidate()])),
+      ),
+      http.post(`${API}/customers`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(customerDetail(), { status: 201 });
+      }),
+      http.get(`${API}/customers/${CUSTOMER_ONE}`, () => HttpResponse.json(customerDetail())),
+    );
+    const user = userEvent.setup();
+    await openCreate();
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Meera Kapoor");
+    await user.type(screen.getByLabelText("Primary phone"), "9876543210");
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("ownerEmployeeId");
   });
 });

@@ -1,10 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  hasPermission,
-  permissionKey,
   transferCustomerOwnerRequestSchema,
-  type CurrentUser,
   type CustomerDetail,
+  type OwnerCandidate,
 } from "@ghar/contracts";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -12,8 +10,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { FieldError } from "@/components/ui/field-error";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { EmployeePicker, type PickedEmployee } from "@/features/admin/shared/employee-picker";
+import { ApiError } from "@/lib/api/errors";
 import { customersApi } from "../api/customers-api";
+import { OwnerCandidatePicker } from "../components/owner-candidate-picker";
 import { customerMutationMessage } from "../messages";
 import { customerKeys } from "../query-keys";
 
@@ -22,9 +21,13 @@ interface Errors {
   reason?: string | undefined;
 }
 
+export const INVALID_OWNER_MESSAGE =
+  "This employee can no longer be the owner. Choose someone else.";
+
 /**
- * Owner transfer (D-050). The employee list comes from GET /employees, so this dialog is only offered
- * to callers who also hold employees.view (the parent checks that). The server applies the transfer rules.
+ * Owner transfer (D-050, D-067). The eligible employees come from the server for this customer, so no
+ * employees.view is needed. The server re-checks every rule at submit; `invalid_owner` clears the choice
+ * and refreshes the list.
  */
 export function TransferOwnerDialog({
   customer,
@@ -39,7 +42,7 @@ export function TransferOwnerDialog({
 }) {
   const reasonId = useId();
   const queryClient = useQueryClient();
-  const [employee, setEmployee] = useState<PickedEmployee | undefined>();
+  const [employee, setEmployee] = useState<OwnerCandidate | undefined>();
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [submitError, setSubmitError] = useState<string | undefined>();
@@ -56,7 +59,7 @@ export function TransferOwnerDialog({
       return;
     }
     const parsed = transferCustomerOwnerRequestSchema.safeParse({
-      employeeId: employee.id,
+      employeeId: employee.employeeId,
       reason,
       expectedVersion: customer.version,
     });
@@ -75,6 +78,19 @@ export function TransferOwnerDialog({
       void queryClient.invalidateQueries({ queryKey: customerKeys.lists });
       onTransferred(updated);
     } catch (error) {
+      if (error instanceof ApiError && error.fieldErrors.some((f) => f.code === "invalid_owner")) {
+        // Someone became ineligible after the list loaded: clear the choice and reload the list.
+        setEmployee(undefined);
+        setErrors({
+          employee:
+            error.fieldErrors.find((f) => f.code === "invalid_owner")?.message ??
+            INVALID_OWNER_MESSAGE,
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["customers", "candidates", "transfer", customer.id],
+        });
+        return;
+      }
       setSubmitError(customerMutationMessage(error));
     }
   }
@@ -87,18 +103,22 @@ export function TransferOwnerDialog({
       description="The new owner takes over this customer. The previous owner loses ownership."
     >
       <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
-        <EmployeePicker
+        <OwnerCandidatePicker
           label="New owner"
           value={employee}
           onChange={(next) => {
             setEmployee(next);
             setErrors((prev) => ({ ...prev, employee: undefined }));
           }}
-          exclude={(candidate) => candidate.id === customer.owner.employeeId}
+          load={(q, signal) => customersApi.transferCandidates(customer.id, q, signal)}
+          queryKeyFor={(q) => customerKeys.transferCandidates(customer.id, q)}
           error={errors.employee}
         />
         <div className="space-y-2">
           <Label htmlFor={reasonId}>Reason</Label>
+          <p id={`${reasonId}-hint`} className="text-xs text-muted-foreground">
+            At least 5 characters.
+          </p>
           <Textarea
             id={reasonId}
             maxLength={500}
@@ -109,9 +129,6 @@ export function TransferOwnerDialog({
               errors.reason ? `${reasonId}-hint ${reasonId}-error` : `${reasonId}-hint`
             }
           />
-          <p id={`${reasonId}-hint`} className="text-xs text-muted-foreground">
-            At least 5 characters.
-          </p>
           <FieldError id={`${reasonId}-error`} message={errors.reason} />
         </div>
         {submitError ? (
@@ -132,10 +149,7 @@ export function TransferOwnerDialog({
   );
 }
 
-/** Whether the transfer control may be offered: the server must allow it and the employee list must be readable. */
-export function canOfferTransfer(customer: CustomerDetail, user: CurrentUser): boolean {
-  return (
-    customer.allowedActions.includes("transfer_owner") &&
-    hasPermission(user, permissionKey("employees", "view"))
-  );
+/** Offered whenever the server's allowedActions include transfer_owner (no employees.view needed, D-067). */
+export function canOfferTransfer(customer: CustomerDetail): boolean {
+  return customer.allowedActions.includes("transfer_owner");
 }
