@@ -64,7 +64,7 @@ function DashboardSections({ summary }: { summary: DashboardSummary }) {
       <p className="text-xs text-muted-foreground">
         Updated <time dateTime={summary.generatedAt}>{formatDateTime(summary.generatedAt)}</time>
       </p>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         {team ? <TeamSummary team={team} /> : null}
         {recentActivity ? <RecentActivity items={recentActivity.items} /> : null}
       </div>
