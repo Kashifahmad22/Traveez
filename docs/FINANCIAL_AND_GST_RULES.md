@@ -146,3 +146,20 @@ Legal business name, trade name, GSTIN(s) with state and registration type, regi
 11. If the registration is composition or the turnover is below threshold: bill of supply vs tax invoice, and what the quotation should show.
 12. Supplier GST: which supplier invoices (hotels, transporters, DMCs) are eligible for ITC under the chosen model, and what documentation the CA needs from the system.
 13. Required invoice fields and layout (sole proprietor name vs trade name, SAC per line, declaration text for the 5% scheme).
+
+## 10. Implementation status (ORC-005, D-054)
+
+- Engine and data model implement §1, §2, §3 (as PENDING_CA seeds), §4, §5 (steps 1–6, 8, 9 and the target-price mode) and §5a. Quotation persistence (§5b approvals) and §6 receipts/TCS amounts are later phases.
+- Every seeded TaxRule is **PENDING_CA**. Previews using them are flagged `estimate: true`. No API or seed can approve a rule except the owner recording the CA's approval; the system does not verify CA credentials.
+- `productionInvoicingEnabled` is blocked by a database trigger until a reviewed migration removes it after CA sign-off.
+
+### Decisions still requiring the CA (engineering choices made provisionally)
+1. Every seeded rule (codes, SAC, rates, supply models, categories, valuation, place-of-supply method, ITC policy) — §9 Q2, Q3, Q12.
+2. Rounding: half away from zero, per line and per component, CGST and SGST rounded separately (a CGST+SGST total can differ from IGST by 1 paisa); invoice round-off is `NONE` only — §9 Q7.
+3. Place of supply when the customer state is unknown (engine defaults to the agency state and warns), hotel accommodation by property location, outbound and foreign-tourist packages (not seeded) — §9 Q4, Q10.
+4. Hotel slab ITC: the hotel slab rules are seeded with ITC `NONE` for every slab (the >₹7,500 slab may allow ITC) — §9 Q12.
+5. Air ticketing: only the domestic Rule 32(3) deemed value is seeded; international fares and the service-fee election need data from the CA — §2 D.
+6. Standalone activities and other services: no customer rule seeded (previews fail with `tax_rule_missing` until one is approved).
+7. TCS: base (with or without GST), timing on advances and the pre-1-April-2026 thresholds; only the 2% s.394 rule is seeded and quotations show it as a notice only — §9 Q5, Q8.
+8. Default supply model: none is set; the organisation must choose (with the CA) — §9 Q2.
+9. Markup on landed cost including non-creditable supplier tax, and treatment of supplier tax under each model — §9 Q12.
