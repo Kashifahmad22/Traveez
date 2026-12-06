@@ -13,6 +13,8 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/.turbo/**",
       "**/generated/**",
+      // Claude Code skills; third-party ones are vendored byte-for-byte (hashes in skills-lock.json).
+      ".claude/skills/**",
     ],
   },
   js.configs.recommended,
