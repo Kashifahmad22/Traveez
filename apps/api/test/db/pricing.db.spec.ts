@@ -4,7 +4,11 @@
  * database integrity triggers.
  */
 import type { INestApplication } from "@nestjs/common";
-import { costingPricingViewSchema, costingWithMarginsPricingViewSchema } from "@ghar/contracts";
+import {
+  costingWithMarginsPricingViewSchema,
+  SELLING_SIDE_KEY_PATTERN,
+  supplierCostPricingViewSchema,
+} from "@ghar/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../../src/generated/prisma/client";
 import { fingerprint } from "../authz/support/world";
@@ -20,6 +24,13 @@ let costOnly: Browser; // quotations.create + sensitive.supplier_costs
 let withMargins: Browser; // + sensitive.margins
 let noCosts: Browser; // quotations.create only
 let gstEditor: Browser; // gst.view + gst.edit
+let currentRegistration = "";
+const keysOf = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.flatMap(keysOf)
+    : v && typeof v === "object"
+      ? Object.entries(v).flatMap(([k, x]) => [k, ...keysOf(x)])
+      : [];
 const reason = "ORC-005 pricing test";
 
 const goaLines = [
@@ -117,11 +128,12 @@ describe("pricing preview: preconditions and authorization", () => {
       gstin: "07ABCDE1234F1Z5",
       stateCode: "07",
       registrationType: "REGULAR",
-      effectiveFrom: "2025-04-01",
+      effectiveFrom: "2026-04-01",
       isDefault: true,
       reason,
     });
     expect(reg.status).toBe(201);
+    currentRegistration = reg.body.id as string;
     const noModel = await preview(owner, goa({ supplyModel: undefined }));
     expect(fieldCodes(noModel.body)).toEqual(["supply_model_missing"]);
   });
@@ -134,11 +146,16 @@ describe("pricing preview: preconditions and authorization", () => {
     expect(anon.status).toBe(403);
     expect(anon.body.requiredPermission).toBe("quotations.create");
 
+    // Without sensitive.margins: the cost side only. Selling price, tax and totals would reveal the
+    // margin exactly (margin = sellExTax − landedCost), so none of them is returned.
     const cost = await preview(costOnly, goa());
     expect(cost.status).toBe(200);
-    expect(costingPricingViewSchema.safeParse(cost.body).success).toBe(true);
-    expect(JSON.stringify(cost.body)).not.toMatch(/"(markup|margin)(Paise|Bps)"/);
+    expect(supplierCostPricingViewSchema.safeParse(cost.body).success).toBe(true);
+    expect(keysOf(cost.body).filter((k) => SELLING_SIDE_KEY_PATTERN.test(k))).toEqual([]);
     expect(cost.body.totals.landedCostPaise).toBe("4000000");
+    const text = JSON.stringify(cost.body);
+    for (const sellingValue of ["4600000", "4830000", "230000"])
+      expect(text).not.toContain(`"${sellingValue}"`);
 
     const full = await preview(withMargins, goa());
     expect(costingWithMarginsPricingViewSchema.safeParse(full.body).success).toBe(true);
@@ -181,6 +198,39 @@ describe("pricing preview: preconditions and authorization", () => {
       "SUP_HOTEL_ROOM",
     ]);
     expect(JSON.stringify(r.body)).not.toMatch(/"[A-Za-z]+(Paise|Minor)":-?\d/);
+  });
+
+  it("the audience is never chosen by the request: an extra view flag is rejected", async () => {
+    const r = await preview(costOnly, { ...goa(), view: "costingWithMargins" });
+    expect(r.status).toBe(400);
+  });
+
+  it("possible supplier credit is UNCONFIRMED and stays in landed cost (no CA approval, no invoice)", async () => {
+    const r = await preview(withMargins, {
+      quoteDate: "2026-12-06",
+      supplyModel: "TOUR_PACKAGE_WITH_ITC",
+      customer: { stateCode: "07", gstin: null },
+      lines: [
+        {
+          id: "cab",
+          category: "TRANSPORT",
+          quantity: 1,
+          unitCost: { currency: "INR", amountMinor: "1000000" },
+          supplierTaxRuleCode: "SUP_CAB_18",
+          markup: { kind: "bps", bps: 1000 },
+        },
+      ],
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.lines[0]).toMatchObject({
+      supplierTaxPaise: "180000",
+      supplierTaxInLandedCostPaise: "180000",
+      potentialItcPaise: "180000",
+      landedCostPaise: "1180000",
+      itc: { status: "UNCONFIRMED" },
+    });
+    expect(r.body.lines[0].itc.conditions).toContain("CA_APPROVAL_PENDING");
+    expect(r.body.warnings).toContainEqual({ code: "ITC_UNCONFIRMED", lineId: "cab" });
   });
 
   it("writes nothing to the database, and repeats byte-for-byte", async () => {
@@ -256,6 +306,137 @@ describe("pricing preview: preconditions and authorization", () => {
         ?.status,
     ).toBe("APPROVED");
     expect(resolved.body.estimate).toBe(true); // supplier rules are still pending
+  });
+});
+
+describe("GST registration periods", () => {
+  const reg = (b: Record<string, unknown>) =>
+    owner.post("/api/v1/gst-registrations", {
+      registrationType: "REGULAR",
+      isDefault: true,
+      effectiveTo: null,
+      reason,
+      ...b,
+    });
+  const agency = async (quoteDate: string) => {
+    const r = await preview(withMargins, goa({ quoteDate }));
+    return r.status === 200
+      ? [r.body.snapshot.agencyStateCode, r.body.snapshot.gstRegistrationId]
+      : fieldCodes(r.body);
+  };
+
+  it("past, current and future default periods; historical lookup by quote date", async () => {
+    const past = await reg({
+      gstin: "29ABCDE1234F1Z5",
+      stateCode: "29",
+      effectiveFrom: "2025-09-22",
+      effectiveTo: "2026-03-31",
+    });
+    expect(past.status).toBe(201);
+    // A future default overlaps the open-ended current one…
+    const early = await reg({
+      gstin: "27ABCDE1234F1Z5",
+      stateCode: "27",
+      effectiveFrom: "2027-04-01",
+    });
+    expect(fieldCodes(early.body)).toEqual(["default_period_overlap"]);
+    // …until the current one is ended.
+    const end = await owner.post(`/api/v1/gst-registrations/${currentRegistration}/end`, {
+      effectiveTo: "2027-03-31",
+      reason,
+    });
+    expect(end.status).toBe(200);
+    expect(end.body.effectiveTo).toBe("2027-03-31");
+    const future = await reg({
+      gstin: "27ABCDE1234F1Z5",
+      stateCode: "27",
+      effectiveFrom: "2027-04-01",
+    });
+    expect(future.status).toBe(201);
+
+    expect(await agency("2026-03-31")).toEqual(["29", past.body.id]);
+    expect(await agency("2026-04-01")).toEqual(["07", currentRegistration]);
+    expect(await agency("2027-03-31")).toEqual(["07", currentRegistration]);
+    expect(await agency("2027-04-01")).toEqual(["27", future.body.id]);
+    expect(await agency("2025-09-21")).toEqual(["gst_registration_missing"]);
+    // Non-default registrations may overlap anything; they are never used for pricing.
+    expect(
+      (
+        await reg({
+          gstin: "29ZZZZZ9999Z1Z5",
+          stateCode: "29",
+          effectiveFrom: "2025-01-01",
+          isDefault: false,
+        })
+      ).status,
+    ).toBe(201);
+    expect(await agency("2026-12-06")).toEqual(["07", currentRegistration]);
+  });
+
+  it("an ended period cannot be ended again, or before it starts; rows are immutable history", async () => {
+    const again = await owner.post(`/api/v1/gst-registrations/${currentRegistration}/end`, {
+      effectiveTo: "2027-12-31",
+      reason,
+    });
+    expect(fieldCodes(again.body)).toEqual(["already_ended"]);
+    await expect(
+      rawQuery(`UPDATE "GstRegistration" SET "stateCode" = '01' WHERE id = $1`, [
+        currentRegistration,
+      ]),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      rawQuery(`UPDATE "GstRegistration" SET "effectiveTo" = NULL WHERE id = $1`, [
+        currentRegistration,
+      ]),
+    ).rejects.toThrow(/immutable/);
+    await expect(
+      rawQuery(`DELETE FROM "GstRegistration" WHERE id = $1`, [currentRegistration]),
+    ).rejects.toThrow(/cannot be deleted/);
+    await expect(
+      rawQuery(
+        `INSERT INTO "GstRegistration" (id, "organizationId", "stateCode", "registrationType", "effectiveFrom", "isDefault")
+         VALUES (gen_random_uuid(), $1, '07', 'UNREGISTERED', '2027-06-01', true)`,
+        [org],
+      ),
+    ).rejects.toThrow(/overlap/);
+  });
+
+  it("concurrent default registrations for overlapping periods: exactly one wins", async () => {
+    // Open the ground: end the future default so two new defaults can race for 2028.
+    const all = (await owner.get("/api/v1/gst-registrations")).body as {
+      id: string;
+      stateCode: string;
+      effectiveTo: string | null;
+      isDefault: boolean;
+    }[];
+    const open = all.find((g) => g.isDefault && g.effectiveTo === null);
+    await owner.post(`/api/v1/gst-registrations/${open?.id ?? ""}/end`, {
+      effectiveTo: "2027-12-31",
+      reason,
+    });
+    for (let round = 0; round < 3; round++) {
+      const year = 2028 + round * 2;
+      const results = await Promise.all(
+        ["07", "29", "27", "33"].map((stateCode, i) =>
+          reg({
+            gstin: null,
+            stateCode,
+            registrationType: "UNREGISTERED",
+            effectiveFrom: `${year}-0${i + 1}-01`,
+            effectiveTo: `${year + 1}-06-30`,
+          }),
+        ),
+      );
+      expect(results.map((r) => r.status).sort(), `round ${round}`).toEqual([201, 400, 400, 400]);
+      const defaults = await prisma.gstRegistration.count({
+        where: {
+          organizationId: org,
+          isDefault: true,
+          effectiveFrom: { gte: new Date(`${year}-01-01`) },
+        },
+      });
+      expect(defaults).toBe(1);
+    }
   });
 });
 
@@ -336,6 +517,20 @@ describe("exchange rates and TCS", () => {
       }),
     });
     expect(fieldCodes(unused.body)).toEqual(["fx_rate_unused"]);
+    const pin = v1.body.snapshot.fx[0];
+    for (const bad of [
+      [pin, pin], // duplicate currency
+      [{ ...pin, rateToInr: "0" }],
+      [{ ...pin, rateToInr: "0.00000000" }],
+      [{ ...pin, rateToInr: "-2.45" }],
+      [{ ...pin, rateDate: "2026-12-22" }], // after the quote date
+      [{ ...pin, rateDate: "2026-02-30" }],
+      [{ ...pin, bufferBps: 10_001 }],
+      [{ ...pin, currency: "INR" }],
+    ]) {
+      const r = await preview(owner, thai("2026-12-21", { mode: "PINNED", rates: bad }));
+      expect(r.status, JSON.stringify(bad)).toBe(400);
+    }
   });
 
   it("TCS is a notice, never an amount; the rule is picked by date (T6)", async () => {
@@ -363,6 +558,44 @@ describe("exchange rates and TCS", () => {
     });
     const domestic = await preview(owner, { ...thai("2026-12-21"), isOverseasPackage: false });
     expect(domestic.body.tcs.status).toBe("NOT_APPLICABLE");
+  });
+
+  it("estimate covers every pending rule used (including TCS); the hash covers TCS settings", async () => {
+    // The hotel line's customer rule is APPROVED (earlier test) and it has no supplier rule, so the
+    // only pending rule left in this calculation is the TCS rule.
+    const overseas = await preview(owner, thai("2026-12-21"));
+    expect(
+      overseas.body.snapshot.rules.map((r: { code: string; status: string }) => [r.code, r.status]),
+    ).toEqual([
+      ["GST_TOUR_PKG_5", "APPROVED"],
+      ["TCS_OVERSEAS_PKG", "PENDING_CA"],
+    ]);
+    expect(overseas.body.estimate).toBe(true);
+    const domestic = await preview(owner, { ...thai("2026-12-21"), isOverseasPackage: false });
+    expect(domestic.body.estimate).toBe(false);
+    expect(domestic.body.warnings).not.toContainEqual({
+      code: "ESTIMATE_RULES_NOT_APPROVED",
+      lineId: null,
+    });
+
+    const s = await withMargins.get("/api/v1/financial-settings");
+    const toggle = (tcsEnabled: boolean, version: number) =>
+      withMargins.put("/api/v1/financial-settings", {
+        defaultSupplyModel: s.body.defaultSupplyModel,
+        fxBufferBps: s.body.fxBufferBps,
+        taxPresentation: s.body.taxPresentation,
+        allowForeignQuoteCurrency: s.body.allowForeignQuoteCurrency,
+        invoiceRoundOff: s.body.invoiceRoundOff,
+        tcsEnabled,
+        expectedVersion: version,
+        reason,
+      });
+    const off = await toggle(false, s.body.version);
+    const disabled = await preview(owner, thai("2026-12-21"));
+    expect(disabled.body.tcs.status).toBe("DISABLED");
+    expect(disabled.body.estimate).toBe(false);
+    expect(disabled.body.snapshot.inputHash).not.toBe(overseas.body.snapshot.inputHash);
+    await toggle(true, off.body.version);
   });
 });
 

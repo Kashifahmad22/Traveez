@@ -408,6 +408,15 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
         }),
       [{ action: "GST_REGISTRATION_CREATED" }],
     );
+    await audited(
+      "POST /gst-registrations/:id/end",
+      () =>
+        send(o(), "post", `/api/v1/gst-registrations/${w.A.gstRegistration}/end`, {
+          effectiveTo: "2026-12-31",
+          reason,
+        }),
+      [{ action: "GST_REGISTRATION_ENDED", entityId: w.A.gstRegistration, diff: true }],
+    );
     const settings = await o().get("/api/v1/financial-settings");
     await audited(
       "PUT /financial-settings",

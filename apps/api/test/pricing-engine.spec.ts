@@ -7,6 +7,7 @@ import { allocate, parseRate } from "@ghar/money";
 import {
   customerPricingViewSchema,
   PRICING_INTERNAL_KEY_PATTERN,
+  SELLING_SIDE_KEY_PATTERN,
   salesPricingViewSchema,
 } from "@ghar/contracts";
 import fc from "fast-check";
@@ -14,6 +15,8 @@ import { describe, expect, it } from "vitest";
 import {
   calculate,
   type EngineInput,
+  grandTotalAtRatio,
+  TARGET_RATIO_SCALE,
   type EngineLine,
   PricingError,
   type ResolvedFx,
@@ -21,8 +24,8 @@ import {
 } from "../src/pricing/engine";
 import { buildSnapshot, canonicalJson } from "../src/pricing/snapshot";
 import {
-  toCostingView,
   toCostingWithMarginsView,
+  toSupplierCostView,
   toCustomerView,
   toSalesView,
 } from "../src/pricing/views";
@@ -170,8 +173,9 @@ describe("worked examples (FINANCIAL §7b)", () => {
     expect(hotel).toMatchObject({
       netCostPaise: 2_285_714n, // 24,000 / 1.05
       supplierTaxPaise: 114_286n,
-      creditableSupplierTaxPaise: 0n,
-      nonCreditableSupplierTaxPaise: 114_286n,
+      supplierTaxInLandedCostPaise: 114_286n,
+      potentialItcPaise: 0n,
+      itc: { status: "NOT_ELIGIBLE", conditions: [] },
       landedCostPaise: 2_400_000n,
       markupPaise: 360_000n,
       sellExTaxPaise: 2_760_000n,
@@ -283,7 +287,8 @@ describe("worked examples (FINANCIAL §7b)", () => {
       // GST ≈ 50,000 × 5/105 = 2,380.95 (within one paisa per component)
       const diff = r.totals.customerTaxPaise - 238_095n;
       expect(diff >= -1n && diff <= 2n).toBe(true);
-      expect(r.target).toEqual({ requested: 5_000_000n, achieved: 5_000_000n });
+      expect(r.target).toMatchObject({ requested: 5_000_000n, achieved: 5_000_000n });
+      expect(r.lines[0]?.markupPaise).toBe(customerStateCode === "07" ? 761_904n : 761_905n);
       expect(r.warnings).toEqual([]);
     }
   });
@@ -332,23 +337,67 @@ describe("worked examples (FINANCIAL §7b)", () => {
 });
 
 describe("supplier tax and input tax credit", () => {
-  it("is creditable only when both the supplier rule and the customer treatment allow ITC", () => {
-    const one = (customerRule: ResolvedRule, supplierRule: ResolvedRule) =>
+  it("flags can only exclude credit; possible credit is UNCONFIRMED and stays in landed cost", () => {
+    const one = (
+      customerRule: ResolvedRule,
+      supplierRule: ResolvedRule,
+      propertyStateCode?: string,
+    ) =>
       calculate(
         input({
-          lines: [line({ id: "x", unitCostMinor: 1_000_000n, supplierRule, customerRule })],
+          lines: [
+            line({
+              id: "x",
+              unitCostMinor: 1_000_000n,
+              supplierRule,
+              customerRule,
+              propertyStateCode,
+            }),
+          ],
         }),
-      ).lines[0];
-    expect(one(R.PKG_WITH_ITC, R.SUP_18_ITC)).toMatchObject({
+      );
+    const both = one(R.PKG_WITH_ITC, R.SUP_18_ITC);
+    expect(both.lines[0]).toMatchObject({
       supplierTaxPaise: 180_000n,
-      creditableSupplierTaxPaise: 180_000n,
-      landedCostPaise: 1_000_000n,
+      supplierTaxInLandedCostPaise: 180_000n,
+      potentialItcPaise: 180_000n,
+      landedCostPaise: 1_180_000n, // not reduced: credit is not confirmed
+      itc: {
+        status: "UNCONFIRMED",
+        conditions: [
+          "CA_APPROVAL_PENDING",
+          "SUPPLIER_TAX_INVOICE_UNVERIFIED",
+          "SUPPLIER_RETURN_FILING_UNVERIFIED",
+          "SUPPLIER_STATE_UNVERIFIED",
+          "BLOCKED_CREDIT_NOT_REVIEWED",
+        ],
+      },
     });
-    expect(one(R.PKG_NO_ITC, R.SUP_18_ITC)).toMatchObject({
-      creditableSupplierTaxPaise: 0n,
-      landedCostPaise: 1_180_000n,
+    expect(both.warnings).toContainEqual({ code: "ITC_UNCONFIRMED", lineId: "x" });
+    // Approved rules remove only the CA condition; it is still UNCONFIRMED (no invoice yet).
+    const approved = one(
+      { ...R.PKG_WITH_ITC, status: "APPROVED" },
+      { ...R.SUP_18_ITC, status: "APPROVED" },
+      "29",
+    ).lines[0];
+    expect(approved?.itc).toEqual({
+      status: "UNCONFIRMED",
+      conditions: [
+        "SUPPLIER_TAX_INVOICE_UNVERIFIED",
+        "SUPPLIER_RETURN_FILING_UNVERIFIED",
+        "SUPPLIER_STATE_DIFFERS_FROM_REGISTRATION",
+        "BLOCKED_CREDIT_NOT_REVIEWED",
+      ],
     });
-    expect(one(R.PKG_WITH_ITC, R.SUP_5)).toMatchObject({ creditableSupplierTaxPaise: 0n });
+    expect(approved?.landedCostPaise).toBe(1_180_000n);
+    expect(one(R.PKG_NO_ITC, R.SUP_18_ITC).lines[0]).toMatchObject({
+      potentialItcPaise: 0n,
+      itc: { status: "NOT_ELIGIBLE", conditions: [] },
+    });
+    expect(one(R.PKG_WITH_ITC, R.SUP_5).lines[0]?.itc.status).toBe("NOT_ELIGIBLE");
+    expect(
+      calculate(input({ lines: [line({ id: "x", unitCostMinor: 1n })] })).lines[0]?.itc.status,
+    ).toBe("NOT_APPLICABLE");
   });
 
   it("tax-inclusive slab prices pick the slab from the net tariff", () => {
@@ -437,8 +486,61 @@ describe("discounts and margins", () => {
       }),
     );
     expect(r.totals.grandTotalPaise).toBe(1_000_000n);
+    expect(r.target?.ratioPpb !== undefined && r.target.ratioPpb < 0n).toBe(true);
     expect(r.totals.marginPaise < 0n).toBe(true);
     expect(r.warnings.map((w) => w.code)).toContain("SELLING_BELOW_COST");
+  });
+
+  it("a target of zero sells at zero; a target needs cost and monotone slabs", () => {
+    const zero = calculate(
+      input({ targetGrandTotalPaise: 0n, lines: [line({ id: "x", unitCostMinor: 2_000_000n })] }),
+    );
+    expect(zero.totals.grandTotalPaise).toBe(0n);
+    expect(zero.target !== null && zero.target.ratioPpb < 0n).toBe(true);
+    expect(zero.totals.sellExTaxPaise).toBe(0n);
+    expect(
+      errorCode(() =>
+        calculate(
+          input({ targetGrandTotalPaise: 100n, lines: [line({ id: "x", unitCostMinor: 0n })] }),
+        ),
+      ),
+    ).toBe("target_needs_cost@targetGrandTotalPaise");
+    const odd = rule({
+      code: "ODD_SLAB",
+      side: "CUSTOMER",
+      valuationMethod: "TARIFF_SLAB",
+      conditions: {
+        tariffSlabs: [
+          { upToPaise: "100000", rateBps: 1800 },
+          { upToPaise: null, rateBps: 500 },
+        ],
+      },
+    });
+    expect(
+      errorCode(() =>
+        calculate(
+          input({
+            targetGrandTotalPaise: 100_000n,
+            lines: [line({ id: "x", unitCostMinor: 1n, customerRule: odd, unitDays: 1 })],
+          }),
+        ),
+      ),
+    ).toBe("target_not_supported@lines.0.category");
+  });
+
+  it("a slab jump makes the exact target unreachable: the result says so and stays below it", () => {
+    // Hotel at ₹7,500 → 5%, at ₹7,500.01 → 18%: totals between ₹7,875 and ₹8,850 cannot occur.
+    const r = calculate(
+      input({
+        supplyModel: "STANDALONE_SERVICES",
+        targetGrandTotalPaise: 800_000n,
+        lines: [
+          line({ id: "h", unitCostMinor: 700_000n, customerRule: R.HOTEL_SLAB, unitDays: 1 }),
+        ],
+      }),
+    );
+    expect(r.totals.grandTotalPaise).toBe(787_500n);
+    expect(r.warnings.map((w) => w.code)).toContain("TARGET_NOT_EXACT");
   });
 });
 
@@ -499,7 +601,9 @@ describe("determinism, snapshot and audiences", () => {
       quoteDate: "2026-12-06",
       supplyModel: i.supplyModel,
       agencyStateCode: i.agencyStateCode,
+      gstRegistrationId: "0193a9f2-6c1e-7b3a-9f00-0000000000ff",
       customerStateCode: i.customerStateCode,
+      tcs: { status: "NOT_APPLICABLE", ruleCode: null, rateBps: null },
       result: calculate(i),
       extraRules: rules,
       request: { lines: i.lines.map((l) => ({ id: l.id, cost: l.unitCostMinor })) },
@@ -544,11 +648,18 @@ describe("determinism, snapshot and audiences", () => {
           : [];
     for (const view of [toSalesView(r, tcs, true), toCustomerView(r, tcs, true)])
       expect(keys(view).filter((k) => PRICING_INTERNAL_KEY_PATTERN.test(k))).toEqual([]);
-    expect(salesPricingViewSchema.safeParse(toCostingView(r, tcs, snap(i))).success).toBe(false);
+    expect(salesPricingViewSchema.safeParse(toSupplierCostView(r, snap(i))).success).toBe(false);
     expect(customerPricingViewSchema.safeParse(toSalesView(r, tcs, true)).success).toBe(false);
-    const costing = keys(toCostingView(r, tcs, snap(i)));
+    // Without sensitive.margins: the cost side only. No selling-side key, and none of the
+    // selling-side VALUES appears anywhere, so the margin cannot be computed from the response.
+    const costView = toSupplierCostView(r, snap(i));
+    const costing = keys(costView);
     expect(costing).toContain("landedCostPaise");
-    expect(costing.filter((k) => /^(markup|margin)(Paise|Bps)$/.test(k))).toEqual([]);
+    expect(costing.filter((k) => SELLING_SIDE_KEY_PATTERN.test(k))).toEqual([]);
+    const text = JSON.stringify(costView);
+    // (Margin itself is not checked by value: here it coincidentally equals a unit cost.)
+    for (const v of [r.totals.sellExTaxPaise, r.totals.grandTotalPaise, r.totals.customerTaxPaise])
+      expect(text).not.toContain(`"${v}"`);
     expect(keys(toCostingWithMarginsView(r, tcs, snap(i)))).toContain("marginBps");
     // Every amount on the wire is an integer string.
     const json = JSON.stringify(toCostingWithMarginsView(r, tcs, snap(i)));
@@ -603,10 +714,9 @@ describe("invariants (property-based)", () => {
           );
           for (const l of r.lines) {
             expect(l.sellExTaxPaise >= 0n).toBe(true);
-            expect(l.creditableSupplierTaxPaise + l.nonCreditableSupplierTaxPaise).toBe(
-              l.supplierTaxPaise,
-            );
-            expect(l.landedCostPaise).toBe(l.netCostPaise + l.nonCreditableSupplierTaxPaise);
+            expect(l.supplierTaxInLandedCostPaise).toBe(l.supplierTaxPaise);
+            expect(l.potentialItcPaise <= l.supplierTaxPaise).toBe(true);
+            expect(l.landedCostPaise).toBe(l.netCostPaise + l.supplierTaxPaise);
             expect(l.listPricePaise - l.lineDiscountPaise - l.quoteDiscountPaise).toBe(
               l.sellExTaxPaise,
             );
@@ -621,6 +731,55 @@ describe("invariants (property-based)", () => {
         },
       ),
       { numRuns: 200 },
+    );
+  });
+});
+
+describe("target solver guarantee (property-based)", () => {
+  const arb = fc.record({
+    lines: fc.array(
+      fc.record({
+        cost: fc.bigInt({ min: 1n, max: 10n ** 8n }),
+        rule: fc.constantFrom(R.PKG_NO_ITC, R.PKG_WITH_ITC, R.HOTEL_SLAB, R.AIR_DOM, R.REIMBURSED),
+        unitDays: fc.integer({ min: 1, max: 30 }),
+      }),
+      { minLength: 1, maxLength: 5 },
+    ),
+    state: fc.constantFrom("07", "29"),
+    // Targets from 0 up to well above cost, including below-cost targets.
+    factor: fc.integer({ min: 0, max: 30_000 }),
+  });
+
+  it("F(ratio) never decreases, the answer never exceeds the target, and one step more does", () => {
+    fc.assert(
+      fc.property(
+        arb,
+        fc.bigInt({ min: -TARGET_RATIO_SCALE, max: 3n * TARGET_RATIO_SCALE }),
+        (a, probe) => {
+          const lines = a.lines.map((l, i) =>
+            line({
+              id: `l${i}`,
+              unitCostMinor: l.cost,
+              customerRule: l.rule,
+              unitDays: l.unitDays,
+            }),
+          );
+          const landed = lines.reduce((x, l) => x + l.unitCostMinor, 0n);
+          const target = (landed * BigInt(a.factor)) / 10_000n;
+          const i = input({ lines, customerStateCode: a.state, targetGrandTotalPaise: target });
+          // Monotone: a larger ratio never gives a smaller total.
+          expect(grandTotalAtRatio(i, probe) <= grandTotalAtRatio(i, probe + 1n)).toBe(true);
+          const r = calculate(i);
+          const ratio = r.target?.ratioPpb ?? 0n;
+          expect(r.totals.grandTotalPaise <= target).toBe(true);
+          expect(r.totals.grandTotalPaise).toBe(grandTotalAtRatio(i, ratio));
+          expect(grandTotalAtRatio(i, ratio + 1n) > target).toBe(true);
+          expect(r.warnings.some((w) => w.code === "TARGET_NOT_EXACT")).toBe(
+            r.totals.grandTotalPaise !== target,
+          );
+        },
+      ),
+      { numRuns: 150 },
     );
   });
 });

@@ -17,7 +17,8 @@ export type Guard =
   | { kind: "permission"; permission: PermissionKey };
 
 /** Which record a route's `:id` refers to. */
-export type IdKind = "employee" | "department" | "template" | "assignment" | "audit" | "taxRule";
+export type IdKind =
+  "employee" | "department" | "template" | "assignment" | "audit" | "taxRule" | "gstRegistration";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -296,6 +297,10 @@ export const ROUTES: readonly RouteSpec[] = [
       isDefault: false,
       reason,
     }),
+  }),
+  route("POST", "/gst-registrations/:id/end", P("gst.edit"), {
+    idKind: "gstRegistration",
+    body: () => ({ effectiveTo: "2027-12-31", reason }),
   }),
   route("GET", "/financial-settings", P("settings.view")),
   route("PUT", "/financial-settings", P("settings.edit"), {

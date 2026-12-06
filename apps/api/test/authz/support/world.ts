@@ -57,6 +57,8 @@ export interface OrgRecords {
   audit: string;
   /** A PENDING_CA tax rule created through the API. */
   taxRule: string;
+  /** An open-ended, non-default GST registration created through the API. */
+  gstRegistration: string;
 }
 
 export interface World {
@@ -197,6 +199,16 @@ async function buildRecords(
     throw new Error(`tax rule failed: ${tr.status} ${JSON.stringify(tr.body)}`);
   const sub = await owner.post(`/api/v1/tax-rules/${tr.body.id as string}/submit`, { reason });
   if (sub.status !== 200) throw new Error(`tax rule submit failed: ${sub.status}`);
+  const gst = await owner.post("/api/v1/gst-registrations", {
+    gstin: null,
+    stateCode: "07",
+    registrationType: "UNREGISTERED",
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    isDefault: false,
+    reason,
+  });
+  if (gst.status !== 201) throw new Error(`registration failed: ${gst.status}`);
   const audit = await prisma.auditLog.findFirstOrThrow({
     where: { organizationId: org, action: "ASSIGNMENT_CREATED" },
   });
@@ -211,6 +223,7 @@ async function buildRecords(
     assignment: a.body.id as string,
     audit: audit.id,
     taxRule: tr.body.id as string,
+    gstRegistration: gst.body.id as string,
   };
 }
 
