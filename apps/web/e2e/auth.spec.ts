@@ -111,7 +111,11 @@ test("c. a reload keeps the session", async () => {
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 
   await page.getByRole("button", { name: "Account menu" }).click();
-  await expect(page.getByText(OWNER_EMAIL.toLowerCase(), { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("menu", { name: "Account menu" }).getByText(OWNER_EMAIL.toLowerCase(), {
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
 });
 
