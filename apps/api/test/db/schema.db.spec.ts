@@ -30,7 +30,12 @@ describe("migrations", () => {
 describe("seed", () => {
   it("is idempotent and never creates a password", async () => {
     const first = await seed(prisma);
-    expect(first.created).toEqual({ organization: true, departments: 6, templates: 6 });
+    expect(first.created).toEqual({
+      organization: true,
+      departments: 6,
+      templates: 6,
+      taxRules: 12,
+    });
     expect(first.activationUrl).toMatch(
       /^http:\/\/localhost:5173\/activate#token=[A-Za-z0-9_-]{43}$/,
     );
@@ -45,7 +50,12 @@ describe("seed", () => {
     });
     const before = await counts();
     const second = await seed(prisma);
-    expect(second.created).toEqual({ organization: false, departments: 0, templates: 0 });
+    expect(second.created).toEqual({
+      organization: false,
+      departments: 0,
+      templates: 0,
+      taxRules: 0,
+    });
     expect(second.activationUrl).toBeUndefined();
     expect(await counts()).toEqual(before);
 

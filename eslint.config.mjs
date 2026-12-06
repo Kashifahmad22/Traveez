@@ -30,4 +30,28 @@ export default tseslint.config(
       "@typescript-eslint/consistent-type-imports": "error",
     },
   },
+  {
+    // ORC-005 (D-054): money, pricing and tax code is integer-only. No Math.* rounding, no
+    // fractional literals, no parseFloat: use bigint and the packages/money helpers.
+    files: [
+      "packages/money/src/**/*.ts",
+      "apps/api/src/pricing/**/*.ts",
+      "apps/api/src/pricing-data/**/*.ts",
+    ],
+    ignores: ["**/*.test.ts"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        { object: "Math", message: "No floating-point maths in money paths; use bigint helpers." },
+        { object: "Number", property: "parseFloat", message: "No floats in money paths." },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Literal[raw=/^[0-9_]*\\.[0-9]/]",
+          message: "No fractional number literals in money paths; use bps or minor units.",
+        },
+      ],
+    },
+  },
 );

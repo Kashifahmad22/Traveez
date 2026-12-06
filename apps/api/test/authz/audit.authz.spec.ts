@@ -11,7 +11,7 @@ import type { Response } from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createEmployee, g, login, PASSWORD } from "../db/support/fixtures";
 import type { Browser } from "../db/support/http";
-import { ROUTES, routeKey, urlFor, verb } from "./support/route-matrix";
+import { ROUTES, routeKey, sampleTaxRule, urlFor, verb } from "./support/route-matrix";
 import { allKeys, buildWorld, type World } from "./support/world";
 
 let w: World;
@@ -338,6 +338,119 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
         }),
       Array.from({ length: movable }, () => ({ action: "ASSIGNMENT_TRANSFERRED" })),
     );
+  });
+
+  it("ORC-005: tax rules, FX, registrations, settings audited; the pricing preview writes nothing", async () => {
+    const draft = await audited(
+      "POST /tax-rules",
+      () => send(o(), "post", "/api/v1/tax-rules", { ...sampleTaxRule(), code: "AUDIT_RULE" }),
+      [{ action: "TAX_RULE_CREATED" }],
+    );
+    const id = draft.body.id as string;
+    await audited(
+      "PATCH /tax-rules/:id",
+      () =>
+        send(o(), "patch", `/api/v1/tax-rules/${id}`, {
+          ...sampleTaxRule(),
+          code: "AUDIT_RULE",
+          rateBps: 1200,
+        }),
+      [{ action: "TAX_RULE_UPDATED", entityId: id, diff: true }],
+    );
+    await audited(
+      "POST /tax-rules/:id/submit",
+      () => send(o(), "post", `/api/v1/tax-rules/${id}/submit`, { reason }),
+      [{ action: "TAX_RULE_SUBMITTED", entityId: id, diff: true }],
+    );
+    const approved = await audited(
+      "POST /tax-rules/:id/approve",
+      () =>
+        send(o(), "post", `/api/v1/tax-rules/${id}/approve`, {
+          caName: "Audit CA",
+          caMembershipNumber: "123456",
+          caApprovalDate: "2026-12-01",
+          caApprovalReference: "Letter AUD-1",
+        }),
+      [{ action: "TAX_RULE_APPROVED", entityId: id, diff: true }],
+    );
+    expect(approved.body.caApproval).toMatchObject({
+      caName: "Audit CA",
+      recordedByUserId: w.A.owner.userId,
+      credentialsVerifiedBySystem: false,
+    });
+    await audited(
+      "POST /tax-rules/:id/retire",
+      () =>
+        send(o(), "post", `/api/v1/tax-rules/${id}/retire`, { effectiveTo: "2026-12-31", reason }),
+      [{ action: "TAX_RULE_RETIRED", entityId: id, diff: true }],
+    );
+    await audited(
+      "POST /exchange-rates",
+      () =>
+        send(o(), "post", "/api/v1/exchange-rates", {
+          currency: "THB",
+          rateToInr: "2.45",
+          rateDate: "2026-12-01",
+          source: "MANUAL",
+        }),
+      [{ action: "EXCHANGE_RATE_CREATED" }],
+    );
+    await audited(
+      "POST /gst-registrations",
+      () =>
+        send(o(), "post", "/api/v1/gst-registrations", {
+          gstin: "07ABCDE1234F1Z5",
+          stateCode: "07",
+          registrationType: "REGULAR",
+          effectiveFrom: "2026-01-01",
+          isDefault: true,
+          reason,
+        }),
+      [{ action: "GST_REGISTRATION_CREATED" }],
+    );
+    const settings = await o().get("/api/v1/financial-settings");
+    await audited(
+      "PUT /financial-settings",
+      () =>
+        send(o(), "put", "/api/v1/financial-settings", {
+          defaultSupplyModel: "TOUR_PACKAGE_NO_ITC",
+          fxBufferBps: 150,
+          taxPresentation: "SEPARATE_TAX_LINES",
+          allowForeignQuoteCurrency: false,
+          tcsEnabled: true,
+          invoiceRoundOff: "NONE",
+          marginFloorBps: 800,
+          expectedVersion: settings.body.version,
+          reason,
+        }),
+      [{ action: "FINANCIAL_SETTINGS_UPDATED", diff: true }],
+    );
+    const preview = await audited(
+      "POST /pricing/preview",
+      () =>
+        send(o(), "post", "/api/v1/pricing/preview", {
+          quoteDate: "2026-12-06",
+          lines: [
+            {
+              id: "hotel",
+              category: "HOTEL",
+              quantity: 2,
+              unitCost: { currency: "THB", amountMinor: "350000" },
+              markup: { kind: "bps", bps: 1500 },
+            },
+          ],
+        }),
+      [],
+    );
+    expect(preview.body.snapshot.fx).toEqual([
+      {
+        currency: "THB",
+        rateToInr: "2.45000000",
+        rateDate: "2026-12-01",
+        source: "MANUAL",
+        bufferBps: 150,
+      },
+    ]);
   });
 
   it("covers every unsafe admin route of the matrix", () => {
