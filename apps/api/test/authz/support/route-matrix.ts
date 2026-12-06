@@ -1,0 +1,257 @@
+/**
+ * ORC-004 route matrix: the single, reviewed statement of how every API route is guarded.
+ *
+ * `inventory.authz.spec.ts` compares this table with the routes the real application registers, so
+ * adding a route, removing one, or changing its guard, permission or pending-session allowance
+ * fails the suite until this table (and therefore the security review) is updated.
+ *
+ * Each entry also carries a valid sample request, so the matrix tests reach the guard and the
+ * service-level checks with well-formed input (a 400 from validation would hide an authz bug).
+ */
+import type { PermissionKey } from "@ghar/contracts";
+
+export type Guard =
+  | { kind: "public" }
+  | { kind: "authenticated" }
+  | { kind: "owner" }
+  | { kind: "permission"; permission: PermissionKey };
+
+/** Which record a route's `:id` refers to. */
+export type IdKind = "employee" | "department" | "template" | "assignment" | "audit";
+
+/** Ids a sample request may reference inside its body or query (always in the caller's org). */
+export interface SampleRefs {
+  employee: string;
+  otherEmployee: string;
+  department: string;
+  otherDepartment: string;
+  template: string;
+  resourceId: string;
+}
+
+/**
+ * How a logged-in employee holding NO grants is treated:
+ * - "denied": 403 FORBIDDEN (by the guard, or by the service for `<module>.assign` routes)
+ * - "self": self-service route open to every authenticated user (own session, own account)
+ */
+export type NoGrantOutcome = "denied" | "self";
+
+export interface RouteSpec {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  guard: Guard;
+  /** Accepts a password-only (TOTP pending) session. */
+  allowPending: boolean;
+  idKind?: IdKind;
+  noGrant: NoGrantOutcome;
+  /** Permission the service demands for `authenticated` routes guarded in code. */
+  serviceRequires?: string;
+  query?: (r: SampleRefs) => string;
+  body?: (r: SampleRefs) => unknown;
+}
+
+const reason = "ORC-004 security suite";
+const P = (permission: PermissionKey): Guard => ({ kind: "permission", permission });
+const AUTH: Guard = { kind: "authenticated" };
+const OWNER: Guard = { kind: "owner" };
+const PUBLIC: Guard = { kind: "public" };
+
+const route = (
+  method: RouteSpec["method"],
+  path: string,
+  guard: Guard,
+  extra: Partial<Omit<RouteSpec, "method" | "path" | "guard">> = {},
+): RouteSpec => ({
+  method,
+  path,
+  guard,
+  allowPending: false,
+  noGrant: guard.kind === "public" ? "self" : "denied",
+  ...extra,
+});
+
+export const ROUTES: readonly RouteSpec[] = [
+  // ---- public ----
+  route("GET", "/health", PUBLIC),
+  route("POST", "/auth/login", PUBLIC, {
+    body: () => ({ email: "nobody@ghar.test", password: "irrelevant-password" }),
+  }),
+  route("POST", "/auth/activate", PUBLIC, {
+    body: () => ({ token: "x".repeat(43), password: "a long enough new password" }),
+  }),
+
+  // ---- authenticated self-service ----
+  route("GET", "/me", AUTH, { noGrant: "self" }),
+  route("GET", "/auth/csrf", AUTH, { allowPending: true, noGrant: "self" }),
+  route("POST", "/auth/logout", AUTH, { allowPending: true, noGrant: "self" }),
+  route("POST", "/auth/totp/enroll/start", AUTH, { allowPending: true, noGrant: "self" }),
+  route("POST", "/auth/totp/enroll/confirm", AUTH, {
+    allowPending: true,
+    noGrant: "self",
+    body: () => ({ code: "000000" }),
+  }),
+  route("POST", "/auth/totp/verify", AUTH, {
+    allowPending: true,
+    noGrant: "self",
+    body: () => ({ code: "000000" }),
+  }),
+  route("POST", "/auth/password/change", AUTH, {
+    noGrant: "self",
+    body: () => ({ currentPassword: "wrong password", newPassword: "another long new password" }),
+  }),
+
+  // ---- assignments: authenticated at the guard, `<module>.assign` / `.view` enforced in service ----
+  route("POST", "/assignments", AUTH, {
+    serviceRequires: "hotels.assign",
+    body: (r) => ({ resourceType: "HOTEL", resourceId: r.resourceId, employeeId: r.employee }),
+  }),
+  route("GET", "/assignments", AUTH, {
+    serviceRequires: "hotels.view",
+    query: (r) => `?resourceType=HOTEL&resourceId=${r.resourceId}`,
+  }),
+  route("POST", "/assignments/:id/end", AUTH, {
+    idKind: "assignment",
+    serviceRequires: "hotels.assign",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/assignments/:id/transfer", AUTH, {
+    idKind: "assignment",
+    serviceRequires: "hotels.assign",
+    body: (r) => ({ toEmployeeId: r.otherEmployee, reason }),
+  }),
+  route("POST", "/assignments/bulk-transfer", AUTH, {
+    serviceRequires: "hotels.assign",
+    body: (r) => ({
+      fromEmployeeId: r.employee,
+      toEmployeeId: r.otherEmployee,
+      resourceTypes: ["HOTEL"],
+      reason,
+    }),
+  }),
+
+  // ---- owner only ----
+  route("GET", "/access-review/employees/:id", OWNER, { idKind: "employee" }),
+  route("POST", "/access-review/employees/:id/reviewed", OWNER, {
+    idKind: "employee",
+    body: () => ({ notes: "reviewed" }),
+  }),
+  route("GET", "/audit-logs", OWNER),
+  route("GET", "/audit-logs/:id", OWNER, { idKind: "audit" }),
+  route("POST", "/permission-templates", OWNER, {
+    body: () => ({
+      name: `Matrix template ${Math.random().toString(36).slice(2, 8)}`,
+      grants: [],
+      sensitive: [],
+      maxDiscountBps: 0,
+      reason,
+    }),
+  }),
+  route("PUT", "/permission-templates/:id", OWNER, {
+    idKind: "template",
+    body: () => ({
+      name: `Matrix template ${Math.random().toString(36).slice(2, 8)}`,
+      grants: [],
+      sensitive: [],
+      maxDiscountBps: 0,
+      reason,
+    }),
+  }),
+
+  // ---- departments ----
+  route("GET", "/departments", P("employees.view")),
+  route("POST", "/departments", P("employees.create"), {
+    body: () => ({ name: "Matrix Dept", code: "MATRIX" }),
+  }),
+  route("PATCH", "/departments/:id", P("employees.edit"), {
+    idKind: "department",
+    body: () => ({ name: "Renamed by matrix", reason }),
+  }),
+  route("POST", "/departments/:id/archive", P("employees.edit"), {
+    idKind: "department",
+    body: () => ({ reason }),
+  }),
+  route("GET", "/departments/:id/members", P("employees.view"), { idKind: "department" }),
+
+  // ---- employees ----
+  route("GET", "/employees", P("employees.view")),
+  route("POST", "/employees/invite", P("employees.create"), {
+    body: (r) => ({
+      name: "Matrix Invitee",
+      email: `matrix-${Math.random().toString(36).slice(2, 8)}@ghar.test`,
+      primaryDepartmentId: r.department,
+    }),
+  }),
+  route("GET", "/employees/:id", P("employees.view"), { idKind: "employee" }),
+  route("PATCH", "/employees/:id", P("employees.edit"), {
+    idKind: "employee",
+    body: () => ({ designation: "Changed by matrix", reason }),
+  }),
+  route("GET", "/employees/:id/activation", P("employees.view"), { idKind: "employee" }),
+  route("POST", "/employees/:id/deactivate", P("employees.edit"), {
+    idKind: "employee",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/employees/:id/reactivate", P("employees.edit"), {
+    idKind: "employee",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/employees/:id/invitation/reissue", P("employees.create"), {
+    idKind: "employee",
+  }),
+  route("GET", "/employees/:id/access", P("employees.view"), { idKind: "employee" }),
+  route("PUT", "/employees/:id/access", P("employees.edit"), {
+    idKind: "employee",
+    body: () => ({
+      grants: [{ module: "hotels", action: "view", scope: "assigned" }],
+      sensitive: [],
+      maxDiscountBps: 0,
+      expectedPermissionsVersion: 0,
+      reason,
+    }),
+  }),
+  route("POST", "/employees/:id/access/preview", P("employees.edit"), {
+    idKind: "employee",
+    body: () => ({ source: "explicit", grants: [], sensitive: [], maxDiscountBps: 0 }),
+  }),
+  route("POST", "/employees/:id/access/apply-template", P("employees.edit"), {
+    idKind: "employee",
+    body: (r) => ({ templateId: r.template, expectedPermissionsVersion: 0, reason }),
+  }),
+  route("POST", "/employees/:id/access/copy-from", P("employees.edit"), {
+    idKind: "employee",
+    body: (r) => ({ sourceEmployeeId: r.otherEmployee, expectedPermissionsVersion: 0, reason }),
+  }),
+  route("GET", "/employees/:id/assignments", P("employees.view"), { idKind: "employee" }),
+  route("PUT", "/employees/:id/departments", P("employees.edit"), {
+    idKind: "employee",
+    body: (r) => ({
+      primaryDepartmentId: r.department,
+      additionalDepartmentIds: [r.otherDepartment],
+      reason,
+    }),
+  }),
+  route("GET", "/employees/:id/departments/history", P("employees.view"), { idKind: "employee" }),
+
+  // ---- permission templates ----
+  route("GET", "/permission-templates", P("employees.view")),
+  route("GET", "/permission-templates/:id", P("employees.view"), { idKind: "template" }),
+  route("POST", "/permission-templates/:id/reapply", P("employees.edit"), {
+    idKind: "template",
+    body: (r) => ({ employeeIds: [r.employee], reason }),
+  }),
+];
+
+export const routeKey = (r: { method: string; path: string }): string => `${r.method} ${r.path}`;
+
+export const isUnsafe = (r: RouteSpec): boolean => r.method !== "GET";
+
+/** Builds the concrete URL (with `/api/v1` prefix) for a route, an `:id` value and sample refs. */
+export function urlFor(r: RouteSpec, refs: SampleRefs, id?: string): string {
+  if (r.idKind && id === undefined) throw new Error(`${routeKey(r)} needs an id`);
+  const path = id === undefined ? r.path : r.path.replace(":id", encodeURIComponent(id));
+  return `/api/v1${path}${r.query ? r.query(refs) : ""}`;
+}
+
+export function verb(r: RouteSpec): "get" | "post" | "put" | "patch" | "delete" {
+  return r.method.toLowerCase() as "get" | "post" | "put" | "patch" | "delete";
+}

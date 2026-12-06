@@ -80,3 +80,6 @@ jobs:
         run: PGPASSWORD=ci_only_password psql -h localhost -U ci -d ghar_ci -c '\dt'
       - name: Database integration tests (builds workspace dependencies first)
         run: pnpm test:db
+      - name: ORC-004 mutation check (each weakened control must fail the security suite)
+        working-directory: apps/api
+        run: bash test/authz/mutation-check.sh

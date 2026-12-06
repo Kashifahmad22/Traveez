@@ -16,7 +16,7 @@ export default defineConfig({
   ],
   test: {
     environment: "node",
-    include: ["test/db/**/*.db.spec.ts"],
+    include: ["test/db/**/*.db.spec.ts", "test/authz/**/*.authz.spec.ts"],
     fileParallelism: false,
     testTimeout: 30_000,
   },

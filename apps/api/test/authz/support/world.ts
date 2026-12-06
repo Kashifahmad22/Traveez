@@ -1,0 +1,336 @@
+/**
+ * ORC-004 world: the REAL application (no test-only harness routes) on a fresh PostgreSQL schema,
+ * with two organisations whose records are created through the real API where possible.
+ *
+ * Org A (caller side): owner, a no-grant employee, a fully privileged non-owner, a department-scoped
+ * admin, targets, and real department/template/assignment/audit rows.
+ * Org B (foreign side): its own owner, employee, department, template, assignment and audit rows.
+ */
+import type { INestApplication } from "@nestjs/common";
+import {
+  PERMISSION_KEYS,
+  type PermissionGrant,
+  SENSITIVE_PERMISSIONS,
+  type SensitivePermission,
+} from "@ghar/contracts";
+import { Client } from "pg";
+import { createApp } from "../../../src/create-app";
+import { runSeed, type SeedResult } from "../../../src/db/seed";
+import type { PrismaClient } from "../../../src/generated/prisma/client";
+import { DATABASE_URL, newPrisma, resetDatabase } from "../../db/support/db";
+import {
+  createEmployee,
+  g,
+  login,
+  OWNER_EMAIL,
+  PASSWORD,
+  tokenFrom,
+} from "../../db/support/fixtures";
+import { Browser } from "../../db/support/http";
+import { LogCapture } from "../../support/log-capture";
+import { testEnv } from "../../support/fixtures";
+import type { SampleRefs } from "./route-matrix";
+
+export const OWNER_B_EMAIL = "owner-b@ghar-b.test";
+export const RESOURCE_A = "0193a9f2-6c1e-7b3a-9f00-00000000aa01";
+export const RESOURCE_A2 = "0193a9f2-6c1e-7b3a-9f00-00000000aa02";
+export const RESOURCE_B = "0193a9f2-6c1e-7b3a-9f00-00000000bb01";
+/** A well-formed id that exists nowhere. */
+export const MISSING_ID = "0193a9f2-6c1e-7b3a-9f00-00000000dead";
+export const MALFORMED_ID = "not-a-uuid";
+
+export interface Person {
+  userId: string;
+  employeeId: string;
+  email: string;
+}
+
+export interface OrgRecords {
+  organizationId: string;
+  owner: Person;
+  employee: string;
+  otherEmployee: string;
+  department: string;
+  otherDepartment: string;
+  template: string;
+  assignment: string;
+  audit: string;
+}
+
+export interface World {
+  app: INestApplication;
+  prisma: PrismaClient;
+  A: OrgRecords;
+  B: OrgRecords;
+  ownerA: Browser;
+  ownerB: Browser;
+  people: Record<"NG" | "SUPER" | "DA" | "SALES_OUT", Person>;
+  refsA: SampleRefs;
+  close(): Promise<void>;
+}
+
+const reason = "ORC-004 world setup";
+
+/** Every permission key at scope "all": the strongest grant set a non-owner can hold. */
+export function allGrants(): PermissionGrant[] {
+  return PERMISSION_KEYS.map((k) => {
+    const [module, action] = k.split(".") as [PermissionGrant["module"], PermissionGrant["action"]];
+    return g(module, action, "all");
+  });
+}
+export const ALL_SENSITIVE: SensitivePermission[] = [...SENSITIVE_PERMISSIONS];
+
+export async function bootRealApp(): Promise<INestApplication> {
+  // No HarnessModule: every route under test is a production route.
+  return createApp({ env: testEnv({ DATABASE_URL }), logStream: new LogCapture().stream });
+}
+
+async function seedOrg(
+  prisma: PrismaClient,
+  ownerEmail: string,
+  name: string,
+): Promise<SeedResult> {
+  return runSeed(prisma, {
+    DATABASE_URL,
+    APP_ORIGIN: "http://localhost:5173",
+    SEED_ORG_LEGAL_NAME: `${name} (test)`,
+    SEED_ORG_TRADE_NAME: name,
+    SEED_OWNER_EMAIL: ownerEmail,
+    SEED_OWNER_NAME: `${name} Owner`,
+    SEED_BUSINESS_STRUCTURE: "SOLE_PROPRIETORSHIP",
+  });
+}
+
+/** Activates an owner through the real API, logs in and completes TOTP enrolment. */
+async function activateOwner(
+  app: INestApplication,
+  s: SeedResult,
+  email: string,
+): Promise<Browser> {
+  const b = new Browser(app);
+  const act = await b.post("/api/v1/auth/activate", {
+    token: tokenFrom(s.activationUrl ?? ""),
+    password: PASSWORD,
+  });
+  if (act.status !== 200) throw new Error(`activation failed: ${act.status}`);
+  return login(app, email);
+}
+
+async function deptId(prisma: PrismaClient, organizationId: string, code: string) {
+  return (
+    await prisma.department.findUniqueOrThrow({
+      where: { organizationId_code: { organizationId, code } },
+    })
+  ).id;
+}
+
+async function ownerPerson(prisma: PrismaClient, s: SeedResult, email: string): Promise<Person> {
+  const e = await prisma.employee.findFirstOrThrow({ where: { userId: s.ownerUserId } });
+  return { userId: s.ownerUserId, employeeId: e.id, email };
+}
+
+async function person(
+  prisma: PrismaClient,
+  org: string,
+  email: string,
+  name: string,
+  departmentCode: string,
+  grants: PermissionGrant[] = [],
+  sensitive: SensitivePermission[] = [],
+): Promise<Person> {
+  const p = await createEmployee(prisma, org, { email, name, departmentCode, grants, sensitive });
+  return { userId: p.userId, employeeId: p.employeeId, email };
+}
+
+/** Creates an org's shared records through the real API as its owner. */
+async function buildRecords(
+  prisma: PrismaClient,
+  owner: Browser,
+  s: SeedResult,
+  ownerEmail: string,
+  tag: string,
+  resourceId: string,
+): Promise<OrgRecords> {
+  const org = s.organizationId;
+  const employee = await person(prisma, org, `emp@${tag}.test`, `Employee ${tag}`, "SALES", [
+    g("hotels", "view", "assigned"),
+  ]);
+  const other = await person(prisma, org, `other@${tag}.test`, `Other ${tag}`, "SALES", [
+    g("hotels", "view", "assigned"),
+  ]);
+  const t = await owner.post("/api/v1/permission-templates", {
+    name: `Template ${tag}`,
+    grants: [g("hotels", "view", "assigned")],
+    sensitive: [],
+    maxDiscountBps: 0,
+    reason,
+  });
+  if (t.status !== 201)
+    throw new Error(`template create failed: ${t.status} ${JSON.stringify(t.body)}`);
+  const a = await owner.post("/api/v1/assignments", {
+    resourceType: "HOTEL",
+    resourceId,
+    employeeId: employee.employeeId,
+  });
+  if (a.status !== 201) throw new Error(`assignment failed: ${a.status} ${JSON.stringify(a.body)}`);
+  const audit = await prisma.auditLog.findFirstOrThrow({
+    where: { organizationId: org, action: "ASSIGNMENT_CREATED" },
+  });
+  return {
+    organizationId: org,
+    owner: await ownerPerson(prisma, s, ownerEmail),
+    employee: employee.employeeId,
+    otherEmployee: other.employeeId,
+    department: await deptId(prisma, org, "SALES"),
+    otherDepartment: await deptId(prisma, org, "HOTELS"),
+    template: t.body.id as string,
+    assignment: a.body.id as string,
+    audit: audit.id,
+  };
+}
+
+export async function buildWorld(): Promise<World> {
+  await resetDatabase();
+  const prisma = newPrisma();
+  const app = await bootRealApp();
+
+  const sA = await seedOrg(prisma, OWNER_EMAIL, "Ghar Beyond");
+  const ownerA = await activateOwner(app, sA, OWNER_EMAIL);
+  const sB = await seedOrg(prisma, OWNER_B_EMAIL, "Other Agency");
+  const ownerB = await activateOwner(app, sB, OWNER_B_EMAIL);
+
+  const A = await buildRecords(prisma, ownerA, sA, OWNER_EMAIL, "ghar-a", RESOURCE_A);
+  const B = await buildRecords(prisma, ownerB, sB, OWNER_B_EMAIL, "ghar-b", RESOURCE_B);
+  const org = A.organizationId;
+
+  const people = {
+    NG: await person(prisma, org, "nogrant@ghar-a.test", "No Grant", "SALES"),
+    SUPER: await person(
+      prisma,
+      org,
+      "super@ghar-a.test",
+      "Super Admin",
+      "SALES",
+      allGrants(),
+      ALL_SENSITIVE,
+    ),
+    DA: await person(prisma, org, "da@ghar-a.test", "Dept Admin", "HOTELS", [
+      g("employees", "view", "department"),
+      g("employees", "edit", "department"),
+      g("employees", "create", "department"),
+      g("hotels", "view", "department"),
+      g("hotels", "assign", "department"),
+    ]),
+    SALES_OUT: await person(prisma, org, "salesout@ghar-a.test", "Sales Outsider", "SALES", [
+      g("hotels", "view", "assigned"),
+    ]),
+  };
+
+  return {
+    app,
+    prisma,
+    A,
+    B,
+    ownerA,
+    ownerB,
+    people,
+    refsA: {
+      employee: A.employee,
+      otherEmployee: A.otherEmployee,
+      department: A.department,
+      otherDepartment: A.otherDepartment,
+      template: A.template,
+      resourceId: RESOURCE_A2,
+    },
+    async close() {
+      await app.close();
+      await prisma.$disconnect();
+    },
+  };
+}
+
+/**
+ * Fingerprint of every business table (all rows, all columns). Session is excluded: the guard
+ * legitimately touches it (lastSeenAt, revoking a deactivated user's session).
+ */
+export async function fingerprint(): Promise<Record<string, string>> {
+  const c = new Client({ connectionString: DATABASE_URL });
+  await c.connect();
+  try {
+    const tables = await c.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+          AND table_name NOT IN ('Session', '_prisma_migrations')
+        ORDER BY table_name`,
+    );
+    const out: Record<string, string> = {};
+    for (const { table_name } of tables.rows) {
+      const r = await c.query<{ h: string }>(
+        `SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS h FROM "${table_name}" t`,
+      );
+      out[table_name] = r.rows[0]?.h ?? "";
+    }
+    return out;
+  } finally {
+    await c.end();
+  }
+}
+
+/** Problem body without per-request fields, for byte-for-byte comparison of error responses. */
+export function stable(body: unknown): unknown {
+  if (body === null || typeof body !== "object") return body;
+  return Object.fromEntries(
+    Object.entries(body).filter(([k]) => k !== "correlationId" && k !== "instance"),
+  );
+}
+
+/** Every string value anywhere inside a JSON value. */
+export function allStrings(v: unknown, out: string[] = []): string[] {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) for (const x of v) allStrings(x, out);
+  else if (v !== null && typeof v === "object")
+    for (const x of Object.values(v)) allStrings(x, out);
+  return out;
+}
+
+/** Every object key anywhere inside a JSON value. */
+export function allKeys(v: unknown, out: string[] = []): string[] {
+  if (Array.isArray(v)) for (const x of v) allKeys(x, out);
+  else if (v !== null && typeof v === "object")
+    for (const [k, x] of Object.entries(v)) {
+      out.push(k);
+      allKeys(x, out);
+    }
+  return out;
+}
+
+/** Every uuid stored in any row belonging to an organisation (ids, FKs, audit entity ids). */
+export async function orgIds(organizationId: string): Promise<Set<string>> {
+  const c = new Client({ connectionString: DATABASE_URL });
+  await c.connect();
+  try {
+    const cols = await c.query<{ table_name: string; column_name: string }>(
+      `SELECT c.table_name, c.column_name FROM information_schema.columns c
+         JOIN information_schema.columns o
+           ON o.table_name = c.table_name AND o.table_schema = 'public'
+          AND o.column_name = 'organizationId'
+        WHERE c.table_schema = 'public' AND c.data_type = 'uuid'`,
+    );
+    const ids = new Set<string>([organizationId]);
+    for (const { table_name, column_name } of cols.rows) {
+      const r = await c.query<{ v: string | null }>(
+        `SELECT "${column_name}"::text AS v FROM "${table_name}" WHERE "organizationId" = $1`,
+        [organizationId],
+      );
+      for (const { v } of r.rows) if (v) ids.add(v);
+    }
+    const users = await c.query<{ id: string }>(
+      `SELECT id::text FROM "User" WHERE "organizationId" = $1`,
+      [organizationId],
+    );
+    for (const { id } of users.rows) ids.add(id);
+    return ids;
+  } finally {
+    await c.end();
+  }
+}
