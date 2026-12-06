@@ -122,6 +122,7 @@ function checkTaxRule(
   r: {
     taxType: string;
     side: string;
+    rateBps: number;
     supplyModels: readonly string[];
     categories: readonly string[];
     valuationMethod: string;
@@ -136,7 +137,11 @@ function checkTaxRule(
     ctx.addIssue({ code: "custom", path: [path], message });
   if (r.effectiveTo !== null && r.effectiveTo < r.effectiveFrom)
     issue("effectiveTo", "Must not be before effectiveFrom");
+  // CGST and SGST each carry half the rate, so customer GST rates must split into whole bps.
+  const odd = (bps: number) => bps % 2 !== 0;
   if (r.taxType === "GST" && r.side === "CUSTOMER") {
+    if (odd(r.rateBps) || (r.conditions.tariffSlabs ?? []).some((x) => odd(x.rateBps)))
+      issue("rateBps", "Customer GST rates must be an even number of bps (CGST/SGST split)");
     if (r.supplyModels.length === 0) issue("supplyModels", "Customer GST rules need supply models");
     if (r.categories.length === 0) issue("categories", "Customer GST rules need categories");
     if (r.posMethod === null && r.valuationMethod !== "OUT_OF_SCOPE")
@@ -263,7 +268,8 @@ export const taxPresentationSchema = z.enum(["SEPARATE_TAX_LINES", "TAX_INCLUSIV
 export const invoiceRoundOffSchema = z.enum(["NONE"]);
 
 const settingsFields = {
-  defaultSupplyModel: supplyModelSchema,
+  /** Null until the agency (with its CA) chooses one: no supply model is assumed. */
+  defaultSupplyModel: supplyModelSchema.nullable(),
   fxBufferBps: percentBpsSchema,
   taxPresentation: taxPresentationSchema,
   allowForeignQuoteCurrency: z.boolean(),
@@ -593,6 +599,6 @@ export const PRICING_ERROR_CODES = [
   "place_of_supply_unknown",
   "gst_registration_missing",
   "slab_needs_unit_days",
-  "target_unreachable",
+  "supply_model_missing",
 ] as const;
 export type PricingErrorCode = (typeof PRICING_ERROR_CODES)[number];
