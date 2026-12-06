@@ -17,6 +17,7 @@ import {
   createExchangeRateRequestSchema,
   createGstRegistrationRequestSchema,
   createTaxRuleRequestSchema,
+  endGstRegistrationRequestSchema,
   exchangeRateListQuerySchema,
   retireTaxRuleRequestSchema,
   submitTaxRuleRequestSchema,
@@ -159,6 +160,20 @@ export class PricingDataController {
     @Req() req: Request,
   ) {
     return this.registrations.create(a.principal, b, requestMeta(req));
+  }
+
+  /** Ends an open-ended registration once; registrations are never deleted or rewritten. */
+  @Post("gst-registrations/:id/end")
+  @HttpCode(200)
+  @Requires("gst.edit")
+  endRegistration(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Body(ZodPipe(endGstRegistrationRequestSchema))
+    b: z.output<typeof endGstRegistrationRequestSchema>,
+    @Req() req: Request,
+  ) {
+    return this.registrations.end(a.principal, id, b, requestMeta(req));
   }
 
   // ---- financial settings ----

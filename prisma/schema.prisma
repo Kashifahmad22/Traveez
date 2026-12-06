@@ -596,7 +596,10 @@ model GstRegistration {
   gstin            String?
   stateCode        String
   registrationType GstRegistrationType
+  /// In force from effectiveFrom to effectiveTo, both inclusive; null = open-ended. Default periods
+  /// never overlap within an organisation (trigger, migration 20261206000500).
   effectiveFrom    DateTime            @db.Date
+  effectiveTo      DateTime?           @db.Date
   isDefault        Boolean             @default(false)
   createdAt        DateTime            @default(now()) @db.Timestamptz(3)
 

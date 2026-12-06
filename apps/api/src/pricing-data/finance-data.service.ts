@@ -1,7 +1,7 @@
 /**
  * Exchange rates (append-only), GST registrations and organisation financial settings (D-054).
  */
-import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
+import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   type FinancialSettings,
   type FinancialSettingsWithMargins,
@@ -91,6 +91,11 @@ export class GstRegistrationsService {
     return rows.map(toGstRegistrationView);
   }
 
+  /**
+   * Adds a registration. Never edits other rows: a new default must not overlap any existing
+   * default period (end the current one first). The database trigger enforces this under a
+   * per-organisation lock, so concurrent writers cannot both succeed.
+   */
   async create(
     p: Principal,
     b: z.output<typeof createGstRegistrationRequestSchema>,
@@ -98,11 +103,6 @@ export class GstRegistrationsService {
   ): Promise<GstRegistration> {
     try {
       const row = await this.prisma.$transaction(async (tx) => {
-        if (b.isDefault)
-          await tx.gstRegistration.updateMany({
-            where: { organizationId: p.organizationId, isDefault: true },
-            data: { isDefault: false },
-          });
         const created = await tx.gstRegistration.create({
           data: {
             organizationId: p.organizationId,
@@ -110,6 +110,7 @@ export class GstRegistrationsService {
             stateCode: b.stateCode,
             registrationType: b.registrationType,
             effectiveFrom: fromDay(b.effectiveFrom),
+            effectiveTo: b.effectiveTo === null ? null : fromDay(b.effectiveTo),
             isDefault: b.isDefault,
           },
         });
@@ -128,13 +129,95 @@ export class GstRegistrationsService {
       });
       return toGstRegistrationView(row);
     } catch (e) {
-      if (typeof e === "object" && e !== null && "code" in e && e.code === "P2002")
-        throw new InvalidInputException([
-          { path: "gstin", code: "duplicate", message: "This GSTIN is already registered" },
-        ]);
-      throw e;
+      throw registrationError(e);
     }
   }
+
+  /** Ends an open-ended registration (once). History is kept; nothing is deleted. */
+  async end(p: Principal, id: string, b: { effectiveTo: string; reason: string }, meta: Meta) {
+    const current = await this.prisma.gstRegistration.findFirst({
+      where: { id, organizationId: p.organizationId },
+    });
+    if (!current) throw new NotFoundException();
+    if (current.effectiveTo !== null)
+      throw new InvalidInputException([
+        {
+          path: "effectiveTo",
+          code: "already_ended",
+          message: "This registration already has an end date",
+        },
+      ]);
+    if (fromDay(b.effectiveTo) < current.effectiveFrom)
+      throw new InvalidInputException([
+        {
+          path: "effectiveTo",
+          code: "before_effective_from",
+          message: "Must not be before effectiveFrom",
+        },
+      ]);
+    try {
+      const row = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.gstRegistration.update({
+          where: { id, organizationId: p.organizationId, effectiveTo: null },
+          data: { effectiveTo: fromDay(b.effectiveTo) },
+        });
+        await this.audit.record(tx, {
+          organizationId: p.organizationId,
+          actorUserId: p.userId,
+          actorIp: meta.ip,
+          requestId: meta.requestId,
+          action: "GST_REGISTRATION_ENDED",
+          entityType: "GstRegistration",
+          entityId: id,
+          before: toGstRegistrationView(current) as unknown as Prisma.InputJsonValue,
+          after: toGstRegistrationView(updated) as unknown as Prisma.InputJsonValue,
+          reason: b.reason,
+        });
+        return updated;
+      });
+      return toGstRegistrationView(row);
+    } catch (e) {
+      if (typeof e === "object" && e !== null && "code" in e && e.code === "P2025")
+        throw new InvalidInputException([
+          {
+            path: "effectiveTo",
+            code: "already_ended",
+            message: "This registration already has an end date",
+          },
+        ]);
+      throw registrationError(e);
+    }
+  }
+}
+
+/** Maps database refusals to field errors (unique GSTIN, overlapping default periods). */
+function registrationError(e: unknown): unknown {
+  if (typeof e === "object" && e !== null && "code" in e && e.code === "P2002")
+    return new InvalidInputException([
+      { path: "gstin", code: "duplicate", message: "This GSTIN is already registered" },
+    ]);
+  if (mentions(e, "periods overlap"))
+    return new InvalidInputException([
+      {
+        path: "effectiveFrom",
+        code: "default_period_overlap",
+        message: "Overlaps another default registration period; end that one first",
+      },
+    ]);
+  return e;
+}
+
+function mentions(e: unknown, marker: string): boolean {
+  const seen = new Set<unknown>();
+  const visit = (v: unknown): boolean => {
+    if (v === null || v === undefined || seen.has(v)) return false;
+    if (typeof v === "string") return v.includes(marker);
+    if (typeof v !== "object") return false;
+    seen.add(v);
+    if (v instanceof Error && v.message.includes(marker)) return true;
+    return Object.values(v as Record<string, unknown>).some(visit);
+  };
+  return visit(e);
 }
 
 @Injectable()

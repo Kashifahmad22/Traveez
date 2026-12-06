@@ -29,6 +29,8 @@ import { conditionsOf, fromDay, rateText, toDay, toResolvedRule } from "./mapper
 
 export interface Resolved {
   engine: EngineInput;
+  /** Default GST registration whose period covers the quote date. */
+  gstRegistrationId: string;
   tcs: TcsNotice;
   /** Rules used outside line pricing (TCS), recorded in the snapshot. */
   extraRules: ResolvedRule[];
@@ -73,7 +75,13 @@ export class PricingDataResolver {
       );
 
     const registration = await this.prisma.gstRegistration.findFirst({
-      where: { organizationId: org, isDefault: true, effectiveFrom: { lte: day } },
+      // Default periods never overlap (trigger), so at most one row matches a day.
+      where: {
+        organizationId: org,
+        isDefault: true,
+        effectiveFrom: { lte: day },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }],
+      },
       orderBy: { effectiveFrom: "desc" },
     });
     if (!registration)
@@ -144,6 +152,7 @@ export class PricingDataResolver {
     const { tcs, extraRules } = this.tcs(req, settings, rules);
 
     return {
+      gstRegistrationId: registration.id,
       engine: {
         supplyModel,
         agencyStateCode: registration.stateCode,

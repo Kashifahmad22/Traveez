@@ -107,6 +107,7 @@ export function toGstRegistrationView(g: DbGstRegistration): GstRegistration {
     stateCode: g.stateCode,
     registrationType: g.registrationType,
     effectiveFrom: toDay(g.effectiveFrom),
+    effectiveTo: g.effectiveTo ? toDay(g.effectiveTo) : null,
     isDefault: g.isDefault,
     createdAt: g.createdAt.toISOString(),
   });
