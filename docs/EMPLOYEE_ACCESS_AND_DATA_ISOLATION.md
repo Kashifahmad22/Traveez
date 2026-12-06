@@ -181,7 +181,7 @@ Fixtures: owner **O**; Sales **S1**, **S2** (same department, scope `own/assigne
 | AC-24 | Route inventory test | Every controller route has `@Requires`/`@Public`; the test fails on a new unguarded route |
 | AC-25 | Itinerary builder selection endpoints for S1 | Hotel/vehicle data returned with no rate/supplier/contact keys |
 
-These run in CI on every PR (Testcontainers Postgres). Adding a module means adding its rows to the route-permission inventory and the matrix-driven tests.
+These run in CI on every PR (PostgreSQL 16 service container in CI). Adding a module means adding its rows to the route-permission inventory and the matrix-driven tests.
 
 **Implementation status (ORC-004, `apps/api/test/authz/`, run by the CI `database` job):**
 - `support/route-matrix.ts` is the reviewed table of every route — 60 routes on `main` `65551e2` (guard, permission, pending-session allowance, sample request). `inventory.authz.spec.ts` fails when the application's routes differ from it in any way (AC-24).

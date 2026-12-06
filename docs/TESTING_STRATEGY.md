@@ -11,7 +11,7 @@ What actually runs today, in `.github/workflows/ci.yml` (run 47628237028):
 | `check` | `pnpm check` | Prettier check, ESLint (incl. no floats in money code), typecheck, unit tests, build | money 68 tests at 100% statements/branches/functions/lines; contracts 67; API unit 83 |
 | `database` | Prisma drift check, `pnpm --filter @ghar/api db:migrate:deploy` | All 6 migrations apply; schema matches migrations | clean |
 | `database` | `pnpm test:db` | PostgreSQL integration tests (`apps/api/test/db`) and the authorization suite (`apps/api/test/authz`, 60 routes) | 154 passed, 19 to-do (deferred later-phase cases, not implemented) |
-| `database` | `bash test/authz/mutation-check.sh` | Each of 10 weakened controls (M1a–M8) must make the suites fail | 10 of 10 fail as required |
+| `database` | `bash apps/api/test/authz/mutation-check.sh` | Each of 10 weakened controls (M1a–M8) must make the suites fail | 10 of 10 fail as required |
 
 Notes on the plan below versus today:
 - **Database:** integration tests use a PostgreSQL 16 service container in CI and a local PostgreSQL 16 elsewhere (D-041), not Testcontainers. Each test file rebuilds the schema by replaying the committed migrations.
