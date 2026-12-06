@@ -2,6 +2,7 @@ import { createBrowserRouter, Outlet, type RouteObject } from "react-router";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { ActivatePage } from "@/features/activation/activate-page";
 import { ADMIN_ROUTES } from "@/features/admin/routes";
+import { CUSTOMER_ROUTES, CUSTOMER_STANDALONE_ROUTES } from "@/features/customers/routes";
 import { LoginPage } from "@/features/auth/login-page";
 import { TotpEnrollPage } from "@/features/auth/totp-enroll-page";
 import { TotpVerifyPage } from "@/features/auth/totp-verify-page";
@@ -17,6 +18,12 @@ import { RequirePermission } from "./shell/require-permission";
  * Route tree. Every route states which auth phases may render it; `RequirePhase` redirects the rest.
  * Placeholder routes are generated from the nav config, so a nav item and its route share one gate.
  */
+/** Screens that replace a nav item's placeholder, keyed by the nav item's path. */
+const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
+  ...ADMIN_ROUTES,
+  ...CUSTOMER_ROUTES,
+};
+
 export function appRoutes(): RouteObject[] {
   return [
     {
@@ -63,16 +70,17 @@ export function appRoutes(): RouteObject[] {
           ),
           children: [
             { index: true, element: <HomePage /> },
+            ...CUSTOMER_STANDALONE_ROUTES,
             ...allNavItems().map((item) => {
-              const adminChildren = ADMIN_ROUTES[item.to];
+              const featureChildren = FEATURE_ROUTES[item.to];
               return {
                 path: item.to,
                 element: (
                   <RequirePermission gate={item.requires}>
-                    {adminChildren ? <Outlet /> : <PlaceholderPage area={item.label} />}
+                    {featureChildren ? <Outlet /> : <PlaceholderPage area={item.label} />}
                   </RequirePermission>
                 ),
-                ...(adminChildren ? { children: adminChildren } : {}),
+                ...(featureChildren ? { children: featureChildren } : {}),
               };
             }),
             { path: "*", element: <NotFoundState /> },

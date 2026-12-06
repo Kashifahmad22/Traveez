@@ -18,6 +18,8 @@ export function problem(
     fieldErrors?: { path: string; code: string; message: string }[];
     requiredPermission?: string;
     retryAfterSeconds?: number;
+    existingId?: string;
+    currentRevision?: string;
   } = {},
 ) {
   return HttpResponse.json(
