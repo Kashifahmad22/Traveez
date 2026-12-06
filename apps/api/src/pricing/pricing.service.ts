@@ -1,16 +1,19 @@
 /**
- * POST /pricing/preview: resolves rules and rates, runs the pure engine and returns the costing
- * view. NON-PERSISTENT: this path only reads (no create/update/delete, no audit row).
+ * POST /pricing/preview: resolves rules and rates, runs the pure engine and returns a costing view.
+ * NON-PERSISTENT: this path only reads (no create/update/delete, no audit row).
  *
  * Authorization (D-054): the route needs quotations.create (guard) AND sensitive.supplier_costs
- * (checked here, because the request itself carries supplier costs). Markup and margin fields are
- * returned only with sensitive.margins.
+ * (checked here, because the request itself carries supplier costs). The audience is chosen ONLY
+ * from the caller's sensitive keys, never from the request:
+ *   - with sensitive.margins: full costing view (costs, selling side, markup, margin);
+ *   - without: supplier-cost view — the cost side only, because any selling-side figure next to
+ *     landed cost reveals the margin exactly.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import type {
-  CostingPricingView,
   CostingWithMarginsPricingView,
   PricingPreviewRequest,
+  SupplierCostPricingView,
 } from "@ghar/contracts";
 import { MoneyError } from "@ghar/money";
 import { hasSensitive, type Principal } from "../access/access-core";
@@ -19,7 +22,7 @@ import { FinancialSettingsService } from "../pricing-data/finance-data.service";
 import { PricingDataResolver } from "../pricing-data/resolver.service";
 import { calculate, PricingError } from "./engine";
 import { buildSnapshot } from "./snapshot";
-import { toCostingView, toCostingWithMarginsView } from "./views";
+import { toCostingWithMarginsView, toSupplierCostView } from "./views";
 
 @Injectable()
 export class PricingService {
@@ -31,7 +34,7 @@ export class PricingService {
   async preview(
     p: Principal,
     req: PricingPreviewRequest,
-  ): Promise<CostingPricingView | CostingWithMarginsPricingView> {
+  ): Promise<SupplierCostPricingView | CostingWithMarginsPricingView> {
     if (!hasSensitive(p, "sensitive.supplier_costs"))
       throw new PermissionDeniedException("sensitive.supplier_costs");
     try {
@@ -42,24 +45,28 @@ export class PricingService {
         quoteDate: req.quoteDate,
         supplyModel: resolved.engine.supplyModel,
         agencyStateCode: resolved.engine.agencyStateCode,
+        gstRegistrationId: resolved.gstRegistrationId,
         customerStateCode: resolved.engine.customerStateCode,
+        tcs: resolved.tcs,
         result,
         extraRules: resolved.extraRules,
         request: req,
       });
       return hasSensitive(p, "sensitive.margins")
         ? toCostingWithMarginsView(result, resolved.tcs, snapshot)
-        : toCostingView(result, resolved.tcs, snapshot);
+        : toSupplierCostView(result, snapshot);
     } catch (e) {
       if (e instanceof PricingError)
         throw new InvalidInputException([{ path: e.path, code: e.code, message: e.message }]);
-      if (e instanceof MoneyError && e.code === "amount_out_of_range")
+      if (e instanceof MoneyError)
         throw new InvalidInputException([
-          {
-            path: "lines",
-            code: "amount_out_of_range",
-            message: "An amount exceeds the supported range",
-          },
+          e.code === "amount_out_of_range"
+            ? {
+                path: "lines",
+                code: "amount_out_of_range",
+                message: "An amount exceeds the supported range",
+              }
+            : { path: "fx", code: "invalid_rate", message: e.message },
         ]);
       throw e;
     }

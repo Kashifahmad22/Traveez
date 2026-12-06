@@ -1,8 +1,8 @@
 import { Body, Controller, HttpCode, Inject, Post } from "@nestjs/common";
 import {
-  type CostingPricingView,
   type CostingWithMarginsPricingView,
   pricingPreviewRequestSchema,
+  type SupplierCostPricingView,
 } from "@ghar/contracts";
 import type { z } from "zod";
 import { Requires } from "../access/decorators";
@@ -22,7 +22,7 @@ export class PricingController {
   preview(
     @Auth() a: RequestAuth,
     @Body(ZodPipe(pricingPreviewRequestSchema)) body: z.output<typeof pricingPreviewRequestSchema>,
-  ): Promise<CostingPricingView | CostingWithMarginsPricingView> {
+  ): Promise<SupplierCostPricingView | CostingWithMarginsPricingView> {
     return this.pricing.preview(a.principal, body);
   }
 }

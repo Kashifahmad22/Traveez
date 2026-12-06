@@ -4,8 +4,8 @@
  * copied by a spread). Every view is validated against its strict contract schema before it leaves.
  */
 import {
-  type CostingPricingView,
-  costingPricingViewSchema,
+  type SupplierCostPricingView,
+  supplierCostPricingViewSchema,
   type CostingWithMarginsPricingView,
   costingWithMarginsPricingViewSchema,
   type CustomerPricingView,
@@ -62,23 +62,34 @@ function costingLine(l: LineResult) {
     costCurrency: l.costCurrency,
     unitCostMinor: s(l.unitCostMinor),
     costMinor: s(l.costMinor),
-    fx:
-      l.fx === null
-        ? null
-        : {
-            currency: l.fx.currency,
-            rateToInr: fxRateText(l.fx),
-            rateDate: l.fx.rateDate,
-            source: l.fx.source,
-            bufferBps: l.fx.bufferBps,
-          },
+    fx: fxView(l),
     supplierTaxRuleCode: l.supplierTaxRuleCode,
+    ...costSide(l),
+  };
+}
+
+/** Cost-side fields of a line, shared by the full costing view and the supplier-cost view. */
+function costSide(l: LineResult) {
+  return {
     netCostPaise: s(l.netCostPaise),
     supplierTaxPaise: s(l.supplierTaxPaise),
-    creditableSupplierTaxPaise: s(l.creditableSupplierTaxPaise),
-    nonCreditableSupplierTaxPaise: s(l.nonCreditableSupplierTaxPaise),
+    supplierTaxInLandedCostPaise: s(l.supplierTaxInLandedCostPaise),
+    potentialItcPaise: s(l.potentialItcPaise),
+    itc: { status: l.itc.status, conditions: [...l.itc.conditions] },
     landedCostPaise: s(l.landedCostPaise),
   };
+}
+
+function fxView(l: LineResult) {
+  return l.fx === null
+    ? null
+    : {
+        currency: l.fx.currency,
+        rateToInr: fxRateText(l.fx),
+        rateDate: l.fx.rateDate,
+        source: l.fx.source,
+        bufferBps: l.fx.bufferBps,
+      };
 }
 
 function marginFields(x: {
@@ -112,10 +123,15 @@ function salesTotals(r: EngineResult) {
 function costingTotals(r: EngineResult) {
   return {
     ...salesTotals(r),
+    ...costTotals(r),
+  };
+}
+function costTotals(r: EngineResult) {
+  return {
     netCostPaise: s(r.totals.netCostPaise),
     supplierTaxPaise: s(r.totals.supplierTaxPaise),
-    creditableSupplierTaxPaise: s(r.totals.creditableSupplierTaxPaise),
-    nonCreditableSupplierTaxPaise: s(r.totals.nonCreditableSupplierTaxPaise),
+    supplierTaxInLandedCostPaise: s(r.totals.supplierTaxInLandedCostPaise),
+    potentialItcPaise: s(r.totals.potentialItcPaise),
     landedCostPaise: s(r.totals.landedCostPaise),
   };
 }
@@ -144,17 +160,56 @@ export function toSalesView(r: EngineResult, tcs: TcsNotice, estimate: boolean):
   });
 }
 
-function costingBase(r: EngineResult, tcs: TcsNotice, snapshot: PricingSnapshot) {
-  return {
+function warningsOf(r: EngineResult, snapshot: PricingSnapshot) {
+  return [
+    ...(snapshot.estimate ? [{ code: "ESTIMATE_RULES_NOT_APPROVED" as const, lineId: null }] : []),
+    ...r.warnings,
+  ];
+}
+
+/**
+ * Supplier-cost view (caller has sensitive.supplier_costs, NOT sensitive.margins). Only the cost
+ * side: no selling price, discount, customer tax, total, target or TCS — any of them next to landed
+ * cost would reveal the margin. Warnings that describe the selling side are withheld too.
+ */
+export function toSupplierCostView(
+  r: EngineResult,
+  snapshot: PricingSnapshot,
+): SupplierCostPricingView {
+  const costSnapshot = Object.fromEntries(Object.entries(snapshot).filter(([k]) => k !== "tcs"));
+  return supplierCostPricingViewSchema.parse({
+    lines: r.lines.map((l) => ({
+      id: l.id,
+      category: l.category,
+      description: l.description,
+      quantity: l.quantity,
+      costCurrency: l.costCurrency,
+      unitCostMinor: s(l.unitCostMinor),
+      costMinor: s(l.costMinor),
+      fx: fxView(l),
+      supplierTaxRuleCode: l.supplierTaxRuleCode,
+      ...costSide(l),
+    })),
+    totals: costTotals(r),
+    estimate: snapshot.estimate,
+    warnings: warningsOf(r, snapshot).filter(
+      (w) => w.code === "ESTIMATE_RULES_NOT_APPROVED" || w.code === "ITC_UNCONFIRMED",
+    ),
+    snapshot: costSnapshot,
+  });
+}
+
+/** Full costing view with markup and margin (caller holds sensitive.margins). */
+export function toCostingWithMarginsView(
+  r: EngineResult,
+  tcs: TcsNotice,
+  snapshot: PricingSnapshot,
+): CostingWithMarginsPricingView {
+  return costingWithMarginsPricingViewSchema.parse({
     taxSummary: r.taxSummary.map(tax),
     tcs,
     estimate: snapshot.estimate,
-    warnings: [
-      ...(snapshot.estimate
-        ? [{ code: "ESTIMATE_RULES_NOT_APPROVED" as const, lineId: null }]
-        : []),
-      ...r.warnings,
-    ],
+    warnings: warningsOf(r, snapshot),
     target:
       r.target === null
         ? null
@@ -162,35 +217,10 @@ function costingBase(r: EngineResult, tcs: TcsNotice, snapshot: PricingSnapshot)
             requestedGrandTotalPaise: s(r.target.requested),
             achievedGrandTotalPaise: s(r.target.achieved),
             differencePaise: s(r.target.requested - r.target.achieved),
+            exact: r.target.requested === r.target.achieved,
+            belowLandedCost: r.target.ratioPpb < 0n,
           },
     snapshot,
-  };
-}
-
-/** Costing view WITHOUT markup and margin (caller lacks sensitive.margins). */
-export function toCostingView(
-  r: EngineResult,
-  tcs: TcsNotice,
-  snapshot: PricingSnapshot,
-): CostingPricingView {
-  const base = costingBase(r, tcs, snapshot);
-  // Without sensitive.margins, the warning that reveals selling below cost is withheld too.
-  base.warnings = base.warnings.filter((w) => w.code !== "SELLING_BELOW_COST");
-  return costingPricingViewSchema.parse({
-    ...base,
-    lines: r.lines.map(costingLine),
-    totals: costingTotals(r),
-  });
-}
-
-/** Costing view with markup and margin (caller holds sensitive.margins). */
-export function toCostingWithMarginsView(
-  r: EngineResult,
-  tcs: TcsNotice,
-  snapshot: PricingSnapshot,
-): CostingWithMarginsPricingView {
-  return costingWithMarginsPricingViewSchema.parse({
-    ...costingBase(r, tcs, snapshot),
     lines: r.lines.map((l) => ({ ...costingLine(l), ...marginFields(l) })),
     totals: { ...costingTotals(r), ...marginFields(r.totals) },
   });
