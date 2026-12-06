@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ORC-004/ORC-005/BE-006/CRM-1 mutation check (security, ITC, solver, registration periods, dashboard scope,
-# customer scope, lookup visibility, phone deduplication): each mutation deliberately weakens one security control in the source
+# customer scope, lookup visibility, phone deduplication, phone-probing budget and audit): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
 #   bash test/authz/mutation-check.sh
@@ -87,6 +87,15 @@ add "M16 phone deduplication ignores alternate phone numbers" \
   'phoneE164: { in: phones.map((x) => x.e164) },' \
   'phoneE164: { in: phones.slice(0, 1).map((x) => x.e164) },'
 
+add "M17 customer create/update probes are not charged to the phone-probing budget" \
+  src/customers/phone-registry.ts \
+  'this.throttle.take(p.employeeId, Date.now(), new Set(numbers).size);' \
+  'void numbers;'
+add "M18 duplicates held by inaccessible customers are not audited" \
+  src/customers/phone-registry.ts \
+  'if (restricted.length > 0) {' \
+  'if (restricted.length < 0) {'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -104,7 +113,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts
+    pnpm -s exec vitest run -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-probing.db.spec.ts
     pnpm -s exec vitest run test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

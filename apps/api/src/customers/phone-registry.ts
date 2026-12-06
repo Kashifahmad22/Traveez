@@ -7,13 +7,30 @@
  * catch `isPhoneUniqueViolation` after their transaction rolled back call `assertFree` again to
  * build the same 409. The 409 never names the other customer; `existingId` appears only when the
  * caller may view it (customers.view scope).
+ *
+ * A 409 reveals that a number belongs to some customer, so create and phone changes are probes too
+ * (D-066): `chargeProbe` takes one unit of the shared per-employee lookup budget per number whose
+ * holder the request would reveal, and `assertFree` writes CUSTOMER_LOOKUP_RESTRICTED for every
+ * conflicting customer the caller cannot view (committed before the 409 is thrown), on the pre-check
+ * and on the re-check after a lost race alike.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import type { FieldError } from "@ghar/contracts";
 import type { Principal } from "../access/access-core";
 import { DuplicateRecordException } from "../access/exceptions";
+import { AuditService } from "../audit/audit.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
+import { CustomerLookupThrottle } from "../security/throttle";
 import { CustomerAccessService } from "./customer-access.service";
+
+/** Which customer write revealed a restricted holder (audit `after.source`). */
+export type ProbeSource = "create" | "update";
+export interface ProbeContext {
+  source: ProbeSource;
+  meta: { ip?: string | undefined; requestId?: string | undefined };
+  /** The customer being updated: its own numbers are not conflicts. */
+  exceptCustomerId?: string;
+}
 
 export const PHONE_IN_USE_MESSAGE = "This number already belongs to a customer";
 
@@ -22,7 +39,18 @@ export class PhoneRegistry {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CustomerAccessService) private readonly access: CustomerAccessService,
+    @Inject(CustomerLookupThrottle) private readonly throttle: CustomerLookupThrottle,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
+
+  /**
+   * D-066: takes one unit of the employee's probing budget per distinct number whose holder this
+   * request would reveal (create: all numbers; update: numbers new to the customer). All or
+   * nothing; 429 before any check when the budget cannot cover the request.
+   */
+  chargeProbe(p: Principal, numbers: readonly string[]): void {
+    this.throttle.take(p.employeeId, Date.now(), new Set(numbers).size);
+  }
 
   /** Which customer of the organisation holds this E.164 number, if any. */
   async findOwner(
@@ -38,14 +66,17 @@ export class PhoneRegistry {
   }
 
   /**
-   * Throws 409 DUPLICATE_RECORD if any number is held by a customer other than `exceptCustomerId`.
-   * `phones` carry the request path of each number (`phone`, `alternatePhones.N`).
+   * Throws 409 DUPLICATE_RECORD if any number is held by a customer other than
+   * `ctx.exceptCustomerId`. `phones` carry the request path of each number (`phone`,
+   * `alternatePhones.N`). Before throwing, audits every conflicting customer outside the caller's
+   * customers.view scope (one row per customer, all in one transaction).
    */
   async assertFree(
     p: Principal,
     phones: readonly { path: string; e164: string }[],
-    exceptCustomerId?: string,
+    ctx: ProbeContext,
   ): Promise<void> {
+    const exceptCustomerId = ctx.exceptCustomerId;
     if (phones.length === 0) return;
     const taken = await this.prisma.customerPhone.findMany({
       where: {
@@ -55,6 +86,7 @@ export class PhoneRegistry {
       },
       select: {
         phoneE164: true,
+        isPrimary: true,
         customer: {
           select: {
             id: true,
@@ -71,12 +103,42 @@ export class PhoneRegistry {
     const fieldErrors: FieldError[] = phones
       .filter((x) => takenNumbers.has(x.e164))
       .map((x) => ({ path: x.path, code: "phone_in_use", message: PHONE_IN_USE_MESSAGE }));
-    const owners = new Map(taken.map((t) => [t.customer.id, t.customer]));
-    const only = owners.size === 1 ? [...owners.values()][0] : undefined;
-    const existingId =
-      only !== undefined && (await this.access.canAccess(p, "customers.view", only))
-        ? only.id
-        : undefined;
+    const owners = new Map<
+      string,
+      { customer: (typeof taken)[number]["customer"]; primary: boolean; numbers: number }
+    >();
+    for (const t of taken) {
+      const o = owners.get(t.customer.id) ?? { customer: t.customer, primary: false, numbers: 0 };
+      o.primary ||= t.isPrimary === true;
+      o.numbers += 1;
+      owners.set(t.customer.id, o);
+    }
+    const visible = new Set<string>();
+    for (const [id, o] of owners)
+      if (await this.access.canAccess(p, "customers.view", o.customer)) visible.add(id);
+
+    const restricted = [...owners.values()].filter((o) => !visible.has(o.customer.id));
+    if (restricted.length > 0) {
+      await this.prisma.$transaction(async (tx) => {
+        for (const o of restricted)
+          await this.audit.record(tx, {
+            organizationId: p.organizationId,
+            actorUserId: p.userId,
+            actorIp: ctx.meta.ip,
+            requestId: ctx.meta.requestId,
+            action: "CUSTOMER_LOOKUP_RESTRICTED",
+            entityType: "Customer",
+            entityId: o.customer.id,
+            after: {
+              source: ctx.source,
+              matchedOn: o.primary ? "PRIMARY" : "ALTERNATE",
+              numbers: o.numbers,
+            },
+          });
+      });
+    }
+    const only = owners.size === 1 ? [...owners.keys()][0] : undefined;
+    const existingId = only !== undefined && visible.has(only) ? only : undefined;
     throw new DuplicateRecordException(fieldErrors, existingId);
   }
 
