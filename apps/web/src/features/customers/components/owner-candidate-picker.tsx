@@ -1,4 +1,4 @@
-import { useQuery, type QueryKey } from "@tanstack/react-query";
+import { useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
 import type { OwnerCandidate } from "@ghar/contracts";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,8 @@ export interface OwnerCandidatePickerProps {
   label: string;
   value: OwnerCandidate | undefined;
   onChange: (next: OwnerCandidate | undefined) => void;
-  /** Loads the eligible employees for a search text. The server decides eligibility (D-067). */
-  load: (q: string, signal: AbortSignal) => Promise<PageOf<OwnerCandidate>>;
+  /** Loads one page of eligible employees for a search text. The server decides eligibility (D-067). */
+  load: (q: string, page: number, signal: AbortSignal) => Promise<PageOf<OwnerCandidate>>;
   queryKeyFor: (q: string) => QueryKey;
   error?: string | undefined;
 }
@@ -37,11 +37,16 @@ export function OwnerCandidatePicker({
   const errorId = `${inputId}-error`;
   const [text, setText] = useState("");
   const search = useDebouncedValue(text.trim(), CANDIDATE_SEARCH_DEBOUNCE_MS);
-  const candidates = useQuery({
+  const candidates = useInfiniteQuery({
     queryKey: queryKeyFor(search),
-    queryFn: ({ signal }) => load(search, signal),
+    queryFn: ({ pageParam, signal }) => load(search, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.page * last.pageSize < last.total ? last.page + 1 : undefined,
     enabled: value === undefined,
   });
+  const items = candidates.data?.pages.flatMap((page) => page.items) ?? [];
+  const total = candidates.data?.pages[0]?.total ?? 0;
 
   if (value) {
     return (
@@ -82,14 +87,14 @@ export function OwnerCandidatePicker({
         <p role="status" className="text-sm text-muted-foreground">
           Loading employees...
         </p>
-      ) : candidates.isError ? (
+      ) : candidates.isError && items.length === 0 ? (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">
           Could not load employees.
           <Button variant="outline" size="sm" onClick={() => void candidates.refetch()}>
             Retry
           </Button>
         </p>
-      ) : candidates.data.items.length === 0 ? (
+      ) : items.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">
           No eligible employees.
         </p>
@@ -99,7 +104,7 @@ export function OwnerCandidatePicker({
             aria-label="Eligible employees"
             className="divide-y divide-border rounded-md border border-border"
           >
-            {candidates.data.items.map((candidate) => (
+            {items.map((candidate) => (
               <li key={candidate.employeeId}>
                 <button
                   type="button"
@@ -114,10 +119,23 @@ export function OwnerCandidatePicker({
               </li>
             ))}
           </ul>
-          {candidates.data.total > candidates.data.items.length ? (
-            <p role="status" className="text-xs text-muted-foreground">
-              {`Showing ${candidates.data.items.length} of ${candidates.data.total}. Type a name to narrow the list.`}
+          <p role="status" className="text-xs text-muted-foreground">
+            {`Showing ${items.length} of ${total}.`}
+          </p>
+          {candidates.isError ? (
+            <p role="alert" className="text-sm text-danger">
+              Could not load more employees.
             </p>
+          ) : null}
+          {candidates.hasNextPage ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={candidates.isFetchingNextPage}
+              onClick={() => void candidates.fetchNextPage()}
+            >
+              {candidates.isFetchingNextPage ? "Loading more..." : "Show more"}
+            </Button>
           ) : null}
         </>
       )}

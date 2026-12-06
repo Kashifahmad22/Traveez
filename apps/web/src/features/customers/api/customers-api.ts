@@ -122,19 +122,24 @@ export function createCustomersApi(client: ApiClient) {
     transferCandidates(
       customerId: string,
       q: string,
+      page: number,
       signal?: AbortSignal,
     ): Promise<PageOf<OwnerCandidate>> {
       return client.get(
-        `/customers/${id(customerId)}/transfer-candidates${toQueryString({ page: 1, pageSize: 25, q: q || undefined })}`,
+        `/customers/${id(customerId)}/transfer-candidates${toQueryString({ page, pageSize: 25, q: q || undefined })}`,
         ownerCandidateListSchema,
         { signal },
       );
     },
 
     /** GET /customers/owner-candidates [customers.assign] (D-067): owners for a customer being created. */
-    ownerCandidates(q: string, signal?: AbortSignal): Promise<PageOf<OwnerCandidate>> {
+    ownerCandidates(
+      q: string,
+      page: number,
+      signal?: AbortSignal,
+    ): Promise<PageOf<OwnerCandidate>> {
       return client.get(
-        `/customers/owner-candidates${toQueryString({ page: 1, pageSize: 25, q: q || undefined })}`,
+        `/customers/owner-candidates${toQueryString({ page, pageSize: 25, q: q || undefined })}`,
         ownerCandidateListSchema,
         { signal },
       );

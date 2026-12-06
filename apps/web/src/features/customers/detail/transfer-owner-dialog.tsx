@@ -110,7 +110,7 @@ export function TransferOwnerDialog({
             setEmployee(next);
             setErrors((prev) => ({ ...prev, employee: undefined }));
           }}
-          load={(q, signal) => customersApi.transferCandidates(customer.id, q, signal)}
+          load={(q, page, signal) => customersApi.transferCandidates(customer.id, q, page, signal)}
           queryKeyFor={(q) => customerKeys.transferCandidates(customer.id, q)}
           error={errors.employee}
         />

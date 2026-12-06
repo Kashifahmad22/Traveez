@@ -132,7 +132,7 @@ export function CreateCustomerPage() {
                   setOwnerError(undefined);
                 }}
                 error={ownerError}
-                load={(q, signal) => customersApi.ownerCandidates(q, signal)}
+                load={(q, page, signal) => customersApi.ownerCandidates(q, page, signal)}
                 queryKeyFor={(q) => customerKeys.ownerCandidates(q)}
               />
             ) : null
