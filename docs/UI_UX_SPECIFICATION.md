@@ -1,6 +1,13 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.4 (6 Dec 2026, FE-002 admin screens as implemented; pending owner review of PR #7). v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.5 (6 Dec 2026, admin dashboard v1 display rules for FE-003; contract in PR #9). v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.5 (admin dashboard v1, contract D-059)
+- Dashboard figures come only from `GET /dashboard/summary` (`dashboardSummarySchema`). The response always has `generatedAt`; `team` is present only with `employees.view` and `recentActivity` only for the owner. A section that is absent is not shown at all: no card, no heading, no placeholder.
+- Dashboard-only permission: a user can hold `dashboard.view` without `employees.view` (all default templates grant `dashboard.view`). The API then returns only `{ generatedAt }`. The dashboard area shows one deliberate empty state, for example "No dashboard sections are available with your current permissions. Ask your administrator if you need team figures.", and nothing else.
+- Never display fabricated numbers: no zero counts, dashes or blank KPI cards for a section the response does not contain, and no hard-coded or sample audit entries. Zeros appear only when the API returns them (for example an organisation with no pending invitations).
+- Without `dashboard.view` the API answers 403; the dashboard area is not rendered for such users (Home keeps its own profile and accessible areas, as in v0.3).
+- Recent activity mounts only for the owner and shows only the contract's fields (time, action, category, module, actor, entity); details open in the audit log.
 
 ## Changed in v0.4 (FE-002)
 - Admin screens are implemented as described in "Team and access" below. They use only the implemented endpoints (`apps/web/src/features/admin/api/admin-api.ts` lists each one with its controller).
@@ -54,7 +61,7 @@ Routes are UI-level. Read key gates the screen; action keys gate buttons (also v
 
 | Route | Screen | Read key | Action keys |
 |---|---|---|---|
-| `/` | Home (every signed-in user; own profile and accessible areas only, see v0.3) | — (dashboard figures: `dashboard.view`, FE-003) | — |
+| `/` | Home (every signed-in user; own profile and accessible areas, see v0.3) plus the dashboard area for `dashboard.view` (FE-003, see v0.5: sections only as returned, an explicit empty state when none) | — (dashboard area: `dashboard.view`; team figures: `employees.view`; recent activity: owner) | — |
 | `/sales/enquiries[/:id]` | Enquiries | `enquiries.view` | `enquiries.create`, `.edit`, `.assign` |
 | `/sales/follow-ups` | Follow-ups (tasks) | `followups.view` | `followups.create`, `.edit`, `.assign` |
 | `/sales/customers[/:id]` | Customer 360 | `customers.view` | `customers.create`, `.edit`, `.assign` |
