@@ -232,4 +232,17 @@ describe("customer lookup throttle (CRM-1, D-062)", () => {
     // A new window starts after 10 minutes.
     expect(() => t.hit("emp-1", start + 600_000)).not.toThrow();
   });
+
+  it("take(units) is all-or-nothing: a request larger than the remaining budget consumes nothing (D-066)", () => {
+    const t = new CustomerLookupThrottle(new InMemoryThrottleStore());
+    const start = 1_000_000;
+    t.take("emp-1", start, 6); // a create with 6 numbers
+    for (let i = 0; i < 20; i++) t.hit("emp-1", start + 1); // 26 used, 4 left
+    expect(() => t.take("emp-1", start + 2, 5)).toThrow(TooManyRequestsException);
+    // Nothing was consumed by the refused request: exactly 4 units are still available.
+    expect(() => t.take("emp-1", start + 3, 4)).not.toThrow();
+    expect(() => t.hit("emp-1", start + 4)).toThrow(TooManyRequestsException);
+    // Zero units (a phone change that only reorders numbers) never throws, even when exhausted.
+    expect(() => t.take("emp-1", start + 5, 0)).not.toThrow();
+  });
 });
