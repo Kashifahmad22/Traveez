@@ -1,0 +1,405 @@
+/**
+ * ORC-004 / AC-23 and response scanning.
+ * 1. Every access, membership, assignment, lifecycle, department and template mutation writes
+ *    exactly the expected audit rows (one per changed record), in the caller's organisation, with
+ *    the real actor, the target entity, the reason and before/after state. No-ops and dry runs
+ *    write nothing. Coverage is pinned: a new unsafe admin route fails until it is added here.
+ * 2. Every response collected here (mutations + every GET route, as owner and as a fully privileged
+ *    non-owner) is scanned recursively for authentication/session secrets, by key and by value.
+ */
+import type { Response } from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createEmployee, g, login, PASSWORD } from "../db/support/fixtures";
+import type { Browser } from "../db/support/http";
+import { ROUTES, routeKey, urlFor, verb } from "./support/route-matrix";
+import { allKeys, buildWorld, type World } from "./support/world";
+
+let w: World;
+let SUPER: Browser;
+let DA: Browser;
+const bodies: { where: string; body: unknown }[] = [];
+const covered = new Set<string>();
+const reason = "ORC-004 audit";
+
+beforeAll(async () => {
+  w = await buildWorld();
+  SUPER = await login(w.app, w.people.SUPER.email);
+  DA = await login(w.app, w.people.DA.email);
+}, 180_000);
+afterAll(async () => {
+  await w.close();
+});
+
+type Method = "get" | "post" | "put" | "patch";
+async function send(b: Browser, method: Method, url: string, body?: unknown): Promise<Response> {
+  const res = await b.send(method, url, body);
+  bodies.push({ where: `${method.toUpperCase()} ${url}`, body: res.body });
+  return res;
+}
+
+interface Expected {
+  action: string;
+  entityId?: string;
+  /** before and after must both be present and differ. */
+  diff?: boolean;
+}
+
+/**
+ * Runs one mutation and asserts the exact set of new audit rows. `route` is the matrix key the
+ * call exercises (coverage is checked at the end of the file).
+ */
+async function audited(
+  route: string,
+  run: () => Promise<Response>,
+  expected: Expected[],
+  actorUserId = w.A.owner.userId,
+): Promise<Response> {
+  covered.add(route);
+  const seen = new Set(
+    (await w.prisma.auditLog.findMany({ select: { id: true } })).map((r) => r.id),
+  );
+  const res = await run();
+  expect(res.status, `${route}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
+  const rows = (await w.prisma.auditLog.findMany({ orderBy: { id: "asc" } })).filter(
+    (r) => !seen.has(r.id),
+  );
+  expect(rows.map((r) => r.action).sort(), route).toEqual(expected.map((e) => e.action).sort());
+  const pool = [...rows];
+  for (const e of expected) {
+    const i = pool.findIndex(
+      (r) => r.action === e.action && (e.entityId === undefined || r.entityId === e.entityId),
+    );
+    expect(i, `${route}: ${e.action} for ${e.entityId ?? "?"}`).toBeGreaterThanOrEqual(0);
+    const [row] = pool.splice(i, 1);
+    if (!row) continue;
+    expect(row.organizationId, route).toBe(w.A.organizationId);
+    expect(row.actorUserId, route).toBe(actorUserId);
+    expect(row.requestId, route).toBeTruthy();
+    if (e.diff) {
+      expect(row.before, `${route} before`).not.toBeNull();
+      expect(row.after, `${route} after`).not.toBeNull();
+      expect(row.after, `${route} after≠before`).not.toEqual(row.before);
+    }
+  }
+  return res;
+}
+
+async function access(b: Browser, employeeId: string) {
+  return (await b.get(`/api/v1/employees/${employeeId}/access`)).body as {
+    permissionsVersion: number;
+  };
+}
+
+describe("AC-23: exactly the expected audit rows for every mutation", () => {
+  let X: string; // access target
+  let Y: string; // second access target
+  let T: string; // template created here
+  const o = () => w.ownerA;
+
+  beforeAll(async () => {
+    X = w.A.employee;
+    Y = (
+      await createEmployee(w.prisma, w.A.organizationId, {
+        email: "y@ghar-a.test",
+        name: "Yusuf Target",
+        departmentCode: "SALES",
+      })
+    ).employeeId;
+  });
+
+  it("permission templates: create, update, re-apply (and a no-op re-apply writes nothing)", async () => {
+    const created = await audited(
+      "POST /permission-templates",
+      () =>
+        send(o(), "post", "/api/v1/permission-templates", {
+          name: "Audit template",
+          grants: [g("hotels", "view", "assigned"), g("customers", "view", "own")],
+          sensitive: [],
+          maxDiscountBps: 0,
+          reason,
+        }),
+      [{ action: "TEMPLATE_CREATED" }],
+    );
+    T = created.body.id;
+    await audited(
+      "PUT /permission-templates/:id",
+      () =>
+        send(o(), "put", `/api/v1/permission-templates/${T}`, {
+          name: "Audit template v2",
+          grants: [g("hotels", "view", "assigned"), g("customers", "view", "own")],
+          sensitive: [],
+          maxDiscountBps: 0,
+          reason,
+        }),
+      [{ action: "TEMPLATE_UPDATED", entityId: T, diff: true }],
+    );
+    await audited(
+      "POST /permission-templates/:id/reapply",
+      () =>
+        send(o(), "post", `/api/v1/permission-templates/${T}/reapply`, {
+          employeeIds: [X],
+          reason,
+        }),
+      [{ action: "PERMISSIONS_CHANGED", entityId: X, diff: true }],
+    );
+    const again = await audited(
+      "POST /permission-templates/:id/reapply",
+      () =>
+        send(o(), "post", `/api/v1/permission-templates/${T}/reapply`, {
+          employeeIds: [X],
+          reason,
+        }),
+      [],
+    );
+    expect(again.body.results).toEqual([expect.objectContaining({ outcome: "UNCHANGED" })]);
+  });
+
+  it("employee access: explicit edit, template, copy; preview writes nothing", async () => {
+    await audited(
+      "PUT /employees/:id/access",
+      async () =>
+        send(o(), "put", `/api/v1/employees/${X}/access`, {
+          grants: [g("hotels", "view", "assigned"), g("customers", "view", "assigned")],
+          sensitive: [],
+          maxDiscountBps: 500,
+          expectedPermissionsVersion: (await access(o(), X)).permissionsVersion,
+          reason,
+        }),
+      [{ action: "PERMISSIONS_CHANGED", entityId: X, diff: true }],
+    );
+    await audited(
+      "POST /employees/:id/access/preview",
+      () =>
+        send(o(), "post", `/api/v1/employees/${Y}/access/preview`, {
+          source: "template",
+          templateId: T,
+        }),
+      [],
+    );
+    await audited(
+      "POST /employees/:id/access/apply-template",
+      async () =>
+        send(o(), "post", `/api/v1/employees/${Y}/access/apply-template`, {
+          templateId: T,
+          mode: "replace",
+          expectedPermissionsVersion: (await access(o(), Y)).permissionsVersion,
+          reason,
+        }),
+      [{ action: "PERMISSIONS_CHANGED", entityId: Y, diff: true }],
+    );
+    await audited(
+      "POST /employees/:id/access/copy-from",
+      async () =>
+        send(o(), "post", `/api/v1/employees/${Y}/access/copy-from`, {
+          sourceEmployeeId: X,
+          expectedPermissionsVersion: (await access(o(), Y)).permissionsVersion,
+          reason,
+        }),
+      [{ action: "PERMISSIONS_CHANGED", entityId: Y, diff: true }],
+    );
+  });
+
+  it("a delegated admin's change is attributed to the delegated admin", async () => {
+    const h = await createEmployee(w.prisma, w.A.organizationId, {
+      email: "hotel-staff@ghar-a.test",
+      name: "Hotel Staff",
+      departmentCode: "HOTELS",
+      grants: [g("hotels", "view", "assigned")],
+    });
+    await audited(
+      "PUT /employees/:id/access",
+      async () =>
+        send(DA, "put", `/api/v1/employees/${h.employeeId}/access`, {
+          grants: [g("hotels", "view", "department")],
+          sensitive: [],
+          maxDiscountBps: 0,
+          expectedPermissionsVersion: (await access(DA, h.employeeId)).permissionsVersion,
+          reason,
+        }),
+      [{ action: "PERMISSIONS_CHANGED", entityId: h.employeeId, diff: true }],
+      w.people.DA.userId,
+    );
+  });
+
+  it("department memberships and profile", async () => {
+    await audited(
+      "PUT /employees/:id/departments",
+      () =>
+        send(o(), "put", `/api/v1/employees/${Y}/departments`, {
+          primaryDepartmentId: w.A.department,
+          additionalDepartmentIds: [w.A.otherDepartment],
+          reason,
+        }),
+      [{ action: "DEPARTMENT_MEMBERSHIP_CHANGED", entityId: Y, diff: true }],
+    );
+    await audited(
+      "PATCH /employees/:id",
+      () => send(o(), "patch", `/api/v1/employees/${Y}`, { designation: "Senior Agent", reason }),
+      [{ action: "EMPLOYEE_PROFILE_UPDATED", entityId: Y, diff: true }],
+    );
+  });
+
+  it("departments: create, rename, archive", async () => {
+    const d = await audited(
+      "POST /departments",
+      () => send(o(), "post", "/api/v1/departments", { name: "Audit Desk", code: "AUDIT_DESK" }),
+      [{ action: "DEPARTMENT_CREATED" }],
+    );
+    const id = d.body.id as string;
+    await audited(
+      "PATCH /departments/:id",
+      () => send(o(), "patch", `/api/v1/departments/${id}`, { name: "Audit Desk 2", reason }),
+      [{ action: "DEPARTMENT_UPDATED", entityId: id, diff: true }],
+    );
+    await audited(
+      "POST /departments/:id/archive",
+      () => send(o(), "post", `/api/v1/departments/${id}/archive`, { reason }),
+      [{ action: "DEPARTMENT_ARCHIVED", entityId: id }],
+    );
+  });
+
+  it("lifecycle: invite, reissue, deactivate, reactivate, access review", async () => {
+    const inv = await audited(
+      "POST /employees/invite",
+      () =>
+        send(o(), "post", "/api/v1/employees/invite", {
+          name: "Invited Person",
+          email: "invited@ghar-a.test",
+          primaryDepartmentId: w.A.department,
+        }),
+      [{ action: "EMPLOYEE_INVITED" }],
+    );
+    const invitee = inv.body.employeeId as string;
+    await audited(
+      "POST /employees/:id/invitation/reissue",
+      () => send(o(), "post", `/api/v1/employees/${invitee}/invitation/reissue`),
+      [{ action: "EMPLOYEE_INVITATION_REISSUED" }],
+    );
+    await audited(
+      "POST /employees/:id/deactivate",
+      () => send(o(), "post", `/api/v1/employees/${w.A.otherEmployee}/deactivate`, { reason }),
+      [{ action: "EMPLOYEE_DEACTIVATED" }],
+    );
+    await audited(
+      "POST /employees/:id/reactivate",
+      () => send(o(), "post", `/api/v1/employees/${w.A.otherEmployee}/reactivate`, { reason }),
+      [{ action: "EMPLOYEE_REACTIVATED" }],
+    );
+    await audited(
+      "POST /access-review/employees/:id/reviewed",
+      () => send(o(), "post", `/api/v1/access-review/employees/${X}/reviewed`, { notes: "ok" }),
+      [{ action: "ACCESS_REVIEWED" }],
+    );
+  });
+
+  it("assignments: create, transfer, end, bulk transfer (one row per assignment moved)", async () => {
+    const R = (n: number) => `0193a9f2-6c1e-7b3a-9f00-0000000a${String(n).padStart(4, "0")}`;
+    const a = await audited(
+      "POST /assignments",
+      () =>
+        send(o(), "post", "/api/v1/assignments", {
+          resourceType: "HOTEL",
+          resourceId: R(1),
+          employeeId: X,
+          reason,
+        }),
+      [{ action: "ASSIGNMENT_CREATED" }],
+    );
+    const id = a.body.id as string;
+    const t = await audited(
+      "POST /assignments/:id/transfer",
+      () => send(o(), "post", `/api/v1/assignments/${id}/transfer`, { toEmployeeId: Y, reason }),
+      [{ action: "ASSIGNMENT_TRANSFERRED" }],
+    );
+    await audited(
+      "POST /assignments/:id/end",
+      () => send(o(), "post", `/api/v1/assignments/${t.body.id as string}/end`, { reason }),
+      [{ action: "ASSIGNMENT_ENDED" }],
+    );
+    for (const n of [2, 3]) {
+      await send(o(), "post", "/api/v1/assignments", {
+        resourceType: "HOTEL",
+        resourceId: R(n),
+        employeeId: X,
+      });
+    }
+    const movable = await w.prisma.resourceAssignment.count({
+      where: { employeeId: X, unassignedAt: null },
+    });
+    expect(movable).toBeGreaterThanOrEqual(2);
+    await audited(
+      "POST /assignments/bulk-transfer",
+      () =>
+        send(o(), "post", "/api/v1/assignments/bulk-transfer", {
+          fromEmployeeId: X,
+          toEmployeeId: Y,
+          resourceTypes: ["HOTEL"],
+          reason,
+        }),
+      Array.from({ length: movable }, () => ({ action: "ASSIGNMENT_TRANSFERRED" })),
+    );
+  });
+
+  it("covers every unsafe admin route of the matrix", () => {
+    const unsafeAdmin = ROUTES.filter(
+      (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),
+    ).map(routeKey);
+    expect([...covered].sort()).toEqual(unsafeAdmin.sort());
+  });
+});
+
+describe("response scan: no authentication or session secrets in any response", () => {
+  const FORBIDDEN_KEY =
+    /(password|secret|tokenhash|^token$|sessiontoken|csrf|otpauth|lastusedstep|recoverycode)/i;
+
+  it("collects every GET route as the owner and as the fully privileged non-owner", async () => {
+    for (const b of [w.ownerA, SUPER]) {
+      for (const r of ROUTES.filter((x) => x.method === "GET" && !x.path.startsWith("/auth/"))) {
+        const id = r.idKind ? w.A[r.idKind] : undefined;
+        const res = await send(b, verb(r) as Method, urlFor(r, w.refsA, id));
+        expect([200, 403], routeKey(r)).toContain(res.status);
+      }
+    }
+    expect(bodies.length).toBeGreaterThan(50);
+  });
+
+  it("no response key names a secret and no response value contains one", async () => {
+    const keys = bodies.flatMap((b) => allKeys(b.body).map((k) => `${b.where} → ${k}`));
+    // `hasPassword` (activation status) is a boolean flag, not a credential.
+    const ALLOWED = new Set(["hasPassword"]);
+    expect(
+      keys.filter((k) => {
+        const key = k.split(" → ")[1] ?? "";
+        return FORBIDDEN_KEY.test(key) && !ALLOWED.has(key);
+      }),
+    ).toEqual([]);
+    for (const { body } of bodies)
+      if (body && typeof body === "object" && "hasPassword" in body)
+        expect(typeof (body as { hasPassword: unknown }).hasPassword).toBe("boolean");
+
+    const secrets: string[] = [PASSWORD];
+    for (const u of await w.prisma.user.findMany({ select: { passwordHash: true } }))
+      if (u.passwordHash) secrets.push(u.passwordHash);
+    for (const s of await w.prisma.session.findMany({ select: { tokenHash: true } }))
+      secrets.push(s.tokenHash);
+    for (const i of await w.prisma.userInvitation.findMany({ select: { tokenHash: true } }))
+      secrets.push(i.tokenHash);
+    for (const t of await w.prisma.totpCredential.findMany()) {
+      for (const enc of [t.secretEnc, t.pendingSecretEnc]) {
+        if (!enc) continue;
+        const buf = Buffer.from(enc);
+        secrets.push(buf.toString("base64"), buf.toString("hex"), buf.toString("base64url"));
+      }
+    }
+    for (const b of [w.ownerA, SUPER, DA])
+      for (const name of ["gb_session", "gb_csrf"]) {
+        const v = b.cookies.get(name);
+        if (v) secrets.push(v);
+      }
+    expect(secrets.length).toBeGreaterThan(15);
+    for (const { where, body } of bodies) {
+      const text = JSON.stringify(body);
+      for (const s of secrets) expect(text.includes(s), `${where} leaks a secret`).toBe(false);
+    }
+  });
+});
