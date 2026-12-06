@@ -21,8 +21,11 @@ import { DepartmentMembers } from "./department-members";
 import { EditDepartmentDialog } from "./edit-department-dialog";
 
 /**
- * There is no GET /departments/:id endpoint, so the department is read from the list (archived
- * included). An id that is not in the list is shown as not found.
+ * There is no GET /departments/:id endpoint (documented API gap), so the department is read from
+ * GET /departments?includeArchived=true. That endpoint returns the organisation's complete list (not
+ * paginated, not scope-filtered), so it is never partial. To avoid a stale list cached by another
+ * screen, the list is always refetched when this page mounts and the page waits for that fresh
+ * response before deciding: an id that is not in it shows the same not-found state as the API's 404.
  */
 export function DepartmentDetailPage() {
   const user = useAuthenticatedUser();
@@ -32,11 +35,13 @@ export function DepartmentDetailPage() {
     queryKey: adminKeys.departments(true),
     queryFn: ({ signal }) => adminApi.listDepartments(true, signal),
     enabled: validId,
+    refetchOnMount: "always",
   });
 
   if (!validId) return <NotFoundState />;
-  if (list.isPending) return <LoadingState label="Loading department" />;
   if (list.isError) return <ApiErrorView error={list.error} onRetry={() => void list.refetch()} />;
+  // Never decide from a list cached by another screen: wait for this page's own successful fetch.
+  if (!list.isFetchedAfterMount || !list.data) return <LoadingState label="Loading department" />;
   const department = list.data.find((candidate) => candidate.id === departmentId);
   if (!department) return <NotFoundState />;
 
@@ -57,6 +62,12 @@ export function DepartmentDetailPage() {
           {department.archived ? <Badge tone="warning">Archived</Badge> : null}
         </div>
         <p className="font-mono text-sm text-muted-foreground">{department.code}</p>
+        {department.archived ? (
+          <p role="note" className="text-sm text-foreground">
+            This department is archived. Employees cannot be added to it; existing memberships and
+            history stay visible.
+          </p>
+        ) : null}
       </header>
       {canEditAll ? <DepartmentActions department={department} /> : null}
       <DepartmentMembers key={department.id} departmentId={department.id} />

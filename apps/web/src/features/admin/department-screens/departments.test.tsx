@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { DEPARTMENT_OPS, DEPARTMENT_SALES, departments, pageOf, uid } from "@/test/admin-fixtures";
 import { makeUser } from "@/test/fixtures";
@@ -267,5 +267,84 @@ describe("department detail", () => {
     withDepartmentList();
     renderApp(`/team/departments/${uid(99)}`);
     expect(await screen.findByRole("alert")).toHaveTextContent("Not found or no access.");
+  });
+
+  it("unknown department: not found, and the members endpoint is never called", async () => {
+    server.use(...adminDefaultHandlers());
+    withDepartmentList();
+    let memberCalls = 0;
+    server.use(
+      http.get(`${API}/departments/:departmentId/members`, () => {
+        memberCalls += 1;
+        return HttpResponse.json(pageOf([], 0));
+      }),
+    );
+    renderApp(`/team/departments/${uid(99)}`);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not found or no access.");
+    expect(memberCalls).toBe(0);
+  });
+
+  it("members 404 and 403 use the same not-found and forbidden states as the rest of the app", async () => {
+    server.use(...adminDefaultHandlers());
+    server.use(
+      http.get(`${API}/departments/:departmentId/members`, () => problem(404, "NOT_FOUND")),
+    );
+    const first = renderApp(`/team/departments/${DEPARTMENT_SALES}`);
+    expect(await screen.findByText("Not found or no access.")).toBeInTheDocument();
+    first.unmount();
+
+    server.use(
+      http.get(`${API}/departments/:departmentId/members`, () =>
+        problem(403, "FORBIDDEN", { requiredPermission: "employees.view" }),
+      ),
+    );
+    renderApp(`/team/departments/${DEPARTMENT_SALES}`);
+    expect(
+      await screen.findByText("You do not have permission for this action."),
+    ).toBeInTheDocument();
+  });
+
+  it("identifies an archived department clearly", async () => {
+    server.use(...adminDefaultHandlers());
+    withDepartmentList();
+    server.use(
+      http.get(`${API}/departments/:departmentId/members`, () => HttpResponse.json(pageOf([], 0))),
+    );
+    renderApp(`/team/departments/${ARCHIVED_ID}`);
+    expect(await screen.findByRole("heading", { name: "Old Routes" })).toBeInTheDocument();
+    expect(screen.getByText("Archived")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("This department is archived.");
+  });
+
+  it("never decides from a cached list: a revisit waits for a fresh list", async () => {
+    server.use(...adminDefaultHandlers());
+    let archived = false;
+    server.use(
+      http.get(`${API}/departments`, async () => {
+        // Once archived, the server is slow, so the page is observed while the fresh list is in flight.
+        if (archived) await delay(400);
+        return HttpResponse.json(
+          departments().map((d) => (d.id === DEPARTMENT_SALES ? { ...d, archived } : d)),
+        );
+      }),
+      http.get(`${API}/departments/:departmentId/members`, () => HttpResponse.json(pageOf([], 0))),
+    );
+    const { router } = renderApp(`/team/departments/${DEPARTMENT_SALES}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Sales" })).toBeInTheDocument();
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument();
+
+    // Someone archives the department; the user opens another screen and comes back.
+    archived = true;
+    await router.navigate("/team/templates");
+    expect(
+      await screen.findByRole("heading", { name: "Permission templates" }),
+    ).toBeInTheDocument();
+    await router.navigate(`/team/departments/${DEPARTMENT_SALES}`);
+
+    // The cached (unarchived) department is not shown while the fresh list is in flight.
+    expect(await screen.findByText("Loading department")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Sales" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Sales" })).toBeInTheDocument();
+    expect(screen.getByText("Archived")).toBeInTheDocument();
   });
 });

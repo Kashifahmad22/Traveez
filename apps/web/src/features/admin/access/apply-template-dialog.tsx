@@ -17,8 +17,11 @@ import type { PermissionTemplate } from "../template-types";
 
 export interface ApplyTemplateDialogProps {
   employeeId: string;
-  /** The access the viewer loaded. Its version is sent with the apply so a stale view cannot overwrite. */
-  config: EmployeeAccessConfig;
+  /**
+   * permissionsVersion of the access the editor shows as saved (owned by AccessEditor). The preview must
+   * match it, and the apply sends exactly the version that was previewed.
+   */
+  baseVersion: number;
   onClose: () => void;
   /** Called with the server's saved access. Nothing is applied before this. */
   onApplied: (saved: EmployeeAccessConfig, templateName: string) => void;
@@ -46,7 +49,7 @@ export function ApplyTemplateDialog(props: ApplyTemplateDialogProps) {
 
 function ApplyTemplateForm({
   employeeId,
-  config,
+  baseVersion,
   onClose,
   onApplied,
   onConflict,
@@ -62,18 +65,18 @@ function ApplyTemplateForm({
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   const [review, setReview] = useState<AccessPreview | undefined>();
-  const [stale, setStale] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
   const previewMutation = useMutation({
     mutationFn: () => adminApi.previewAccess(employeeId, { source: "template", templateId, mode }),
   });
   const applyMutation = useMutation({
-    mutationFn: () =>
+    // The version is the one the preview was checked against, never a newer one fetched meanwhile.
+    mutationFn: (previewedVersion: number) =>
       adminApi.applyTemplate(employeeId, {
         templateId,
         mode,
-        expectedPermissionsVersion: config.permissionsVersion,
+        expectedPermissionsVersion: previewedVersion,
         reason: reason.trim(),
       }),
   });
@@ -95,16 +98,16 @@ function ApplyTemplateForm({
     update();
     setReview(undefined);
     setError(undefined);
-    setStale(false);
   }
 
   async function onReview() {
     setError(undefined);
     try {
       const response = await previewMutation.mutateAsync();
-      if (response.currentPermissionsVersion !== config.permissionsVersion) {
+      if (response.currentPermissionsVersion !== baseVersion) {
+        // The access changed since the editor loaded it: same recovery as a 409 (nothing applied).
         setReview(undefined);
-        setStale(true);
+        onConflict();
         return;
       }
       setReview(response);
@@ -117,10 +120,10 @@ function ApplyTemplateForm({
   }
 
   async function onApply() {
-    if (!canApply || !chosen) return;
+    if (!canApply || !chosen || !review) return;
     setError(undefined);
     try {
-      const saved = await applyMutation.mutateAsync();
+      const saved = await applyMutation.mutateAsync(review.currentPermissionsVersion);
       void queryClient.invalidateQueries({ queryKey: adminKeys.templates });
       onApplied(saved, chosen.name);
     } catch (failure) {
@@ -172,11 +175,6 @@ function ApplyTemplateForm({
         confirmed={confirmed}
         onConfirmedChange={(on) => changed(() => setConfirmed(on))}
       />
-      {stale ? (
-        <p role="alert" className="text-sm text-danger">
-          This employee&apos;s access changed while you were reviewing. Close this and try again.
-        </p>
-      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-danger">
           {error}

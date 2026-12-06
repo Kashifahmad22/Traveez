@@ -14,7 +14,11 @@ import { isReasonValid, ReviewPanel, type AccessPreview } from "./review-panel";
 export interface CopyFromDialogProps {
   employeeId: string;
   employeeName: string;
-  config: EmployeeAccessConfig;
+  /**
+   * permissionsVersion of the access the editor shows as saved (owned by AccessEditor). The preview must
+   * match it, and the copy sends exactly the version that was previewed.
+   */
+  baseVersion: number;
   onClose: () => void;
   onCopied: (saved: EmployeeAccessConfig, sourceName: string) => void;
   onConflict: () => void;
@@ -43,7 +47,7 @@ export function CopyFromDialog(props: CopyFromDialogProps) {
 function CopyFromForm({
   employeeId,
   employeeName,
-  config,
+  baseVersion,
   onClose,
   onCopied,
   onConflict,
@@ -52,7 +56,6 @@ function CopyFromForm({
   const [searched, setSearched] = useState("");
   const [source, setSource] = useState<EmployeeSummary | undefined>();
   const [review, setReview] = useState<AccessPreview | undefined>();
-  const [stale, setStale] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | undefined>();
 
@@ -67,10 +70,11 @@ function CopyFromForm({
       adminApi.previewAccess(employeeId, { source: "employee", sourceEmployeeId }),
   });
   const copyMutation = useMutation({
-    mutationFn: (sourceEmployeeId: string) =>
+    // The version is the one the preview was checked against, never a newer one fetched meanwhile.
+    mutationFn: (input: { sourceEmployeeId: string; previewedVersion: number }) =>
       adminApi.copyAccessFrom(employeeId, {
-        sourceEmployeeId,
-        expectedPermissionsVersion: config.permissionsVersion,
+        sourceEmployeeId: input.sourceEmployeeId,
+        expectedPermissionsVersion: input.previewedVersion,
         reason: reason.trim(),
       }),
   });
@@ -88,13 +92,13 @@ function CopyFromForm({
 
   async function chooseSource(candidate: EmployeeSummary) {
     setError(undefined);
-    setStale(false);
     setSource(candidate);
     setReview(undefined);
     try {
       const response = await previewMutation.mutateAsync(candidate.id);
-      if (response.currentPermissionsVersion !== config.permissionsVersion) {
-        setStale(true);
+      if (response.currentPermissionsVersion !== baseVersion) {
+        // The access changed since the editor loaded it: same recovery as a 409 (nothing copied).
+        onConflict();
         return;
       }
       setReview(response);
@@ -106,10 +110,13 @@ function CopyFromForm({
   }
 
   async function onCopy() {
-    if (!source || !canCopy) return;
+    if (!source || !canCopy || !review) return;
     setError(undefined);
     try {
-      const saved = await copyMutation.mutateAsync(source.id);
+      const saved = await copyMutation.mutateAsync({
+        sourceEmployeeId: source.id,
+        previewedVersion: review.currentPermissionsVersion,
+      });
       onCopied(saved, source.name);
     } catch (failure) {
       if (isVersionConflict(failure)) {
@@ -191,17 +198,10 @@ function CopyFromForm({
             onClick={() => {
               setSource(undefined);
               setReview(undefined);
-              setStale(false);
             }}
           >
             Choose a different employee
           </Button>
-          {stale ? (
-            <p role="alert" className="text-sm text-danger">
-              This employee&apos;s access changed while you were reviewing. Close this and try
-              again.
-            </p>
-          ) : null}
           {previewMutation.isPending ? (
             <p role="status" className="text-sm text-muted-foreground">
               Checking...

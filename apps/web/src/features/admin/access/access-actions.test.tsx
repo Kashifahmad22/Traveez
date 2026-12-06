@@ -210,9 +210,7 @@ describe("apply template from the Access tab", () => {
     await user.click(within(dialog).getByRole("button", { name: `Apply ${TEMPLATE_NAME}` }));
 
     expect(
-      await screen.findByText(
-        "Someone else changed this employee's access while you were editing.",
-      ),
+      await screen.findByText(/Someone else changed this employee's access\./),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reload latest" })).toBeInTheDocument();
     expect(

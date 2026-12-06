@@ -13,7 +13,7 @@ import { ApiError } from "@/lib/api/errors";
 import { adminApi, type In as AdminIn } from "../api/admin-api";
 import { FORBIDDEN_CHANGE_MESSAGE, fieldErrorsOf, mutationErrorMessage } from "../api-messages";
 import { adminKeys } from "../query-keys";
-import { AccessChangeActions } from "./access-change-actions";
+import { AccessChangeActions, type AccessActionKind } from "./access-change-actions";
 import { AccessGrid } from "./access-grid";
 import { ConflictPanel } from "./conflict-panel";
 import { DiscountField } from "./discount-field";
@@ -36,6 +36,8 @@ import { SensitivePanel } from "./sensitive-panel";
 
 type UpdateBody = AdminIn<typeof updateEmployeeAccessRequestSchema>;
 type Snapshot = ReturnType<typeof snapshotFrom>;
+
+type ConflictSource = "edit" | AccessActionKind;
 
 interface ReviewResult {
   key: string;
@@ -77,7 +79,11 @@ export function AccessEditor({
   const employeeId = config.employeeId;
   const [state, setState] = useState<EditorState>(() => initialEditorState(config));
   const [review, setReview] = useState<ReviewResult | undefined>();
-  const [conflict, setConflict] = useState(false);
+  /**
+   * The single conflict state for this employee's access: from a manual save or review ("edit"), or from
+   * a template/copy operation. AccessEditor alone owns the baseline, its version and this state.
+   */
+  const [conflict, setConflict] = useState<ConflictSource | undefined>();
   const [refreshing, setRefreshing] = useState(false);
   const [reason, setReason] = useState("");
   const [notice, setNotice] = useState<string | undefined>();
@@ -121,7 +127,7 @@ export function AccessEditor({
     void queryClient.invalidateQueries({ queryKey: adminKeys.accessReview(employeeId) });
     setState(initialEditorState(saved));
     setReview(undefined);
-    setConflict(false);
+    setConflict(undefined);
     setError(undefined);
   }
 
@@ -141,7 +147,7 @@ export function AccessEditor({
       const response = await previewMutation.mutateAsync(snapshotFrom(state.draft));
       if (response.currentPermissionsVersion !== baseVersion) {
         setReview(undefined);
-        setConflict(true);
+        setConflict("edit");
         return;
       }
       setReview({ key, response });
@@ -167,41 +173,58 @@ export function AccessEditor({
       setState(initialEditorState(saved));
       setReview(undefined);
       setReason("");
-      setConflict(false);
+      setConflict(undefined);
       setNotice("Access saved.");
     } catch (failure) {
       setReview(undefined);
       if (failure instanceof ApiError && failure.code === "VERSION_CONFLICT") {
-        setConflict(true);
+        setConflict("edit");
       } else {
         setError(saveErrorMessage(failure));
       }
     }
   }
 
+  /**
+   * Reads the latest access for conflict recovery. The request is made outside the shared query so a
+   * failure cannot put the Access tab into its error state (which would unmount this editor and lose
+   * unsaved edits); the cache is updated only with a successful response.
+   */
   async function fetchLatest(): Promise<EmployeeAccessConfig | undefined> {
     setRefreshing(true);
     try {
-      return await queryClient.fetchQuery({
-        queryKey: adminKeys.access(employeeId),
-        queryFn: () => adminApi.getAccess(employeeId),
-        staleTime: 0,
-      });
+      const latest = await adminApi.getAccess(employeeId);
+      queryClient.setQueryData(adminKeys.access(employeeId), latest);
+      return latest;
     } catch (failure) {
-      setError(mutationErrorMessage(failure));
+      setError(`Could not load the latest access. ${mutationErrorMessage(failure)}`);
       return undefined;
     } finally {
       setRefreshing(false);
     }
   }
 
+  /**
+   * Replaces the baseline, its permissionsVersion and the draft with the freshly loaded access. This is
+   * explicit (not left to the "follow the server" rule), so a stale baseline is never kept. If the fetch
+   * fails, the conflict stays open and nothing is replaced.
+   */
   async function onReloadLatest() {
+    const source = conflict;
     const latest = await fetchLatest();
     if (!latest) return;
     setState(initialEditorState(latest));
     setReview(undefined);
-    setConflict(false);
-    setNotice(undefined);
+    setReason("");
+    setConflict(undefined);
+    setError(undefined);
+    setNotice(
+      source === "template"
+        ? "Latest access loaded. The template was not applied: apply it again to review it against this access."
+        : source === "copy"
+          ? "Latest access loaded. Nothing was copied: copy again to review it against this access."
+          : "Latest access loaded.",
+    );
   }
 
   async function onKeepAndReview() {
@@ -209,7 +232,7 @@ export function AccessEditor({
     if (!latest) return;
     setState((prev) => rebaseEdits(prev, latest));
     setReview(undefined);
-    setConflict(false);
+    setConflict(undefined);
     setNotice("Your changes were kept. Review them again before saving.");
     setError(undefined);
   }
@@ -238,9 +261,11 @@ export function AccessEditor({
       ) : null}
       {conflict ? (
         <ConflictPanel
+          kind={conflict}
           busy={refreshing}
+          hasEdits={dirty}
           onReload={() => void onReloadLatest()}
-          onKeepAndReview={() => void onKeepAndReview()}
+          onKeepAndReview={dirty ? () => void onKeepAndReview() : undefined}
         />
       ) : null}
 
@@ -275,9 +300,15 @@ export function AccessEditor({
         <AccessChangeActions
           employeeId={employeeId}
           employeeName={employeeName}
-          config={config}
+          baseVersion={state.baseVersion}
           dirty={dirty}
+          blocked={conflict !== undefined}
           onApplied={onActionApplied}
+          onConflict={(kind) => {
+            setReview(undefined);
+            setNotice(undefined);
+            setConflict(kind);
+          }}
         />
       ) : null}
 

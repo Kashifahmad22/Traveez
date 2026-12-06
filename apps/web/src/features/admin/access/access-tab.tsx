@@ -23,7 +23,9 @@ export function AccessTab({ employee }: { employee: EmployeeDetail }) {
   });
 
   if (access.isPending) return <LoadingState label="Loading access" />;
-  if (access.isError) {
+  // Only when nothing was ever loaded. A failed background refetch keeps the editor mounted (with any
+  // unsaved edits) on the last loaded access; conflict recovery reports its own errors.
+  if (access.data === undefined) {
     return <ApiErrorView error={access.error} onRetry={() => void access.refetch()} />;
   }
   const config = access.data;

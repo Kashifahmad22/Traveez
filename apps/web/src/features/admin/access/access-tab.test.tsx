@@ -333,9 +333,7 @@ describe("version conflicts", () => {
     await openRiya();
     await saveIntoConflict(user);
     expect(
-      await screen.findByText(
-        "Someone else changed this employee's access while you were editing.",
-      ),
+      await screen.findByText(/Someone else changed this employee's access\./),
     ).toBeInTheDocument();
     expect(counter.puts).toBe(1);
 
@@ -344,7 +342,7 @@ describe("version conflicts", () => {
     await waitFor(() => expect(gets).toBeGreaterThan(getsBefore));
     await waitFor(() =>
       expect(
-        screen.queryByText("Someone else changed this employee's access while you were editing."),
+        screen.queryByText(/Someone else changed this employee's access\./),
       ).not.toBeInTheDocument(),
     );
     expect(screen.getByRole("combobox", { name: "CRM, View" })).toHaveValue("department");
@@ -377,7 +375,7 @@ describe("version conflicts", () => {
     );
     await waitFor(() =>
       expect(
-        screen.queryByText("Someone else changed this employee's access while you were editing."),
+        screen.queryByText(/Someone else changed this employee's access\./),
       ).not.toBeInTheDocument(),
     );
     expect(screen.getByRole("combobox", { name: "CRM, View" })).toHaveValue("all");
@@ -406,9 +404,7 @@ describe("version conflicts", () => {
     await changeCrmViewToAll(user);
     await user.click(await screen.findByRole("button", { name: "Review changes" }));
     expect(
-      await screen.findByText(
-        "Someone else changed this employee's access while you were editing.",
-      ),
+      await screen.findByText(/Someone else changed this employee's access\./),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save access" })).not.toBeInTheDocument();
     expect(counter.puts).toBe(0);
