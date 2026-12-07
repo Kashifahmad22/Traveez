@@ -16,6 +16,7 @@ import {
   phoneE164Schema,
   rejectCustomerAccessRequestSchema,
   restoreCustomerRequestSchema,
+  timelineResultSchema,
   transferCustomerOwnerRequestSchema,
   updateCustomerRequestSchema,
   type CustomerAccessRequest,
@@ -25,6 +26,7 @@ import {
   type CustomerLookupResponse,
   type CustomerSummary,
   type CreateCustomerRequest,
+  type TimelineResult,
   type UpdateCustomerRequest,
 } from "@ghar/contracts";
 import type { z } from "zod";
@@ -87,6 +89,22 @@ export function createCustomersApi(client: ApiClient) {
     /** GET /customers/:id [customers.view]. 404 covers missing and out of scope. */
     get(customerId: string, signal?: AbortSignal): Promise<CustomerDetail> {
       return client.get(`/customers/${id(customerId)}`, customerDetailSchema, { signal });
+    },
+
+    /**
+     * GET /customers/:id/timeline [customers.view] (D-068). Newest first; `cursor` is the opaque
+     * `nextCursor` of the previous page. The server has already removed what the caller may not see.
+     */
+    timeline(
+      customerId: string,
+      cursor: string | undefined,
+      signal?: AbortSignal,
+    ): Promise<TimelineResult> {
+      return client.get(
+        `/customers/${id(customerId)}/timeline${toQueryString({ cursor, limit: 25 })}`,
+        timelineResultSchema,
+        { signal },
+      );
     },
 
     /** POST /customers [customers.create]. */

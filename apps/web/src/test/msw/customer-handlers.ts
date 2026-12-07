@@ -17,5 +17,8 @@ export function customerDefaultHandlers() {
     http.get(`${API}/customers/:customerId/transfer-candidates`, () =>
       HttpResponse.json(customerPage([])),
     ),
+    http.get(`${API}/customers/:customerId/timeline`, () =>
+      HttpResponse.json({ items: [], nextCursor: null }),
+    ),
   ];
 }

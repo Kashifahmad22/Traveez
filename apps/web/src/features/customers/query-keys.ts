@@ -8,6 +8,9 @@ export const customerKeys = {
   lists: ["customers", "list"] as const,
   list: (query: object) => ["customers", "list", query] as const,
   detail: (customerId: string) => ["customers", "detail", customerId] as const,
+  /** Timeline pages of one customer at one version: any change to the customer loads it afresh. */
+  timeline: (customerId: string, version: number) =>
+    ["customers", "timeline", customerId, version] as const,
   lookup: (phoneE164: string) => ["customers", "lookup", phoneE164] as const,
   /** Owner candidates for one customer's transfer (prefix: ["customers","candidates","transfer"]). */
   transferCandidates: (customerId: string, q: string) =>

@@ -12,6 +12,7 @@ import { LIFECYCLE_LABELS, TYPE_LABELS } from "../labels";
 import { CustomerEditForm } from "./customer-edit-form";
 import { CustomerActions } from "./customer-actions";
 import { CustomerDetailsView } from "./customer-details-view";
+import { CustomerTimeline } from "./customer-timeline";
 
 /**
  * One customer. A missing or out-of-scope id shows the same not-found state (the API answers 404 for both).
@@ -64,6 +65,7 @@ export function CustomerDetailPage() {
           <CustomerDetailsView customer={customer} />
         </>
       )}
+      <CustomerTimeline customerId={customer.id} version={customer.version} />
     </section>
   );
 }
