@@ -5,6 +5,7 @@
  */
 import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
 import {
+  CUSTOMER_TIMELINE_FIELDS,
   normalizePhone,
   type CreateCustomerRequest,
   type CustomerDetail,
@@ -20,6 +21,7 @@ import {
   PermissionDeniedException,
   VersionConflictException,
 } from "../access/exceptions";
+import { ActivityWriter } from "../activity/activity-writer";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -109,6 +111,14 @@ function changedFields(before: Record<string, unknown>, after: Record<string, un
   return { before: b as Prisma.InputJsonObject, after: a as Prisma.InputJsonObject };
 }
 
+/** Timeline field names for an audit diff: phone keys collapse to "phones"; values never leave. */
+function timelineFields(diffKeys: readonly string[]) {
+  const names = new Set(
+    diffKeys.map((k) => (k === "phoneE164" || k === "alternatePhones" ? "phones" : k)),
+  );
+  return CUSTOMER_TIMELINE_FIELDS.filter((f) => names.has(f));
+}
+
 /** The same cross-field rules the request contract applies, re-run on the merged stored values. */
 function mergedFieldErrors(m: {
   country: string;
@@ -168,6 +178,7 @@ export class CustomersService {
     @Inject(CustomerAccessService) private readonly access: CustomerAccessService,
     @Inject(PhoneRegistry) private readonly registry: PhoneRegistry,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ActivityWriter) private readonly activity: ActivityWriter,
   ) {}
 
   async list(
@@ -268,6 +279,13 @@ export class CustomersService {
           entityType: "Customer",
           entityId: created.id,
           after: detailFields(loaded) as Prisma.InputJsonObject,
+        });
+        await this.activity.record(tx, {
+          organizationId: p.organizationId,
+          customerId: created.id,
+          actorId: p.employeeId,
+          type: "customer.created",
+          payload: { displayName: loaded.displayName, type: loaded.type },
         });
         return loaded;
       });
@@ -387,6 +405,16 @@ export class CustomersService {
           before: diff.before,
           after: diff.after,
         });
+        const changed = timelineFields(Object.keys(diff.after));
+        if (changed.length > 0) {
+          await this.activity.record(tx, {
+            organizationId: p.organizationId,
+            customerId: id,
+            actorId: p.employeeId,
+            type: "customer.updated",
+            payload: { changedFields: changed },
+          });
+        }
         return loaded;
       });
       return this.toDetail(p, row);
@@ -470,6 +498,13 @@ export class CustomersService {
         after: { ownerId: newOwner.id, departmentId: newOwner.primaryDepartmentId },
         reason: b.reason,
       });
+      await this.activity.record(tx, {
+        organizationId: p.organizationId,
+        customerId: id,
+        actorId: p.employeeId,
+        type: "customer.owner_changed",
+        payload: { fromEmployeeId: cur.ownerId, toEmployeeId: newOwner.id },
+      });
       return loaded;
     });
     return this.toDetail(p, row);
@@ -532,6 +567,13 @@ export class CustomersService {
         before: { archived: !archive },
         after: { archived: archive },
         reason,
+      });
+      await this.activity.record(tx, {
+        organizationId: p.organizationId,
+        customerId: id,
+        actorId: p.employeeId,
+        type: archive ? "customer.archived" : "customer.restored",
+        payload: {},
       });
       return loaded;
     });

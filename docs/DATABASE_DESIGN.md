@@ -11,7 +11,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 - Calendar dates use `date`; instants use `timestamptz`; the business timezone is Asia/Kolkata.
 - Masters are soft-deleted (`archivedAt`). **Financial rows are never updated after finalisation and never deleted.** Corrections are new rows (reversal, credit note, new version).
 - Encrypted columns (`…Enc`, AES-256-GCM): PAN, passport number, bank account numbers. **Aadhaar is never stored.**
-- `AuditLog`, `ActivityEvent`, `Payment`, `MessageLog` are append-only (the app DB role is denied UPDATE/DELETE where noted).
+- `AuditLog`, `ActivityEvent`, `Payment`, `MessageLog` are append-only (the app DB role is denied UPDATE/DELETE where noted; `AuditLog` and `ActivityEvent` are protected by database triggers that refuse UPDATE, DELETE and TRUNCATE).
 
 ## 1. Organisation & settings
 - **Organization**: `legalName`, `tradeName`, `businessStructure` (SOLE_PROPRIETORSHIP | …), `contactEmail`, `contactPhone`, `website`, `logoDocId`, `brandColors`, `defaultQuoteTerms`, `defaultInclusions[]`, `defaultExclusions[]`, `defaultPaymentTerms`, `quoteTaxPresentation` (INCLUSIVE_TOTAL | SEPARATE_LINE), `roundingMode`, `marginFloorBps`, `forbidSelfApproval`, `fxBufferBps`
@@ -43,7 +43,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 - **Note**: `parentType`, `parentId`, `body`, `visibility` (PRIVATE | RECORD), `authorId`
 - **Interaction** (communication history, `crm` module): `customerId`, `enquiryId?`, `channel` (CALL | WHATSAPP | EMAIL | MEETING | OTHER), `direction`, `summary`, `occurredAt`, `employeeId`, `messageLogId?`
 - **Task / FollowUp** (scoped): `enquiryId?`, `customerId?`, `bookingId?`, `assigneeId`, `type` (FOLLOW_UP | OPS | PAYMENT_REMINDER | GENERAL), `title`, `dueAt`, `isPrivate`, `status`, `outcome`, `completedAt`
-- **ActivityEvent** (Customer 360 timeline, append-only): `customerId`, `enquiryId?`, `entityType`, `entityId`, `eventType`, `actorId`, `payload JSON`, `sensitivity` (NORMAL | FINANCIAL | COST), `occurredAt`. Timeline reads filter by the viewer's scope and sensitive permissions, e.g. FINANCIAL events need `sensitive.customer_payments`.
+- **ActivityEvent** (Customer 360 timeline, append-only): `customerId`, `enquiryId?`, `entityType`, `entityId`, `eventType`, `actorId`, `payload JSON`, `sensitivity` (NORMAL | FINANCIAL | COST), `occurredAt`. Timeline reads filter by the viewer's scope and sensitive permissions, e.g. FINANCIAL events need `sensitive.customer_payments`. As implemented (CRM-2-BE, D-068, D-069): `organizationId`; composite foreign keys `(customerId, organizationId)` → Customer and `(actorId, organizationId)` → Employee; `actorId` nullable (system events); `enquiryId` must be NULL until CRM-4-BE adds the Enquiry table and its foreign key (CHECK); `entityType` enum (CUSTOMER | ACCESS_REQUEST | TRAVELLER | INTERACTION | NOTE | ENQUIRY | TASK); `eventType` text, validated against the contract registry by `ActivityWriter`; `payload` JSONB, which must be a JSON object (CHECK); `occurredAt` timestamptz(3), default CURRENT_TIMESTAMP. Rows are written only by `ActivityWriter`, inside the transaction of the change they record.
 
 ## 4. Catalog (hotels, transport, suppliers)
 - **Destination**: `name`, `type` (COUNTRY | STATE | CITY | AREA), `parentId`, `countryCode`, `isDomestic`
@@ -114,7 +114,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 - Every scoped table: `(organizationId, ownerId)`, `(organizationId, departmentId)`. `ResourceAssignment (resourceType, employeeId) WHERE unassignedAt IS NULL` and `(resourceType, resourceId)`.
 - CustomerPhone `(organizationId, phoneE164)` unique and `(customerId, isPrimary)` unique; CustomerAccessRequest `(customerId, requesterId, isPending)` unique; GIN `gin_trgm_ops` index on `Customer.displayName` (`pg_trgm`).
 - Enquiry `(organizationId, status, ownerId)`; Task `(assigneeId, dueAt) WHERE status='OPEN'`.
-- ActivityEvent `(customerId, occurredAt DESC)`.
+- ActivityEvent `(customerId, occurredAt DESC, id DESC)` (timeline keyset); also `(organizationId, actorId)`.
 - Invoice/Payment/CreditNote `(seriesId, fy, number)` unique.
 - Rate tables: exclusion constraints on active validity ranges.
 - TaxRule `(code, effectiveFrom)` unique; no overlapping APPROVED ranges per code.
@@ -122,9 +122,9 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 ## As implemented (6 Dec 2026, `main` `65551e2`)
 
-The logical model above is unchanged. This section records what exists in `prisma/schema.prisma` and the six migrations under `prisma/migrations`, and where it differs from the logical model.
+The logical model above is unchanged. This section records what exists in `prisma/schema.prisma` and the eight migrations under `prisma/migrations`, and where it differs from the logical model.
 
-**22 tables exist** (everything else above is not built yet):
+**23 tables exist** (everything else above is not built yet):
 
 | Area | Tables | Migration |
 | --- | --- | --- |
@@ -133,9 +133,11 @@ The logical model above is unchanged. This section records what exists in `prism
 | Audit | AuditLog | `20261206000000_identity_access` |
 | Pricing data | TaxRule, ExchangeRate, GstRegistration, FinancialSetting | `20261206000300_pricing_data`, `20261206000500_gst_registration_periods` |
 | Customers (CRM-1) | Customer, CustomerPhone, CustomerAccessRequest | `20261207000000_crm_customers` |
+| Customer 360 timeline (CRM-2-BE) | ActivityEvent | `20261207000100_activity_events` |
 
 **Integrity rules enforced by hand-written triggers** (Prisma cannot model them):
 - AuditLog is append-only (no UPDATE, DELETE or TRUNCATE); the organisation owner must belong to that organisation (`…000100_integrity_triggers`).
+- ActivityEvent is append-only (no UPDATE, DELETE or TRUNCATE); its `payload` must be a JSON object and `enquiryId` must be NULL (CHECKs) (`20261207000100_activity_events`).
 - The manager hierarchy cannot contain a cycle, checked under a per-organisation lock (`…000200_manager_hierarchy`, D-051).
 - ExchangeRate is append-only; an APPROVED TaxRule is immutable except retirement and must carry the recorded CA approval; approved ranges of one code never overlap; production invoicing cannot be switched on (`…000400_pricing_integrity`, D-054).
 - Customers are permanent: DELETE and TRUNCATE on `Customer` are blocked by triggers (archive instead); the phone, access-request and version CHECKs above are enforced by the database (`…crm_customers`, D-065).

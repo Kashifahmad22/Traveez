@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { ActivityModule } from "../activity/activity.module";
 import { AssignmentsModule } from "../assignments/assignments.module";
 import {
   CustomerAccessRequestsController,
@@ -13,7 +14,7 @@ import { OwnerCandidatesController } from "./owner-candidates.controller";
 import { OwnerCandidatesService } from "./owner-candidates.service";
 
 @Module({
-  imports: [CustomerCoreModule, AssignmentsModule],
+  imports: [CustomerCoreModule, AssignmentsModule, ActivityModule],
   // Literal paths first: GET /customers/lookup and /customers/owner-candidates must be registered
   // before /customers/:id.
   controllers: [
