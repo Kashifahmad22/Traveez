@@ -107,6 +107,22 @@ add "M21 owner candidates and owner checks drop the customers.view requirement" 
   src/customers/owner-eligibility.ts \
   '{ permissions: { some: { module: "customers", action: "view" } } },' \
   '{ organizationId: p.organizationId },'
+add "M22 timeline SQL ignores sensitivity (hidden rows reach the page)" \
+  src/activity/timeline.service.ts \
+  'sensitivity: { in: sensitivities },' \
+  ''
+add "M23 timeline skips the customers.view record scope" \
+  src/activity/timeline.service.ts \
+  'await this.access.loadScoped(p, "customers.view", customerId);' \
+  ''
+add "M24 timeline keyset repeats the cursor row" \
+  src/activity/timeline.service.ts \
+  '{ occurredAt: at, id: { lt: k.id } }' \
+  '{ occurredAt: at, id: { lte: k.id } }'
+add "M25 timeline serves event types it cannot compute facts for" \
+  src/activity/timeline.service.ts \
+  'eventType: { in: types },' \
+  ''
 
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
@@ -125,7 +141,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

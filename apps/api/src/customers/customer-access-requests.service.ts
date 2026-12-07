@@ -17,6 +17,7 @@ import { scopeRank } from "@ghar/contracts";
 import type { Principal } from "../access/access-core";
 import { BusinessRuleException, InvalidInputException } from "../access/exceptions";
 import { AssignmentsService } from "../assignments/assignments.service";
+import { ActivityWriter } from "../activity/activity-writer";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import type { Meta } from "../employees/employees.service";
@@ -70,6 +71,7 @@ export class CustomerAccessRequestsService {
     @Inject(CustomerLookupThrottle) private readonly throttle: CustomerLookupThrottle,
     @Inject(AssignmentsService) private readonly assignments: AssignmentsService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ActivityWriter) private readonly activity: ActivityWriter,
   ) {}
 
   // ---- Requester ------------------------------------------------------------------------
@@ -118,6 +120,7 @@ export class CustomerAccessRequestsService {
           },
           input.reason,
         );
+        await this.event(tx, p, "customer.access_requested", r);
         return r;
       });
       return this.requesterView(row);
@@ -171,6 +174,7 @@ export class CustomerAccessRequestsService {
           status: "CANCELLED",
         },
       );
+      await this.event(tx, p, "customer.access_cancelled", r);
       return tx.customerAccessRequest.findUniqueOrThrow({ where: { id: r.id } });
     });
     return this.requesterView(row);
@@ -252,6 +256,7 @@ export class CustomerAccessRequestsService {
         },
         note,
       );
+      await this.event(tx, p, "customer.access_approved", r);
     });
     return this.reviewView(await this.loadReview(r.id));
   }
@@ -279,6 +284,7 @@ export class CustomerAccessRequestsService {
         },
         note,
       );
+      await this.event(tx, p, "customer.access_rejected", r);
     });
     return this.reviewView(await this.loadReview(r.id));
   }
@@ -363,6 +369,26 @@ export class CustomerAccessRequestsService {
     return this.prisma.customerAccessRequest.findUniqueOrThrow({
       where: { id },
       include: REVIEW_INCLUDE,
+    });
+  }
+
+  /** The customer's timeline event for this request (ids only: never the phone or the reason). */
+  private event(
+    tx: Tx,
+    p: Principal,
+    type:
+      | "customer.access_requested"
+      | "customer.access_approved"
+      | "customer.access_rejected"
+      | "customer.access_cancelled",
+    r: { id: string; customerId: string; requesterId: string },
+  ) {
+    return this.activity.record(tx, {
+      organizationId: p.organizationId,
+      customerId: r.customerId,
+      actorId: p.employeeId,
+      type,
+      payload: { requestId: r.id, requesterId: r.requesterId },
     });
   }
 

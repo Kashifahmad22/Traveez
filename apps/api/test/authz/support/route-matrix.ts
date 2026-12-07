@@ -285,6 +285,7 @@ export const ROUTES: readonly RouteSpec[] = [
     query: () => "?phone=%2B919876543210",
   }),
   route("GET", "/customers/:id", P("customers.view"), { idKind: "customer" }),
+  route("GET", "/customers/:id/timeline", P("customers.view"), { idKind: "customer" }),
   route("PATCH", "/customers/:id", P("customers.edit"), {
     idKind: "customer",
     body: () => ({ expectedVersion: 1, displayName: "Matrix edit" }),

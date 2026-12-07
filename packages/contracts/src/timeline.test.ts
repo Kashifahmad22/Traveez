@@ -254,6 +254,18 @@ describe("shared visibility policy", () => {
     ).toBe(false);
   });
 
+  it("regression (CRM-2-BE audit): the owner sees FINANCIAL without an explicit customer_payments row, never COST", () => {
+    // The organisation owner implicitly holds every sensitive key (EMPLOYEE_ACCESS §1 "full
+    // visibility of every record and field"; access-core hasSensitive). D-068 carves the owner out
+    // for COST only.
+    const owner = viewer({ isOwner: true, sensitive: new Set() });
+    expect(owner.sensitive.has("sensitive.customer_payments")).toBe(false);
+    expect(canSeeTimelineEvent(owner, access({ sensitivity: "FINANCIAL" }))).toBe(true);
+    expect(canSeeTimelineEvent(owner, access({ sensitivity: "COST" }))).toBe(false);
+    // A non-owner with the same (empty) sensitive set is refused.
+    expect(canSeeTimelineEvent(viewer(), access({ sensitivity: "FINANCIAL" }))).toBe(false);
+  });
+
   it("the owner sees every non-COST event in scope", () => {
     const owner = viewer({ isOwner: true, viewModules: new Set() });
     for (const m of TIMELINE_MODULES)
