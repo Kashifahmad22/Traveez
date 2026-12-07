@@ -1,11 +1,15 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { CUSTOMER_ONE, customerDetail } from "@/test/customer-fixtures";
+import {
+  CUSTOMER_ONE,
+  customerDetail,
+  customerPage,
+  ownerCandidate,
+} from "@/test/customer-fixtures";
 import { makeGrantedUser } from "@/test/fixtures";
 import { RIYA_ID } from "@/test/admin-fixtures";
-import { adminDefaultHandlers } from "@/test/msw/admin-handlers";
 import { API, customerDefaultHandlers } from "@/test/msw/customer-handlers";
 import { problem } from "@/test/msw/problems";
 import { registerMswLifecycle, server } from "@/test/msw/server";
@@ -237,14 +241,20 @@ describe("customer edit", () => {
   });
 });
 
-describe("owner transfer gating", () => {
-  it("is offered to the owner when the server allows transfer_owner", async () => {
-    serveCustomer(customerDetail({ allowedActions: ["transfer_owner"] }));
-    await openDetail();
-    expect(screen.getByRole("button", { name: "Transfer owner" })).toBeInTheDocument();
-  });
+/** Eligible candidates for a transfer, recorded per request so tests can see the search text sent. */
+function serveCandidates(items: ReturnType<typeof ownerCandidate>[]) {
+  const searches: string[] = [];
+  server.use(
+    http.get(`${API}/customers/${CUSTOMER_ONE}/transfer-candidates`, ({ request }) => {
+      searches.push(new URL(request.url).search);
+      return HttpResponse.json(customerPage(items));
+    }),
+  );
+  return searches;
+}
 
-  it("is hidden without employees.view, even when the server allows transfer_owner", async () => {
+describe("owner transfer gating", () => {
+  it("is offered when the server allows transfer_owner, without employees.view", async () => {
     server.use(
       http.get(`${API}/me`, () =>
         HttpResponse.json(makeGrantedUser(["customers.view", "customers.assign"])),
@@ -252,7 +262,7 @@ describe("owner transfer gating", () => {
     );
     serveCustomer(customerDetail({ allowedActions: ["transfer_owner"] }));
     await openDetail();
-    expect(screen.queryByRole("button", { name: "Transfer owner" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Transfer owner" })).toBeInTheDocument();
   });
 
   it("is hidden when the server does not allow it", async () => {
@@ -263,23 +273,22 @@ describe("owner transfer gating", () => {
 });
 
 describe("owner transfer", () => {
-  /** Opens the transfer dialog, picks Riya, gives a reason and submits. */
+  /** Opens the transfer dialog, picks Riya from the candidates, gives a reason and submits. */
   async function transferToRiya(reason: string) {
     const user = userEvent.setup();
     await openDetail();
     await user.click(screen.getByRole("button", { name: "Transfer owner" }));
     const dialog = screen.getByRole("dialog", { name: "Transfer ownership" });
-    await user.type(within(dialog).getByLabelText("New owner"), "Riya");
     await user.click(await within(dialog).findByRole("button", { name: /Riya Sharma/ }));
     await user.type(within(dialog).getByLabelText("Reason"), reason);
     await user.click(within(dialog).getByRole("button", { name: "Transfer ownership" }));
     return dialog;
   }
 
-  it("sends employeeId, reason and expectedVersion, then shows the new owner", async () => {
+  it("lists eligible employees with their department and sends employeeId, reason and expectedVersion", async () => {
     const bodies: unknown[] = [];
-    server.use(...adminDefaultHandlers());
     serveCustomer(customerDetail({ version: 3, allowedActions: ["transfer_owner"] }));
+    serveCandidates([ownerCandidate()]);
     server.use(
       http.post(`${API}/customers/${CUSTOMER_ONE}/owner`, async ({ request }) => {
         bodies.push(await request.json());
@@ -292,7 +301,16 @@ describe("owner transfer", () => {
         );
       }),
     );
-    await transferToRiya("Riya now handles this client");
+    const user = userEvent.setup();
+    await openDetail();
+    await user.click(screen.getByRole("button", { name: "Transfer owner" }));
+    const dialog = screen.getByRole("dialog", { name: "Transfer ownership" });
+    expect(
+      await within(dialog).findByRole("button", { name: /Riya Sharma.*Sales/ }),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /Riya Sharma/ }));
+    await user.type(within(dialog).getByLabelText("Reason"), "Riya now handles this client");
+    await user.click(within(dialog).getByRole("button", { name: "Transfer ownership" }));
     expect(await screen.findByText("Ownership transferred.")).toBeInTheDocument();
     expect(bodies).toEqual([
       { employeeId: RIYA_ID, reason: "Riya now handles this client", expectedVersion: 3 },
@@ -300,9 +318,52 @@ describe("owner transfer", () => {
     expect(screen.getByText("Owner: Riya Sharma")).toBeInTheDocument();
   });
 
-  it("shows VERSION_CONFLICT inside the dialog and does not change the owner", async () => {
-    server.use(...adminDefaultHandlers());
+  it("searches the candidates with q as the user types", async () => {
     serveCustomer(customerDetail({ allowedActions: ["transfer_owner"] }));
+    const searches = serveCandidates([ownerCandidate()]);
+    const user = userEvent.setup();
+    await openDetail();
+    await user.click(screen.getByRole("button", { name: "Transfer owner" }));
+    const dialog = screen.getByRole("dialog", { name: "Transfer ownership" });
+    await user.type(within(dialog).getByLabelText("New owner"), "Riya");
+    await waitFor(() => expect(searches.some((search) => search.includes("q=Riya"))).toBe(true));
+  });
+
+  it("shows the empty state when nobody is eligible", async () => {
+    serveCustomer(customerDetail({ allowedActions: ["transfer_owner"] }));
+    serveCandidates([]);
+    const user = userEvent.setup();
+    await openDetail();
+    await user.click(screen.getByRole("button", { name: "Transfer owner" }));
+    const dialog = screen.getByRole("dialog", { name: "Transfer ownership" });
+    expect(await within(dialog).findByText("No eligible employees.")).toBeInTheDocument();
+  });
+
+  it("on invalid_owner shows the field error, clears the choice and reloads the candidates", async () => {
+    serveCustomer(customerDetail({ allowedActions: ["transfer_owner"] }));
+    let candidateReads = 0;
+    server.use(
+      http.get(`${API}/customers/${CUSTOMER_ONE}/transfer-candidates`, () => {
+        candidateReads += 1;
+        return HttpResponse.json(customerPage([ownerCandidate()]));
+      }),
+      http.post(`${API}/customers/${CUSTOMER_ONE}/owner`, () =>
+        problem(400, "VALIDATION_FAILED", {
+          fieldErrors: [
+            { path: "employeeId", code: "invalid_owner", message: "Riya is suspended" },
+          ],
+        }),
+      ),
+    );
+    const dialog = await transferToRiya("Riya now handles this client");
+    expect(await within(dialog).findByText("Riya is suspended")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Riya Sharma/ })).toBeInTheDocument();
+    expect(candidateReads).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows VERSION_CONFLICT inside the dialog and does not change the owner", async () => {
+    serveCustomer(customerDetail({ allowedActions: ["transfer_owner"] }));
+    serveCandidates([ownerCandidate()]);
     server.use(
       http.post(`${API}/customers/${CUSTOMER_ONE}/owner`, () =>
         problem(409, "VERSION_CONFLICT", { currentRevision: "2" }),

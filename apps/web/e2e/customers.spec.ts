@@ -57,6 +57,11 @@ const noGrants: Person = {
   email: `e2e-no-grants-${RUN}@example.test`,
   password: randomPassword(),
 };
+const salesLead: Person = {
+  name: "E2E Sales Lead",
+  email: `e2e-sales-lead-${RUN}@example.test`,
+  password: randomPassword(),
+};
 
 const MEERA = "E2E Meera Kapoor";
 const OTHER = "E2E Other Customer";
@@ -65,6 +70,9 @@ const meeraNational = `9${randomInt(100_000_000, 1_000_000_000)}`;
 const otherNational = `9${randomInt(100_000_000, 1_000_000_000)}`;
 /** The same number as Sales B types it, in the 0091 spelling (D-060). */
 const meeraTyped = `0091 ${meeraNational.slice(0, 5)} ${meeraNational.slice(5)}`;
+/** Step 7: a customer the lead creates while the picked owner loses eligibility. */
+const RACE_NAME = "E2E Owner Race";
+const raceNational = `9${randomInt(100_000_000, 1_000_000_000)}`;
 
 let owner: OwnerState;
 let ownerContext: BrowserContext;
@@ -129,7 +137,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   await ownerContext.close();
-  for (const person of [salesA, salesB, noGrants]) await person.context?.close();
+  for (const person of [salesA, salesB, noGrants, salesLead]) await person.context?.close();
 });
 
 test("0. the owner provisions two sales staff and one employee with no grants", async () => {
@@ -265,5 +273,115 @@ test("5. an employee with no customer grants sees no Customers navigation and ge
   await expect(page.getByText(FORBIDDEN)).toBeVisible();
   expect((await api(page, "GET", "/customers")).status()).toBe(403);
   expect((await api(page, "GET", `/customers/${meeraId}`)).status()).toBe(403);
+  await expectBrowserStorageEmpty(page);
+});
+
+test("6. a delegated Sales Lead transfers a customer to an eligible employee, without employees.view", async ({
+  browser,
+}) => {
+  // Step 0 put Sales A and Sales B in the first active department; the lead is primary SALES and also
+  // belongs to that department, so the department scope covers A's customers and B is eligible.
+  const departments = (await (
+    await api(ownerPage, "GET", "/departments?includeArchived=false")
+  ).json()) as {
+    id: string;
+    code: string;
+  }[];
+  const salesId = departments.find((d) => d.code === "SALES")?.id;
+  if (!salesId) throw new Error("SALES department is missing from the seed");
+  const staffDepartmentId = await firstDepartmentId(ownerPage);
+
+  await openSession(browser, salesLead);
+  const invite = await api(ownerPage, "POST", "/employees/invite", {
+    name: salesLead.name,
+    email: salesLead.email,
+    primaryDepartmentId: salesId,
+  });
+  expect(invite.ok()).toBeTruthy();
+  const lead = (await invite.json()) as { employeeId: string; activationUrl: string };
+  salesLead.employeeId = lead.employeeId;
+  await activate(salesLead.page as Page, lead.activationUrl, salesLead.password);
+
+  if (staffDepartmentId !== salesId) {
+    const memberships = await api(ownerPage, "PUT", `/employees/${lead.employeeId}/departments`, {
+      primaryDepartmentId: salesId,
+      additionalDepartmentIds: [staffDepartmentId],
+      reason: "E2E lead covers the sales staff department",
+    });
+    expect(memberships.ok()).toBeTruthy();
+  }
+  await grantCustomers(ownerPage, lead.employeeId, [
+    { module: "customers", action: "view", scope: "department" },
+    { module: "customers", action: "assign", scope: "department" },
+  ]);
+
+  const page = salesLead.page as Page;
+  await signIn(page, salesLead.email, salesLead.password);
+  await expect(page.getByRole("heading", { name: `Welcome, ${salesLead.name}` })).toBeVisible();
+
+  await page.goto(`/sales/customers/${otherId}`);
+  await expect(page.getByRole("heading", { level: 1, name: OTHER })).toBeVisible();
+  await page.getByRole("button", { name: "Transfer owner", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Transfer ownership" });
+  await dialog.getByLabel("New owner").fill(salesB.name);
+  await dialog.getByRole("button", { name: new RegExp(salesB.name) }).click();
+  await dialog.getByLabel("Reason").fill("Sales B takes over this client");
+  await dialog.getByRole("button", { name: "Transfer ownership", exact: true }).click();
+
+  await expect(page.getByText("Ownership transferred.")).toBeVisible();
+  await expect(page.getByText(`Owner: ${salesB.name}`)).toBeVisible();
+
+  // The directory stays closed to the lead: the transfer needed no employees.view.
+  expect((await api(page, "GET", "/employees")).status()).toBe(403);
+  await expectBrowserStorageEmpty(page);
+});
+
+test("7. a picked owner who loses eligibility before Save is refused visibly, and the customer is created with the default owner", async ({
+  browser,
+}) => {
+  const leadId = salesLead.employeeId as string;
+  const salesBId = salesB.employeeId as string;
+  await grantCustomers(ownerPage, leadId, [
+    { module: "customers", action: "view", scope: "department" },
+    { module: "customers", action: "assign", scope: "department" },
+    { module: "customers", action: "create", scope: "own" },
+  ]);
+  // A fresh session, so the lead's permissions (including customers.create) are read at sign-in.
+  await salesLead.context?.close();
+  await openSession(browser, salesLead);
+  const page = salesLead.page as Page;
+  await signIn(page, salesLead.email, salesLead.password);
+  await expect(page.getByRole("heading", { name: `Welcome, ${salesLead.name}` })).toBeVisible();
+
+  await page.goto("/sales/customers/new");
+  await page.getByLabel("Name", { exact: true }).fill(RACE_NAME);
+  await page
+    .getByLabel("Primary phone")
+    .fill(`+91 ${raceNational.slice(0, 5)} ${raceNational.slice(5)}`);
+  await page
+    .getByRole("searchbox", { name: "Owner (optional, defaults to you)" })
+    .fill(salesB.name);
+  await page.getByRole("button", { name: new RegExp(salesB.name) }).click();
+
+  // The owner revokes Sales B's customer view after the pick, so the server now refuses Sales B.
+  await grantCustomers(ownerPage, salesBId, [
+    { module: "customers", action: "create", scope: "own" },
+  ]);
+
+  await page.getByRole("button", { name: "Create customer" }).click();
+  await expect(page.getByText("This employee cannot view customers")).toBeVisible();
+  await expect(page.getByText(/^Showing \d+ of \d+\.$|No eligible employees\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: new RegExp(salesB.name) })).toHaveCount(0);
+
+  // Saving again without a pick creates the customer with the caller as owner.
+  await page.getByRole("button", { name: "Create customer" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: RACE_NAME })).toBeVisible();
+  await expect(page.getByText(`Owner: ${salesLead.name}`)).toBeVisible();
+
+  // Restore Sales B's step 0 grants so later steps do not depend on this one.
+  await grantCustomers(ownerPage, salesBId, [
+    { module: "customers", action: "view", scope: "assigned" },
+    { module: "customers", action: "create", scope: "own" },
+  ]);
   await expectBrowserStorageEmpty(page);
 });

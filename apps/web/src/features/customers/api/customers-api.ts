@@ -9,6 +9,8 @@ import {
   customerDetailSchema,
   customerLookupResponseSchema,
   customerSummarySchema,
+  ownerCandidateListSchema,
+  type OwnerCandidate,
   pageQuerySchema,
   pageResultSchema,
   phoneE164Schema,
@@ -111,6 +113,36 @@ export function createCustomersApi(client: ApiClient) {
     restore(customerId: string, reason: string): Promise<CustomerDetail> {
       const body = restoreCustomerRequestSchema.parse({ reason });
       return post(`/customers/${id(customerId)}/restore`, body, customerDetailSchema);
+    },
+
+    /**
+     * GET /customers/:id/transfer-candidates [customers.assign] (D-067). Employees the caller may hand this
+     * customer to. Needs no employees.view; `q` searches by name.
+     */
+    transferCandidates(
+      customerId: string,
+      q: string,
+      page: number,
+      signal?: AbortSignal,
+    ): Promise<PageOf<OwnerCandidate>> {
+      return client.get(
+        `/customers/${id(customerId)}/transfer-candidates${toQueryString({ page, pageSize: 25, q: q || undefined })}`,
+        ownerCandidateListSchema,
+        { signal },
+      );
+    },
+
+    /** GET /customers/owner-candidates [customers.assign] (D-067): owners for a customer being created. */
+    ownerCandidates(
+      q: string,
+      page: number,
+      signal?: AbortSignal,
+    ): Promise<PageOf<OwnerCandidate>> {
+      return client.get(
+        `/customers/owner-candidates${toQueryString({ page, pageSize: 25, q: q || undefined })}`,
+        ownerCandidateListSchema,
+        { signal },
+      );
     },
 
     /** POST /customers/:id/owner [customers.assign]. */
