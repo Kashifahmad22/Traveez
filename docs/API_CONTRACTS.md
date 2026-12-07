@@ -35,7 +35,7 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 ### CRM — Phase 2
 - `GET/POST /customers`, `GET/PATCH /customers/{id}`, `POST /customers/{id}/archive` [customers.*]
 - `GET /customers/lookup?phone=` → `{ exists, customer?: minimal-if-in-scope }`. This is for dedupe: it reveals existence without details when the customer is out of scope, so staff can request reassignment instead of creating a duplicate [customers.create]
-- `GET /customers/{id}/timeline` (cursor; events filtered by scope and sensitivity) [customers.view]
+- `GET /customers/{id}/timeline` (cursor; events filtered by scope and sensitivity) [customers.view]: contract defined in CRM-2-C (section below), not yet implemented
 - `GET/POST /customers/{id}/travellers`, `PATCH /travellers/{id}` [customers.edit]
 - `GET/POST /customers/{id}/interactions` [crm.view/create]
 - `GET/POST /notes?parentType=&parentId=`, `PATCH /notes/{id}` (visibility PRIVATE | RECORD) [crm.view/create/edit]
@@ -95,6 +95,33 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `GET /reports/employee-performance?employeeId=&from=&to=` (scope-checked; own by default) [reports.view]
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
+
+## Contract: Customer 360 timeline (CRM-2-C, contracts 0.8.0, D-068): not implemented yet
+Schemas and policy in `packages/contracts/src/timeline.ts`. CRM-2-BE implements the endpoint and CRM-2-FE renders it; neither starts before this contract is merged.
+- **Endpoint.** `GET /customers/{id}/timeline?cursor=&limit=` [customers.view] → `{ items: TimelineItem[], nextCursor: string | null }`.
+  - `limit` defaults to 25 (max 100). Any other query key is a 400.
+  - The customer is loaded within the caller's `customers.view` scope. Out-of-scope, foreign-org, missing and malformed ids all get the identical 404 (`NOT_FOUND_DETAIL`).
+- **Item.** `{ id, type, occurredAt, actor: {employeeId, name} | null, enquiryId | null, data }`.
+  - `data` is a strict view per `type` (`TIMELINE_EVENT_DATA`).
+  - No `sensitivity`, raw payload, old or new values, phone numbers, passport data, costs or amounts are ever serialised. `customer.updated` names the changed fields only.
+- **Event types (Phase 2 only, all NORMAL).**
+  - Written by CRM-2-BE: `customer.created|updated|archived|restored|owner_changed` and `customer.access_requested|approved|rejected|cancelled`.
+  - CRM-3-BE: `customer.preferences_updated`, `traveller.added|updated|removed`, `interaction.logged`, `note.created|updated`.
+  - CRM-4-BE: `enquiry.created|updated|status_changed|owner_changed`.
+  - CRM-5-BE: `task.created|updated|completed|reassigned`.
+  - No payment, refund or supplier-cost type exists. Those come with their phase and their own sensitivity.
+- **Visibility.** `canSeeTimelineEvent(viewer, access)` is the only rule. The API applies it to each event and the UI never re-filters.
+  - The viewer needs `customers.view`.
+  - The event's module view is also needed: `crm` for interactions and notes, `enquiries`, `followups`.
+  - FINANCIAL needs `sensitive.customer_payments`. COST is never shown in Phase 2, owner included.
+  - The related record (enquiry, task, note) must be in the viewer's scope (`relatedVisible`).
+  - A private note or task is shown only to its `privateTo` audience (author; for a task also the assignee) and the org owner. The audience is taken from the record's **current** state at read time.
+  - The org owner bypasses module and sensitive checks (as in the access core) but not COST.
+- **Order and cursor.** `occurredAt` desc, then `id` desc (keyset); `occurredAt` is stored at millisecond precision.
+  - The cursor is opaque (`encodeTimelineCursor`/`decodeTimelineCursor`). `timelineQuerySchema` refuses a cursor that does not decode, so the API answers 400 `VALIDATION_FAILED` on `cursor`.
+  - Events committed before the first page are never duplicated or skipped. Events committed later appear on a refresh.
+  - A page holds `limit` visible items unless no visible item is left. `nextCursor` is the key of the last item returned, or null when no visible item remains. Short pages would hint that hidden events exist.
+  - CRM-2-BE applies the rule in SQL where it can (module, sensitivity and private audience as columns or joins), and uses `canSeeTimelineEvent` as the reference and test oracle.
 
 ## Implemented endpoints (CRM-1-BE, contracts 0.7.1, D-060…D-067)
 Schemas in `packages/contracts/src/customers.ts`; implemented in `apps/api/src/customers/` (merged, PR #14). `GET /customers` (page; `q`, `type`, `lifecycle`, `ownerEmployeeId`, `departmentId`, `tag`, `includeArchived`, `sort`) [customers.view, scoped; `total` counts visible rows only] · `POST /customers` [customers.create; `ownerEmployeeId` needs customers.assign] · `GET /customers/lookup?phone=` [customers.create] → `NOT_FOUND` | `VISIBLE` | `RESTRICTED` (existence only) · `GET /customers/{id}` [customers.view] · `PATCH /customers/{id}` [customers.edit; `expectedVersion`] · `POST /customers/{id}/archive`, `POST /customers/{id}/restore` [customers.delete; reason] · `POST /customers/{id}/owner` [customers.assign; D-050 rules] · `GET /customers/{id}/transfer-candidates`, `GET /customers/owner-candidates` (page, `q`) [customers.assign; no employees.view; items `{employeeId, name, departmentName}` of employees the caller may make owner, D-067] · `POST /customer-access-requests`, `GET /customer-access-requests/mine`, `POST /customer-access-requests/{id}/cancel` [customers.create] · `GET /customer-access-requests`, `POST /customer-access-requests/{id}/approve`, `POST /customer-access-requests/{id}/reject` [customers.assign over the customer]. Errors: 400 `VALIDATION_FAILED` (phone format, GSTIN/state mismatch, repeated number); 404 out of scope or foreign organisation; 409 `DUPLICATE_RECORD` (`phone_in_use`, `existingId` only when visible); 409 `VERSION_CONFLICT`; 422 `BUSINESS_RULE_VIOLATION` `requester_scope_insufficient`; 422 `customer_archived` (edit), `already_archived` / `not_archived` (archive/restore), `not_pending` (decided or cancelled request); every 422 code is in `fieldErrors[].code` with an empty `path`; 400 `phone`/`customer_not_found` or `already_visible` (access request); 403 deciding one's own request as a non-owner; 429 `RATE_LIMITED` with `Retry-After` (lookup, access-request creation, customer create and phone changes share 30 units per employee per 10 minutes: one unit per number whose holder the request would reveal, all-or-nothing, D-065, D-066). A 409 `phone_in_use` against a customer outside the caller's view scope is audited as `CUSTOMER_LOOKUP_RESTRICTED` (`source` create/update), like a RESTRICTED lookup. `POST`/`GET /assignments` with `resourceType: CUSTOMER` verify the customer exists and is in the caller's `customers.assign` / `customers.view` scope (404 otherwise). A PATCH that changes nothing writes nothing. These replace the CRM lines above where they differ: phones are `phone` (any accepted spelling, normalised to E.164) plus `alternatePhones`; `lookup` never returns details out of scope.
