@@ -3,7 +3,6 @@ import { archiveCustomerRequestSchema, type CustomerDetail } from "@ghar/contrac
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ReasonDialog } from "@/features/admin/reason-dialog";
-import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { customersApi } from "../api/customers-api";
 import { businessRuleCode, customerMutationMessage } from "../messages";
 import { customerKeys } from "../query-keys";
@@ -12,7 +11,7 @@ import { canOfferTransfer, TransferOwnerDialog } from "./transfer-owner-dialog";
 type LifecycleAction = "archive" | "restore";
 
 /**
- * Buttons come only from the server's allowedActions (plus the employees.view check the transfer needs).
+ * Buttons come only from the server's allowedActions (transfer needs no employees.view, D-067).
  * A 422 state conflict (already archived, and so on) refreshes the record so the buttons match the server.
  */
 export function CustomerActions({
@@ -22,12 +21,11 @@ export function CustomerActions({
   customer: CustomerDetail;
   onEdit: () => void;
 }) {
-  const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<LifecycleAction | "transfer" | undefined>();
   const [message, setMessage] = useState<string | undefined>();
   const allowed = customer.allowedActions;
-  const transferAllowed = canOfferTransfer(customer, user);
+  const transferAllowed = canOfferTransfer(customer);
 
   const lifecycle = useMutation({
     mutationFn: ({ action, reason }: { action: LifecycleAction; reason: string }) =>

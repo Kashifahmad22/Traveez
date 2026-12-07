@@ -13,5 +13,9 @@ export function customerDefaultHandlers() {
     http.get(`${API}/customers/lookup`, () => HttpResponse.json({ result: "NOT_FOUND" })),
     http.get(`${API}/customer-access-requests/mine`, () => HttpResponse.json(customerPage([]))),
     http.get(`${API}/customer-access-requests`, () => HttpResponse.json(customerPage([]))),
+    http.get(`${API}/customers/owner-candidates`, () => HttpResponse.json(customerPage([]))),
+    http.get(`${API}/customers/:customerId/transfer-candidates`, () =>
+      HttpResponse.json(customerPage([])),
+    ),
   ];
 }

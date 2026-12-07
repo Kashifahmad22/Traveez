@@ -15,6 +15,10 @@ import {
   duplicateCustomerErrorSchema,
   MAX_ALTERNATE_PHONES,
   normalizePhone,
+  OWNER_CANDIDATE_KEYS,
+  ownerCandidateListSchema,
+  ownerCandidateQuerySchema,
+  ownerCandidateSchema,
   phoneE164Schema,
   transferCustomerOwnerRequestSchema,
   updateCustomerRequestSchema,
@@ -432,6 +436,54 @@ describe("audit registry", () => {
     );
     for (const [, v] of customerActions) {
       expect(v).toEqual({ category: "customers", module: "customers" });
+    }
+  });
+});
+
+describe("owner candidates (G2, D-067)", () => {
+  const candidate = { employeeId: ID, name: "Asha Rao", departmentName: "Sales" };
+
+  it("a candidate carries exactly id, name and department name: no directory data", () => {
+    expect(OWNER_CANDIDATE_KEYS).toEqual(["employeeId", "name", "departmentName"]);
+    expect(Object.keys(ownerCandidateSchema.shape).sort()).toEqual(
+      [...OWNER_CANDIDATE_KEYS].sort(),
+    );
+    expect(ownerCandidateSchema.parse(candidate)).toEqual(candidate);
+    expect(
+      ownerCandidateSchema.parse({ ...candidate, departmentName: null }).departmentName,
+    ).toBeNull();
+    for (const extra of [
+      "email",
+      "phone",
+      "status",
+      "permissions",
+      "primaryDepartmentId",
+      "userId",
+    ]) {
+      expect(ownerCandidateSchema.safeParse({ ...candidate, [extra]: "x" }).success).toBe(false);
+    }
+  });
+
+  it("the list is a page result of candidates", () => {
+    const page = { items: [candidate], page: 1, pageSize: 25, total: 1 };
+    expect(ownerCandidateListSchema.parse(page)).toEqual(page);
+    expect(
+      ownerCandidateListSchema.safeParse({ ...page, items: [{ ...candidate, email: "a@b.c" }] })
+        .success,
+    ).toBe(false);
+  });
+
+  it("query: optional trimmed q, page defaults, nothing else accepted", () => {
+    expect(ownerCandidateQuerySchema.parse({})).toEqual({ page: 1, pageSize: 25 });
+    expect(ownerCandidateQuerySchema.parse({ q: "  asha ", page: "2" })).toEqual({
+      q: "asha",
+      page: 2,
+      pageSize: 25,
+    });
+    expect(ownerCandidateQuerySchema.safeParse({ q: "" }).success).toBe(false);
+    expect(ownerCandidateQuerySchema.safeParse({ q: "x".repeat(101) }).success).toBe(false);
+    for (const widen of [{ departmentId: ID2 }, { includeInactive: "true" }, { scope: "all" }]) {
+      expect(ownerCandidateQuerySchema.safeParse(widen).success).toBe(false);
     }
   });
 });

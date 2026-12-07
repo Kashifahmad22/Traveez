@@ -1,4 +1,5 @@
 import type {
+  OwnerCandidate,
   CustomerAccessRequest,
   CustomerAccessRequestReview,
   CustomerDetail,
@@ -91,3 +92,8 @@ export function customerPage<T>(items: T[], total = items.length, page = 1) {
 }
 
 export const NO_CUSTOMERS_PAGE = customerPage<CustomerSummary>([]);
+
+/** An eligible owner as the candidate endpoints return it (ownerCandidateSchema: exactly three keys). */
+export function ownerCandidate(overrides: Partial<OwnerCandidate> = {}): OwnerCandidate {
+  return { employeeId: RIYA_ID, name: "Riya Sharma", departmentName: "Sales", ...overrides };
+}
