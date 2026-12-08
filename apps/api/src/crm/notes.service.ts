@@ -23,7 +23,7 @@ import { AuditService } from "../audit/audit.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
-import { keysetOf, scopedCustomer, type CrmMeta } from "./crm-common";
+import { keysetOf, lockCustomerActive, scopedCustomer, type CrmMeta } from "./crm-common";
 
 const AUTHOR = { author: { select: { id: true, name: true } } } as const;
 type NoteWithAuthor = Prisma.NoteGetPayload<{ include: typeof AUTHOR }>;
@@ -104,6 +104,7 @@ export class NotesService {
   ): Promise<Note> {
     const cust = await scopedCustomer(this.access, p, customerId);
     const row = await this.prisma.$transaction(async (tx) => {
+      await lockCustomerActive(tx, p.organizationId, cust.id);
       const created = await tx.note.create({
         data: {
           organizationId: p.organizationId,
@@ -146,18 +147,27 @@ export class NotesService {
     if (!cur || cur.authorId !== p.employeeId) throw new NotFoundException();
     await scopedCustomer(this.access, p, cur.customerId);
 
-    const changed: string[] = [];
-    if (b.body !== undefined && b.body !== cur.body) changed.push("body");
-    if (b.visibility !== undefined && b.visibility !== cur.visibility) changed.push("visibility");
-
-    // A request that changes nothing writes nothing; a stale expectedVersion is still a conflict.
-    if (changed.length === 0) {
-      if (b.expectedVersion !== cur.version)
-        throw new VersionConflictException(String(cur.version));
-      return noteView(p, cur);
-    }
-
     const row = await this.prisma.$transaction(async (tx) => {
+      // Lock and archived check first; the note is re-read under the lock.
+      await lockCustomerActive(tx, p.organizationId, cur.customerId);
+      const latest = await tx.note.findFirst({
+        where: { id: cur.id, organizationId: p.organizationId },
+        include: AUTHOR,
+      });
+      if (!latest) throw new NotFoundException();
+
+      const changed: string[] = [];
+      if (b.body !== undefined && b.body !== latest.body) changed.push("body");
+      if (b.visibility !== undefined && b.visibility !== latest.visibility)
+        changed.push("visibility");
+
+      // A request that changes nothing writes nothing; a stale expectedVersion is still a conflict.
+      if (changed.length === 0) {
+        if (b.expectedVersion !== latest.version)
+          throw new VersionConflictException(String(latest.version));
+        return latest;
+      }
+
       const res = await tx.note.updateMany({
         where: { id: cur.id, organizationId: p.organizationId, version: b.expectedVersion },
         data: {
@@ -167,11 +177,11 @@ export class NotesService {
         },
       });
       if (res.count === 0) {
-        const latest = await tx.note.findFirstOrThrow({
+        const now = await tx.note.findFirstOrThrow({
           where: { id: cur.id, organizationId: p.organizationId },
           select: { version: true },
         });
-        throw new VersionConflictException(String(latest.version));
+        throw new VersionConflictException(String(now.version));
       }
       const updated = await tx.note.findUniqueOrThrow({
         where: { id: cur.id },

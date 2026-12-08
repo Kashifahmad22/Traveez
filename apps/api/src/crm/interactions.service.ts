@@ -17,7 +17,13 @@ import { AuditService } from "../audit/audit.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
-import { assertNotFutureInstant, keysetOf, scopedCustomer, type CrmMeta } from "./crm-common";
+import {
+  assertNotFutureInstant,
+  keysetOf,
+  lockCustomerActive,
+  scopedCustomer,
+  type CrmMeta,
+} from "./crm-common";
 
 const LOGGED_BY = { loggedBy: { select: { id: true, name: true } } } as const;
 type InteractionWithLogger = Prisma.InteractionGetPayload<{ include: typeof LOGGED_BY }>;
@@ -86,6 +92,7 @@ export class InteractionsService {
     const cust = await scopedCustomer(this.access, p, customerId);
     assertNotFutureInstant(b.occurredAt, "occurredAt");
     const row = await this.prisma.$transaction(async (tx) => {
+      await lockCustomerActive(tx, p.organizationId, cust.id);
       const created = await tx.interaction.create({
         data: {
           organizationId: p.organizationId,

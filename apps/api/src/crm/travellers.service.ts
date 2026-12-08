@@ -6,7 +6,7 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { CreateTravellerRequest, Traveller, UpdateTravellerRequest } from "@ghar/contracts";
 import type { Principal } from "../access/access-core";
-import { BusinessRuleException, VersionConflictException } from "../access/exceptions";
+import { VersionConflictException } from "../access/exceptions";
 import { ActivityWriter } from "../activity/activity-writer";
 import { AuditService } from "../audit/audit.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
@@ -14,7 +14,8 @@ import { PrismaService, type Tx } from "../db/prisma.service";
 import type { Prisma, Traveller as TravellerRow } from "../generated/prisma/client";
 import {
   assertNotFutureDate,
-  lockCustomer,
+  crmBusinessRule,
+  lockCustomerActive,
   scopedCustomer,
   travellerLimitError,
   type CrmMeta,
@@ -86,7 +87,7 @@ export class TravellersService {
     const cust = await scopedCustomer(this.access, p, customerId, "customers.edit");
     assertNotFutureDate(b.dob, "dob");
     const row = await this.prisma.$transaction(async (tx) => {
-      await lockCustomer(tx, p.organizationId, cust.id);
+      await lockCustomerActive(tx, p.organizationId, cust.id);
       await assertUnderLimit(tx, p.organizationId, cust.id);
       const created = await tx.traveller.create({
         data: {
@@ -128,49 +129,49 @@ export class TravellersService {
     b: UpdateTravellerRequest,
     meta: CrmMeta,
   ): Promise<Traveller> {
-    const cur = await this.loadEditable(p, travellerId);
-    if (cur.archivedAt !== null) {
-      throw new BusinessRuleException([
-        {
-          path: "",
-          code: "traveller_archived",
-          message: "Restore the traveller before editing it",
-        },
-      ]);
-    }
-    assertNotFutureDate(b.dob ?? undefined, "dob");
-
-    const data: Prisma.TravellerUncheckedUpdateManyInput = {};
-    const changed: string[] = [];
-    if (b.name !== undefined && b.name !== cur.name) {
-      data.name = b.name;
-      changed.push("name");
-    }
-    if (b.relation !== undefined && b.relation !== cur.relationship) {
-      data.relationship = b.relation;
-      changed.push("relation");
-    }
-    if (b.dob !== undefined && (b.dob ?? null) !== (cur.dob === null ? null : isoDay(cur.dob))) {
-      data.dob = b.dob === null ? null : dayStart(b.dob);
-      changed.push("dob");
-    }
-    if (b.gender !== undefined && b.gender !== cur.gender) {
-      data.gender = b.gender;
-      changed.push("gender");
-    }
-    if (b.nationality !== undefined && b.nationality !== cur.nationality) {
-      data.nationality = b.nationality;
-      changed.push("nationality");
-    }
-
-    // A request that changes nothing writes nothing; a stale expectedVersion is still a conflict.
-    if (changed.length === 0) {
-      if (b.expectedVersion !== cur.version)
-        throw new VersionConflictException(String(cur.version));
-      return travellerView(cur, true);
-    }
-
+    const start = await this.loadEditable(p, travellerId);
     const row = await this.prisma.$transaction(async (tx) => {
+      await lockCustomerActive(tx, p.organizationId, start.customerId);
+      const cur = await tx.traveller.findFirst({
+        where: { id: start.id, organizationId: p.organizationId },
+      });
+      if (!cur) throw new NotFoundException();
+      if (cur.archivedAt !== null) {
+        throw crmBusinessRule("traveller_archived", "Restore the traveller before editing it");
+      }
+      assertNotFutureDate(b.dob ?? undefined, "dob");
+
+      const data: Prisma.TravellerUncheckedUpdateManyInput = {};
+      const changed: string[] = [];
+      if (b.name !== undefined && b.name !== cur.name) {
+        data.name = b.name;
+        changed.push("name");
+      }
+      if (b.relation !== undefined && b.relation !== cur.relationship) {
+        data.relationship = b.relation;
+        changed.push("relation");
+      }
+      if (b.dob !== undefined && (b.dob ?? null) !== (cur.dob === null ? null : isoDay(cur.dob))) {
+        data.dob = b.dob === null ? null : dayStart(b.dob);
+        changed.push("dob");
+      }
+      if (b.gender !== undefined && b.gender !== cur.gender) {
+        data.gender = b.gender;
+        changed.push("gender");
+      }
+      if (b.nationality !== undefined && b.nationality !== cur.nationality) {
+        data.nationality = b.nationality;
+        changed.push("nationality");
+      }
+
+      // A request that changes nothing writes nothing; a stale expectedVersion is still a conflict.
+      if (changed.length === 0) {
+        if (b.expectedVersion !== cur.version) {
+          throw new VersionConflictException(String(cur.version));
+        }
+        return cur;
+      }
+
       const res = await tx.traveller.updateMany({
         where: { id: cur.id, organizationId: p.organizationId, version: b.expectedVersion },
         data: { ...data, version: { increment: 1 } },
@@ -222,21 +223,17 @@ export class TravellersService {
   ): Promise<Traveller> {
     const start = await this.loadEditable(p, travellerId);
     const row = await this.prisma.$transaction(async (tx) => {
-      await lockCustomer(tx, p.organizationId, start.customerId);
+      await lockCustomerActive(tx, p.organizationId, start.customerId);
       const cur = await tx.traveller.findFirst({
         where: { id: start.id, organizationId: p.organizationId },
       });
       if (!cur) throw new NotFoundException();
       if (cur.version !== expectedVersion) throw new VersionConflictException(String(cur.version));
       if (archive && cur.archivedAt !== null) {
-        throw new BusinessRuleException([
-          { path: "", code: "already_archived", message: "The traveller is already archived" },
-        ]);
+        throw crmBusinessRule("already_archived", "The traveller is already archived");
       }
       if (!archive && cur.archivedAt === null) {
-        throw new BusinessRuleException([
-          { path: "", code: "not_archived", message: "The traveller is not archived" },
-        ]);
+        throw crmBusinessRule("not_archived", "The traveller is not archived");
       }
       if (!archive) await assertUnderLimit(tx, p.organizationId, cur.customerId);
 

@@ -18,7 +18,7 @@ import { AuditService } from "../audit/audit.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
 import { PrismaService } from "../db/prisma.service";
 import type { CustomerPreferences as PrefRow, Employee } from "../generated/prisma/client";
-import { lockCustomer, scopedCustomer, type CrmMeta } from "./crm-common";
+import { lockCustomerActive, scopedCustomer, type CrmMeta } from "./crm-common";
 
 type WithUpdater = PrefRow & { updatedBy: Pick<Employee, "id" | "name"> };
 
@@ -125,7 +125,7 @@ export class PreferencesService {
     };
 
     return this.prisma.$transaction(async (tx) => {
-      await lockCustomer(tx, p.organizationId, cust.id);
+      await lockCustomerActive(tx, p.organizationId, cust.id);
       const cur = await tx.customerPreferences.findFirst({
         where: { organizationId: p.organizationId, customerId: cust.id },
         include: UPDATER_INCLUDE,

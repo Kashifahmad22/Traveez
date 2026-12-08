@@ -8,14 +8,17 @@
  *   limit and preference versions cannot be raced.
  */
 import { NotFoundException } from "@nestjs/common";
-import { decodeTimelineCursor, type PermissionKey, type TimelineKey } from "@ghar/contracts";
+import {
+  type CrmBusinessRuleCode,
+  decodeTimelineCursor,
+  MAX_TRAVELLERS_PER_CUSTOMER,
+  type PermissionKey,
+  type TimelineKey,
+} from "@ghar/contracts";
 import type { Principal } from "../access/access-core";
 import { BusinessRuleException, InvalidInputException } from "../access/exceptions";
 import type { CustomerAccessService, CustomerRow } from "../customers/customer-access.service";
 import type { Tx } from "../db/prisma.service";
-
-/** At most this many non-archived travellers per customer (D-070 (2)). Never truncated. */
-export const TRAVELLER_LIMIT = 50;
 
 /** Allowed clock skew for "not in the future" (the contract uses the same value). */
 export const FUTURE_SKEW_MS = 5 * 60_000;
@@ -52,15 +55,38 @@ export async function lockCustomer(
   await tx.$queryRaw`SELECT "id" FROM "Customer" WHERE "id" = ${customerId}::uuid AND "organizationId" = ${organizationId}::uuid FOR UPDATE`;
 }
 
+/** A 422 BUSINESS_RULE_VIOLATION with one field error (empty path). Codes come from the contract. */
+export function crmBusinessRule(code: CrmBusinessRuleCode, message: string): BusinessRuleException {
+  return new BusinessRuleException([{ path: "", code, message }]);
+}
+
+/**
+ * Locks the customer row and refuses a mutation on an archived customer (422 `customer_archived`).
+ * Call it first inside the transaction: archiving the customer waits for the lock, so a mutation
+ * cannot race it. The archived flag is read after the lock, not from a pre-transaction copy.
+ */
+export async function lockCustomerActive(
+  tx: Tx,
+  organizationId: string,
+  customerId: string,
+): Promise<void> {
+  await lockCustomer(tx, organizationId, customerId);
+  const c = await tx.customer.findFirst({
+    where: { id: customerId, organizationId },
+    select: { archivedAt: true },
+  });
+  if (!c) throw new NotFoundException();
+  if (c.archivedAt !== null) {
+    throw crmBusinessRule("customer_archived", "Restore the customer before changing its records");
+  }
+}
+
 /** 422 for the 51st active traveller (create or restore). Code `traveller_limit_reached`. */
 export function travellerLimitError(): BusinessRuleException {
-  return new BusinessRuleException([
-    {
-      path: "",
-      code: "traveller_limit_reached",
-      message: `A customer can have at most ${TRAVELLER_LIMIT} travellers`,
-    },
-  ]);
+  return crmBusinessRule(
+    "traveller_limit_reached",
+    `A customer can have at most ${MAX_TRAVELLERS_PER_CUSTOMER} travellers`,
+  );
 }
 
 /** The UTC calendar date today, YYYY-MM-DD. */
