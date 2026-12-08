@@ -164,7 +164,7 @@ Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and 
   - A note event is visible only if the note, as it is now, is visible to the viewer. Changing a note from RECORD to PRIVATE therefore hides its earlier events.
 
 ## CRM-4 enquiries contract (CRM-4-C, contracts 0.10.0, D-072)
-Schemas in `packages/contracts/src/enquiries.ts`; `ENQUIRY_ROUTES` lists method, path and permission. Not implemented yet (CRM-4-BE, CRM-4-FE).
+Schemas in `packages/contracts/src/enquiries.ts`; `ENQUIRY_ROUTES` lists method, path and permission. Implemented (CRM-4-BE PR #29, CRM-4-FE PR #28). Contracts 0.10.1 registers the CRM-3 and CRM-4 audit actions in `AUDIT_ACTIONS` (category `customers`; module `customers`, `crm` or `enquiries`) and corrects the note-view comment (no `enquiryId`; D-072 (9)–(12)).
 - **Model.** An enquiry is one travel opportunity of an existing customer; a customer has many. There is no Lead record: NEW and CONTACTED enquiries are leads. Itinerary alternatives and quotation versions will belong to an enquiry later.
 - **Scope.** As customers: own (owner), assigned (`ResourceAssignment` ENQUIRY), department, all, for `enquiries.view`. Out of scope, foreign org, missing or malformed id → identical 404. Mutations also need the scope of their own key. Creating needs the customer within the caller's `customers.view` scope.
 

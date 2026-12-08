@@ -417,8 +417,9 @@ describe("access requests (D-063)", () => {
 describe("audit registry", () => {
   it("every customer action is registered under the customers category and module", () => {
     expect(AUDIT_CATEGORIES).toContain("customers");
-    const customerActions = Object.entries(AUDIT_ACTIONS).filter(([k]) =>
-      k.startsWith("CUSTOMER_"),
+    // CUSTOMER_PREFERENCES_UPDATED is a CRM-3 action, checked with the other CRM-3/CRM-4 actions below.
+    const customerActions = Object.entries(AUDIT_ACTIONS).filter(
+      ([k]) => k.startsWith("CUSTOMER_") && k !== "CUSTOMER_PREFERENCES_UPDATED",
     );
     expect(customerActions.map(([k]) => k).sort()).toEqual(
       [
@@ -437,6 +438,46 @@ describe("audit registry", () => {
     for (const [, v] of customerActions) {
       expect(v).toEqual({ category: "customers", module: "customers" });
     }
+  });
+});
+
+describe("CRM-3 and CRM-4 audit actions (D-070, D-072)", () => {
+  // Every action the API writes for travellers, preferences, interactions, notes and enquiries must be
+  // registered; otherwise the audit viewer files it under "system".
+  const expected: Record<string, string> = {
+    CUSTOMER_PREFERENCES_UPDATED: "customers",
+    TRAVELLER_CREATED: "customers",
+    TRAVELLER_UPDATED: "customers",
+    TRAVELLER_ARCHIVED: "customers",
+    TRAVELLER_RESTORED: "customers",
+    INTERACTION_LOGGED: "crm",
+    NOTE_CREATED: "crm",
+    NOTE_UPDATED: "crm",
+    ENQUIRY_CREATED: "enquiries",
+    ENQUIRY_UPDATED: "enquiries",
+    ENQUIRY_STATUS_CHANGED: "enquiries",
+    ENQUIRY_OWNER_CHANGED: "enquiries",
+    ENQUIRY_ARCHIVED: "enquiries",
+    ENQUIRY_RESTORED: "enquiries",
+  };
+
+  it.each(Object.entries(expected))(
+    "%s is registered under the customers category with module %s",
+    (action, module) => {
+      const registry = AUDIT_ACTIONS as Record<string, { category: string; module: string | null }>;
+      expect(registry[action]).toEqual({ category: "customers", module });
+    },
+  );
+
+  it("no other TRAVELLER_, INTERACTION_, NOTE_ or ENQUIRY_ action is registered", () => {
+    const registered = Object.keys(AUDIT_ACTIONS).filter((k) =>
+      /^(TRAVELLER|INTERACTION|NOTE|ENQUIRY)_/.test(k),
+    );
+    expect(registered.sort()).toEqual(
+      Object.keys(expected)
+        .filter((k) => k !== "CUSTOMER_PREFERENCES_UPDATED")
+        .sort(),
+    );
   });
 });
 

@@ -330,6 +330,22 @@ export const AUDIT_ACTIONS = {
   CUSTOMER_ACCESS_APPROVED: { category: "customers", module: "customers" },
   CUSTOMER_ACCESS_REJECTED: { category: "customers", module: "customers" },
   CUSTOMER_ACCESS_CANCELLED: { category: "customers", module: "customers" },
+  // CRM-3 (D-070): travellers and preferences sit under customers.edit, interactions and notes under crm.
+  CUSTOMER_PREFERENCES_UPDATED: { category: "customers", module: "customers" },
+  TRAVELLER_CREATED: { category: "customers", module: "customers" },
+  TRAVELLER_UPDATED: { category: "customers", module: "customers" },
+  TRAVELLER_ARCHIVED: { category: "customers", module: "customers" },
+  TRAVELLER_RESTORED: { category: "customers", module: "customers" },
+  INTERACTION_LOGGED: { category: "customers", module: "crm" },
+  NOTE_CREATED: { category: "customers", module: "crm" },
+  NOTE_UPDATED: { category: "customers", module: "crm" },
+  // CRM-4 (D-072). Archive and restore are audited only; they have no timeline event in the MVP.
+  ENQUIRY_CREATED: { category: "customers", module: "enquiries" },
+  ENQUIRY_UPDATED: { category: "customers", module: "enquiries" },
+  ENQUIRY_STATUS_CHANGED: { category: "customers", module: "enquiries" },
+  ENQUIRY_OWNER_CHANGED: { category: "customers", module: "enquiries" },
+  ENQUIRY_ARCHIVED: { category: "customers", module: "enquiries" },
+  ENQUIRY_RESTORED: { category: "customers", module: "enquiries" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,
