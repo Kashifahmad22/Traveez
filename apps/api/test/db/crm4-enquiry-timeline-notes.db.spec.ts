@@ -253,6 +253,16 @@ describe("enquiry notes: visibility follows the enquiry and the PRIVATE rule", (
     ASSIGNED_NOTE_VERSION = edited.body.version as number;
   });
 
+  it("the organisation owner reads another author's PRIVATE enquiry note but may not edit it (404)", async () => {
+    const listed = await call(ctx.owner, "get", `${API}/enquiries/${E1}/notes?limit=100`);
+    expect(noteIds(listed)).toContain(PEER_PRIVATE_NOTE);
+    const res = await call(ctx.owner, "patch", `${API}/notes/${PEER_PRIVATE_NOTE}`, {
+      expectedVersion: 1,
+      body: "Owner rewrite",
+    });
+    expect(res.status).toBe(404);
+  });
+
   it("a note on an archived enquiry is refused (422 enquiry_archived); reads still work", async () => {
     const archived = await call(b("PEER"), "post", `${API}/enquiries/${E1}/archive`, {
       reason: "CRM-4 timeline test",
@@ -283,5 +293,11 @@ describe("enquiry notes: visibility follows the enquiry and the PRIVATE rule", (
     expect(noteEventIds(res)).not.toContain(ASSIGNED_NOTE);
     expect((await timelineOf("ASSIGNED", E1)).status).toBe(404);
     expect((await notesOf("ASSIGNED", E1)).status).toBe(404);
+    // The author loses edit rights with the enquiry: the standard 404, checked before the archive rule.
+    const edit = await call(b("ASSIGNED"), "patch", `${API}/notes/${ASSIGNED_NOTE}`, {
+      expectedVersion: ASSIGNED_NOTE_VERSION,
+      body: "After the assignment ended",
+    });
+    expect(edit.status).toBe(404);
   });
 });
