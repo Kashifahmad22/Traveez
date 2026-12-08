@@ -95,6 +95,13 @@ Routes are UI-level. Read key gates the screen; action keys gate buttons (also v
 
 Customer 360 tabs: Timeline · Enquiries · Quotations · Bookings · Payments · Travellers · Documents · Communication (`crm.view`, message log) · Notes (`crm.view`, badge Private/Record) · Assignment history.
 
+CRM-3 on the customer page (D-070, implemented as stacked sections above the Activity timeline, not tabs yet):
+- **Travellers** (`customers.view`; add, edit, archive, restore need `customers.edit`): name and relation required; date of birth, gender, nationality optional. "Show archived" toggle. Buttons follow `allowedActions`. When the customer is at the limit, the API answers 422 `traveller_limit_reached` and the add form shows the limit message; the list is never truncated.
+- **Travel preferences** (`customers.view`, edit needs `customers.edit`): one whole-set form with controlled selects, dietary checkboxes, dietary notes, up to 10 interests and remarks. Saves with `expectedVersion`; a 409 asks the user to reload and changes nothing.
+- **Interactions** (`crm.view`; log needs `crm.create`): cursor-paged, newest first. Channel and direction are required; the time cannot be in the future. No edit control (immutable).
+- **Notes** (`crm.view`; add needs `crm.create`): a Private badge for PRIVATE notes. Visibility is an explicit choice (no default). Only the author sees Edit (`allowedActions`). No delete.
+- Every section has loading, empty, error with Retry, and save-failure states. Refused requests (403/404) show inside their own section.
+
 ## Itinerary builder (sales)
 - Pickers call only `GET /catalog/selection/hotels`, `/hotels/{id}`, `/vehicle-types`, `/activities` (`itineraries.create` or `.edit`).
 - Hotel picker shows name, star, rooms, meal plans and availability flag. The UI has no rate, supplier or contact fields and never renders them.

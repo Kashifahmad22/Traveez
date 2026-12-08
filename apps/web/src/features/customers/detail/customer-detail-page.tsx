@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { customersApi } from "../api/customers-api";
 import { customerKeys } from "../query-keys";
 import { LIFECYCLE_LABELS, TYPE_LABELS } from "../labels";
+import { CustomerCrmSections } from "../crm/customer-crm-sections";
 import { CustomerEditForm } from "./customer-edit-form";
 import { CustomerActions } from "./customer-actions";
 import { CustomerDetailsView } from "./customer-details-view";
@@ -65,6 +66,7 @@ export function CustomerDetailPage() {
           <CustomerDetailsView customer={customer} />
         </>
       )}
+      <CustomerCrmSections customerId={customer.id} />
       <CustomerTimeline customerId={customer.id} version={customer.version} />
     </section>
   );

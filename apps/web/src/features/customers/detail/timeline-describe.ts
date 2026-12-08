@@ -1,7 +1,38 @@
-import type { CUSTOMER_TIMELINE_FIELDS, TimelineItem } from "@ghar/contracts";
+import type {
+  CUSTOMER_TIMELINE_FIELDS,
+  INTERACTION_CHANNELS,
+  PreferenceSection,
+  TimelineItem,
+} from "@ghar/contracts";
 import { TYPE_LABELS } from "../labels";
 
 type CustomerTimelineField = (typeof CUSTOMER_TIMELINE_FIELDS)[number];
+
+/** Preference sections as they read inside a sentence. */
+const PREFERENCE_LABELS: Record<PreferenceSection, string> = {
+  hotelCategory: "hotel category",
+  roomPreference: "room preference",
+  mealPlan: "meal plan",
+  dietary: "dietary needs",
+  dietaryNotes: "dietary notes",
+  transport: "transport",
+  interests: "interests",
+  remarks: "remarks",
+};
+
+/** Channel as it reads after "Logged an inbound ..." (typed against the contract's channel list). */
+const CHANNEL_WORDS: Record<(typeof INTERACTION_CHANNELS)[number], string> = {
+  CALL: "call",
+  WHATSAPP: "WhatsApp message",
+  EMAIL: "email",
+  MEETING: "meeting",
+  OTHER: "interaction",
+  SMS: "SMS",
+};
+
+function isPreferenceSection(section: string): section is PreferenceSection {
+  return Object.hasOwn(PREFERENCE_LABELS, section);
+}
 
 /** Field names as they read inside a sentence ("Updated name and city"). */
 const FIELD_LABELS: Record<CustomerTimelineField, string> = {
@@ -48,6 +79,26 @@ export function describeTimelineItem(item: TimelineItem): string {
       return `Declined access for ${item.data.requester.name}`;
     case "customer.access_cancelled":
       return `${item.data.requester.name} withdrew their access request`;
+    case "customer.preferences_updated": {
+      const labels = item.data.changedSections.map((section) =>
+        isPreferenceSection(section) ? PREFERENCE_LABELS[section] : "other preferences",
+      );
+      return `Updated preferences: ${joinWords([...new Set(labels)])}`;
+    }
+    case "traveller.added":
+      return `Added traveller ${item.data.name}`;
+    case "traveller.updated":
+      return `Updated traveller ${item.data.name}`;
+    case "traveller.removed":
+      return `Removed traveller ${item.data.name}`;
+    case "interaction.logged": {
+      const summary = item.data.summary ? `: ${item.data.summary}` : "";
+      return `Logged an ${item.data.direction.toLowerCase()} ${CHANNEL_WORDS[item.data.channel]}${summary}`;
+    }
+    case "note.created":
+      return item.data.excerpt ? `Added a note: ${item.data.excerpt}` : "Added a note";
+    case "note.updated":
+      return item.data.excerpt ? `Updated a note: ${item.data.excerpt}` : "Updated a note";
     default:
       return "Activity recorded";
   }
