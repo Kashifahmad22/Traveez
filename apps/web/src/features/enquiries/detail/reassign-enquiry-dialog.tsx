@@ -105,6 +105,7 @@ export function ReassignEnquiryDialog({
     >
       <form onSubmit={submit} noValidate className="space-y-4">
         <OwnerCandidatePicker
+          recordLabel="this enquiry"
           label="New owner"
           value={employee}
           onChange={(next) => {

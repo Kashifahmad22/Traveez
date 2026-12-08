@@ -18,11 +18,13 @@ export interface OwnerCandidatePickerProps {
   load: (q: string, page: number, signal: AbortSignal) => Promise<PageOf<OwnerCandidate>>;
   queryKeyFor: (q: string) => QueryKey;
   error?: string | undefined;
+  /** What is being handed over, for the hint under the search box. Defaults to "a customer". */
+  recordLabel?: string;
 }
 
 /**
  * Picks a new owner from the server's eligible list (D-067). No employee directory is read: the list
- * already holds only people the caller may hand a customer to, with their department to tell names apart.
+ * already holds only people the caller may hand the record to, with their department to tell names apart.
  */
 export function OwnerCandidatePicker({
   label,
@@ -31,6 +33,7 @@ export function OwnerCandidatePicker({
   load,
   queryKeyFor,
   error,
+  recordLabel = "a customer",
 }: OwnerCandidatePickerProps) {
   const inputId = useId();
   const hintId = `${inputId}-hint`;
@@ -81,7 +84,7 @@ export function OwnerCandidatePicker({
         onChange={(event) => setText(event.target.value)}
       />
       <p id={hintId} className="text-xs text-muted-foreground">
-        Only employees you can hand a customer to are listed.
+        Only employees you can hand {recordLabel} to are listed.
       </p>
       {candidates.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">

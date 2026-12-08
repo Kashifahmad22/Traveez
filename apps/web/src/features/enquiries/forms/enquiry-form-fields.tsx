@@ -378,6 +378,7 @@ export function OwnerField({
 }) {
   return (
     <OwnerCandidatePicker
+      recordLabel="this enquiry"
       label="Owner (defaults to you)"
       value={value}
       onChange={onChange}

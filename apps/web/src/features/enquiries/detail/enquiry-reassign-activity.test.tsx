@@ -66,6 +66,16 @@ describe("enquiry reassignment", () => {
     expect(await screen.findByText("Owner changed to Riya Sharma.")).toBeInTheDocument();
   });
 
+  it("describes the candidate list in terms of the enquiry, not a customer", async () => {
+    serveEnquiry([], { allowedActions: ["transfer_owner"] });
+    server.use(http.get(TRANSFER_CANDIDATES_URL, () => HttpResponse.json(customerPage([]))));
+    const dialog = await openReassign(userEvent.setup());
+    expect(
+      within(dialog).getByText("Only employees you can hand this enquiry to are listed."),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/hand a customer to/)).not.toBeInTheDocument();
+  });
+
   it("asks for a choice of owner before anything is sent", async () => {
     serveEnquiry([], { allowedActions: ["transfer_owner"] });
     let posted = false;
