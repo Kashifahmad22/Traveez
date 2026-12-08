@@ -36,9 +36,7 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 - `GET/POST /customers`, `GET/PATCH /customers/{id}`, `POST /customers/{id}/archive` [customers.*]
 - `GET /customers/lookup?phone=` → `{ exists, customer?: minimal-if-in-scope }`. This is for dedupe: it reveals existence without details when the customer is out of scope, so staff can request reassignment instead of creating a duplicate [customers.create]
 - `GET /customers/{id}/timeline` (cursor; events filtered by scope and sensitivity) [customers.view]: see the Customer 360 timeline section below (CRM-2-BE)
-- `GET/POST /customers/{id}/travellers`, `PATCH /travellers/{id}` [customers.edit]
-- `GET/POST /customers/{id}/interactions` [crm.view/create]
-- `GET/POST /notes?parentType=&parentId=`, `PATCH /notes/{id}` (visibility PRIVATE | RECORD) [crm.view/create/edit]
+- CRM-3 (travellers, preferences, interactions, notes): see the CRM-3 section below (D-070). Notes are at `/customers/{id}/notes` in CRM-3; enquiry notes come with CRM-4.
 - `GET/POST /enquiries`, `GET/PATCH /enquiries/{id}`, `POST /enquiries/{id}/transition` (to, reason?), `GET /enquiries/{id}/assignment-history` [enquiries.*]
 - `GET /tasks?assignee=me&due=today&status=open`, `POST /tasks`, `PATCH /tasks/{id}`, `POST /tasks/{id}/complete` [followups.*]
 - `POST /public/enquiries` (website form; rate-limited + captcha) [public]
@@ -127,6 +125,34 @@ Schemas and policy in `packages/contracts/src/timeline.ts` (merged, PR #19). Imp
   - Stored payloads hold ids, enums and changed field names only. Employee names are read at request time.
   - A row's effective sensitivity is the stricter of its stored value and its type's registered value.
   - Event types whose producer is not built yet (CRM-3/4/5) are never served, owner included, until that producer adds its current-state facts (related-record scope, private audience) to the read (D-069).
+
+## CRM-3 contract (CRM-3-C, contracts 0.9.0, D-070)
+Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and permission. Not implemented yet (CRM-3-BE, CRM-3-FE).
+- **Scope.** Every route first loads the customer within the caller's `customers.view` record scope. Out-of-scope, foreign-org, missing and malformed ids get the identical 404. The listed key is required in addition.
+
+| Method and path | Permission | Request → response |
+|---|---|---|
+| `GET /customers/{id}/travellers?includeArchived=` | customers.view | → `{ items: Traveller[] }` (not paged) |
+| `POST /customers/{id}/travellers` | customers.edit | `{ name, relation, dob?, gender?, nationality? }` → Traveller (201) |
+| `PATCH /travellers/{id}` | customers.edit | `{ expectedVersion, …fields }` (null clears dob, gender, nationality) → Traveller |
+| `POST /travellers/{id}/archive`, `/restore` | customers.edit | `{ expectedVersion }` → Traveller |
+| `GET /customers/{id}/preferences` | customers.view | → CustomerPreferences (version 0 before the first save) |
+| `PUT /customers/{id}/preferences` | customers.edit | the whole set + `expectedVersion` (0 for the first save) → CustomerPreferences |
+| `GET /customers/{id}/interactions?cursor=&limit=` | crm.view | → `{ items: Interaction[], nextCursor }`, occurredAt desc, id desc |
+| `POST /customers/{id}/interactions` | crm.create | `{ channel, direction, summary, occurredAt }` → Interaction (201) |
+| `GET /customers/{id}/notes?cursor=&limit=` | crm.view | → `{ items: Note[], nextCursor }`, createdAt desc, id desc; no count |
+| `POST /customers/{id}/notes` | crm.create | `{ body, visibility }` → Note (201) |
+| `PATCH /notes/{id}` | crm.edit, author only | `{ expectedVersion, body?, visibility? }` → Note |
+
+- **Travellers.** Name and relation are required; date of birth (not in the future), gender and nationality are optional. No passport or identity-document field (deferred). Archive and restore are reversible and need `customers.edit`.
+- **Preferences.** One typed set per customer: hotel category, room preference, meal plan (EP/CP/MAP/AP), dietary needs (enum list plus free-text `dietaryNotes`), transport preference, interests (free text, up to 10), remarks. No budget, destination, dates or trip requirements (CRM-4).
+- **Interactions.** Channel CALL, WHATSAPP, EMAIL, MEETING or OTHER; INBOUND or OUTBOUND; not in the future (5-minute clock skew allowed). Immutable: no update endpoint; a correction is a new entry.
+- **Notes.** Visibility is always explicit: PRIVATE (author and org owner only) or RECORD (anyone with `crm.view` on a customer in scope). Only the author edits a note or changes its visibility; for anyone else, PATCH answers 404. No delete in CRM-3.
+  - PRIVATE notes are filtered in the database query before the page is cut. Lists carry no count. A hidden note answers 404 like a missing one, and its text never appears in logs, exports, search or error responses.
+- **Errors.** 400 `VALIDATION_FAILED` (unknown fields, a future date, a bad cursor); 404 (scope, foreign org, a hidden note, PATCH on a note by someone who is not its author); 409 `VERSION_CONFLICT`.
+- **Timeline (D-068 unchanged).** CRM-3-BE writes `customer.preferences_updated`, `traveller.added|updated|removed`, `interaction.logged` and `note.created|updated` in the same transaction as the change.
+  - The stored payloads (`CRM_ACTIVITY_PAYLOADS`) hold ids and fixed codes only. The traveller name, interaction summary, note excerpt and visibility in the timeline view are read from the record's current state.
+  - A note event is visible only if the note, as it is now, is visible to the viewer. Changing a note from RECORD to PRIVATE therefore hides its earlier events.
 
 ## Implemented endpoints (CRM-1-BE, contracts 0.7.1, D-060…D-067)
 Schemas in `packages/contracts/src/customers.ts`; implemented in `apps/api/src/customers/` (merged, PR #14). `GET /customers` (page; `q`, `type`, `lifecycle`, `ownerEmployeeId`, `departmentId`, `tag`, `includeArchived`, `sort`) [customers.view, scoped; `total` counts visible rows only] · `POST /customers` [customers.create; `ownerEmployeeId` needs customers.assign] · `GET /customers/lookup?phone=` [customers.create] → `NOT_FOUND` | `VISIBLE` | `RESTRICTED` (existence only) · `GET /customers/{id}` [customers.view] · `PATCH /customers/{id}` [customers.edit; `expectedVersion`] · `POST /customers/{id}/archive`, `POST /customers/{id}/restore` [customers.delete; reason] · `POST /customers/{id}/owner` [customers.assign; D-050 rules] · `GET /customers/{id}/transfer-candidates`, `GET /customers/owner-candidates` (page, `q`) [customers.assign; no employees.view; items `{employeeId, name, departmentName}` of employees the caller may make owner, D-067] · `POST /customer-access-requests`, `GET /customer-access-requests/mine`, `POST /customer-access-requests/{id}/cancel` [customers.create] · `GET /customer-access-requests`, `POST /customer-access-requests/{id}/approve`, `POST /customer-access-requests/{id}/reject` [customers.assign over the customer]. Errors: 400 `VALIDATION_FAILED` (phone format, GSTIN/state mismatch, repeated number); 404 out of scope or foreign organisation; 409 `DUPLICATE_RECORD` (`phone_in_use`, `existingId` only when visible); 409 `VERSION_CONFLICT`; 422 `BUSINESS_RULE_VIOLATION` `requester_scope_insufficient`; 422 `customer_archived` (edit), `already_archived` / `not_archived` (archive/restore), `not_pending` (decided or cancelled request); every 422 code is in `fieldErrors[].code` with an empty `path`; 400 `phone`/`customer_not_found` or `already_visible` (access request); 403 deciding one's own request as a non-owner; 429 `RATE_LIMITED` with `Retry-After` (lookup, access-request creation, customer create and phone changes share 30 units per employee per 10 minutes: one unit per number whose holder the request would reveal, all-or-nothing, D-065, D-066). A 409 `phone_in_use` against a customer outside the caller's view scope is audited as `CUSTOMER_LOOKUP_RESTRICTED` (`source` create/update), like a RESTRICTED lookup. `POST`/`GET /assignments` with `resourceType: CUSTOMER` verify the customer exists and is in the caller's `customers.assign` / `customers.view` scope (404 otherwise). A PATCH that changes nothing writes nothing. These replace the CRM lines above where they differ: phones are `phone` (any accepted spelling, normalised to E.164) plus `alternatePhones`; `lookup` never returns details out of scope.
