@@ -33,9 +33,9 @@ const NOT_FOUND = "Not found or no access.";
 const RUN = Date.now();
 const SUPPLIER_NAME = "E2E Sea View Resort";
 const GSTIN = "07AABCU9603R1ZX";
-const HOTEL_BASE = "/api/v1/hotel-suppliers";
-const TRANSPORT_BASE = "/api/v1/transport/vendors";
-const OTHER_BASE = "/api/v1/suppliers";
+const HOTEL_BASE = "/hotel-suppliers";
+const TRANSPORT_BASE = "/transport/vendors";
+const OTHER_BASE = "/suppliers";
 
 interface Person {
   name: string;
