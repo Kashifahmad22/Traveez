@@ -126,8 +126,8 @@ Schemas and policy in `packages/contracts/src/timeline.ts` (merged, PR #19). Imp
   - A row's effective sensitivity is the stricter of its stored value and its type's registered value.
   - Event types whose producer is not built yet (CRM-3/4/5) are never served, owner included, until that producer adds its current-state facts (related-record scope, private audience) to the read (D-069).
 
-## CRM-3 contract (CRM-3-C, contracts 0.9.0, D-070)
-Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and permission. Not implemented yet (CRM-3-BE, CRM-3-FE).
+## CRM-3 contract (CRM-3-C, contracts 0.9.1, D-070, D-071)
+Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and permission. CRM-3-FE is merged (PR #24); CRM-3-BE is in review (PR #25).
 - **Scope.** Every route first loads the customer within the caller's `customers.view` record scope. Out-of-scope, foreign-org, missing and malformed ids get the identical 404. The listed key is required in addition.
 
 | Method and path | Permission | Request → response |
@@ -149,7 +149,16 @@ Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and 
 - **Interactions.** Channel CALL, WHATSAPP, EMAIL, MEETING or OTHER; INBOUND or OUTBOUND; not in the future (5-minute clock skew allowed). Immutable: no update endpoint; a correction is a new entry.
 - **Notes.** Visibility is always explicit: PRIVATE (author and org owner only) or RECORD (anyone with `crm.view` on a customer in scope). Only the author edits a note or changes its visibility; for anyone else, PATCH answers 404. No delete in CRM-3.
   - PRIVATE notes are filtered in the database query before the page is cut. Lists carry no count. A hidden note answers 404 like a missing one, and its text never appears in logs, exports, search or error responses.
-- **Errors.** 400 `VALIDATION_FAILED` (unknown fields, a future date, a bad cursor); 404 (scope, foreign org, a hidden note, PATCH on a note by someone who is not its author); 409 `VERSION_CONFLICT`.
+- **Errors (contracts 0.9.1, D-071).** Codes are in `CRM_BUSINESS_RULE_CODES` and `CRM_VALIDATION_CODES`.
+  - 400 `VALIDATION_FAILED`: unknown fields and schema errors; `in_future` on `dob` or `occurredAt` (server clock re-check); `invalid_cursor` on `cursor`.
+  - 404: customer out of scope, foreign organisation, missing or malformed id, a PRIVATE note the caller may not see, and PATCH on a note by anyone but its author.
+  - 409 `VERSION_CONFLICT`: stale `expectedVersion` (travellers, preferences, notes).
+  - 422 `BUSINESS_RULE_VIOLATION` (code in `fieldErrors[].code`, empty `path`):
+    - `traveller_limit_reached`: creating or restoring a traveller beyond `MAX_TRAVELLERS_PER_CUSTOMER` (50 non-archived); lists are never truncated.
+    - `traveller_archived`: PATCH on an archived traveller.
+    - `already_archived` / `not_archived`: archive or restore in the wrong state.
+    - `customer_archived`: any CRM-3 mutation (traveller create, update, archive or restore; preferences PUT; interaction create; note create or update) while the customer is archived. Reads stay available under the usual permissions and scope.
+- **Interactions are immutable in the database too.** UPDATE, DELETE and TRUNCATE on `Interaction` are refused by triggers.
 - **Timeline (D-068 unchanged).** CRM-3-BE writes `customer.preferences_updated`, `traveller.added|updated|removed`, `interaction.logged` and `note.created|updated` in the same transaction as the change.
   - The stored payloads (`CRM_ACTIVITY_PAYLOADS`) hold ids and fixed codes only. The traveller name, interaction summary, note excerpt and visibility in the timeline view are read from the record's current state.
   - A note event is visible only if the note, as it is now, is visible to the viewer. Changing a note from RECORD to PRIVATE therefore hides its earlier events.
