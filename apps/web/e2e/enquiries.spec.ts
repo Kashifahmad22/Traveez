@@ -21,10 +21,12 @@ import { timeStep } from "./support/totp";
  *  1 sales opens an existing customer and creates an enquiry from the customer page
  *  2 sales views the enquiry (summary, trip and budget)
  *  3 sales edits its requirements
- *  4 sales changes its status to Qualified
+ *  4 sales changes its status to Qualified, adds a team note, and a second enquiry is listed for
+ *    the same customer; sales-facing responses carry no supplier cost, margin or payment field
  *  5 the owner reassigns it to an eligible colleague
  *  6 the owner sees the activity for the enquiry on its timeline
  *  7 an employee outside the enquiry's scope gets the not-found view, and the API answers 404
+ *  8 an archived enquiry and an archived customer refuse writes (422), and the UI offers no edit
  *
  * Requires the CRM-4-BE pull request on the same integration branch.
  */
@@ -70,6 +72,17 @@ let ownerStep: number | undefined;
 let ownerContext: BrowserContext;
 let ownerPage: Page;
 let enquiryId = "";
+let customerId: string;
+let secondEnquiryId: string;
+const NOTE_TEXT = "Prefers a ground-floor room.";
+/** Keys that must never reach a sales-facing enquiry response (CLAUDE.md hard rules). */
+const FORBIDDEN_KEY = /cost|margin|profit|supplier|payment|commission|markup/i;
+
+function keysOf(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(keysOf);
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]);
+}
 
 function randomPassword(): string {
   return randomBytes(18).toString("base64url");
@@ -189,7 +202,8 @@ test("0. the owner provisions the staff and the customer is created by sales", a
     phone: `+91${customerNational}`,
   });
   expect(created.status()).toBe(201);
-  expect(((await created.json()) as { id: string }).id).toBeTruthy();
+  customerId = ((await created.json()) as { id: string }).id;
+  expect(customerId).toBeTruthy();
 });
 
 test("1. sales opens the customer and creates an enquiry from the customer page", async () => {
@@ -256,6 +270,44 @@ test("4. sales changes the status to Qualified", async () => {
   ).toBeVisible();
 });
 
+test("4a. sales adds a team note to the enquiry", async () => {
+  const page = sales.page as Page;
+  const notes = page.getByRole("region", { name: "Notes" });
+  await notes.getByRole("button", { name: "Add note" }).click();
+  const form = page.getByRole("form", { name: "Add note" });
+  await form.getByRole("textbox", { name: "Note" }).fill(NOTE_TEXT);
+  await form.getByRole("radio", { name: /^Team:/ }).check();
+  await form.getByRole("button", { name: "Add note" }).click();
+  await expect(notes.getByText(NOTE_TEXT)).toBeVisible();
+});
+
+test("4b. a second enquiry for the same customer is listed; responses hold no cost fields", async () => {
+  const page = sales.page as Page;
+  const second = await api(page, "POST", "/enquiries", {
+    customerId,
+    destinations: ["Manali"],
+    adults: 2,
+  });
+  expect(second.status()).toBe(201);
+  secondEnquiryId = ((await second.json()) as { id: string }).id;
+
+  await page.goto(`/sales/customers/${customerId}`);
+  const list = page.getByRole("list", { name: "Enquiries for this customer" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByText("Manali")).toBeVisible();
+  await expect(list.getByText("Goa")).toBeVisible();
+
+  for (const path of [
+    `/enquiries?customerId=${customerId}`,
+    `/enquiries/${enquiryId}`,
+    `/enquiries/${enquiryId}/timeline`,
+  ]) {
+    const res = await api(page, "GET", path);
+    expect(res.status()).toBe(200);
+    expect(keysOf(await res.json()).filter((key) => FORBIDDEN_KEY.test(key))).toEqual([]);
+  }
+});
+
 test("5. the owner reassigns the enquiry to an eligible colleague", async () => {
   // The owner is still signed in from test 0; no second authenticator step is needed here.
   await ownerPage.goto(`/sales/enquiries/${enquiryId}`);
@@ -282,6 +334,7 @@ test("6. the owner sees the enquiry's activity on its timeline", async () => {
     activity.getByText(`Changed the enquiry owner from ${SALES_NAME} to ${COLLEAGUE_NAME}`),
   ).toBeVisible();
   await expect(activity.getByText("Created an enquiry (New)")).toBeVisible();
+  await expect(activity.getByText(`Added a note: ${NOTE_TEXT}`)).toBeVisible();
 });
 
 test("7. an employee outside the enquiry's scope gets the not-found view", async () => {
@@ -296,4 +349,37 @@ test("7. an employee outside the enquiry's scope gets the not-found view", async
   await expect(page.getByText(NOT_FOUND)).toBeVisible();
   await expect(page.getByText(CUSTOMER_NAME)).toHaveCount(0);
   await expectBrowserStorageEmpty(page);
+});
+
+test("8. archived enquiry and archived customer refuse writes", async () => {
+  const page = sales.page as Page;
+  const archived = await api(ownerPage, "POST", `/enquiries/${secondEnquiryId}/archive`, {
+    reason: "E2E archive check",
+  });
+  expect(archived.status()).toBe(200);
+  const version = ((await archived.json()) as { version: number }).version;
+
+  const edit = await api(page, "PATCH", `/enquiries/${secondEnquiryId}`, {
+    expectedVersion: version,
+    requirements: "Too late",
+  });
+  expect(edit.status()).toBe(422);
+  expect(JSON.stringify(await edit.json())).toContain("enquiry_archived");
+  await page.goto(`/sales/enquiries/${secondEnquiryId}`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Enquiry for ${CUSTOMER_NAME}` }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
+
+  const archivedCustomer = await api(ownerPage, "POST", `/customers/${customerId}/archive`, {
+    reason: "E2E archive check",
+  });
+  expect(archivedCustomer.status()).toBe(200);
+  const create = await api(page, "POST", "/enquiries", {
+    customerId,
+    destinations: ["Ooty"],
+    adults: 1,
+  });
+  expect(create.status()).toBe(422);
+  expect(JSON.stringify(await create.json())).toContain("customer_archived");
 });
