@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AUDIT_ACTIONS, AUDIT_CATEGORIES } from "./admin.js";
 import { PERMISSION_KEYS } from "./permissions.js";
 import {
   SUPPLIER_CATEGORIES,
@@ -42,8 +43,8 @@ describe("supplier families (D-027)", () => {
     for (const r of SUPPLIER_ROUTES) {
       expect(PERMISSION_KEYS).toContain(r.permission);
       const family = SUPPLIER_FAMILIES.find((f) => r.path.startsWith(SUPPLIER_FAMILY_BASE[f]));
-      expect(family).toBeDefined();
-      expect(r.permission.startsWith(`${SUPPLIER_FAMILY_MODULE[family!]}.`)).toBe(true);
+      if (family === undefined) throw new Error(`No family for ${r.path}`);
+      expect(r.permission.startsWith(`${SUPPLIER_FAMILY_MODULE[family]}.`)).toBe(true);
     }
     const keys = SUPPLIER_ROUTES.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length);
@@ -148,5 +149,22 @@ describe("views", () => {
     const q = supplierListQuerySchema.parse({});
     expect(q).toMatchObject({ page: 1, includeArchived: false, sort: "name" });
     expect(supplierListQuerySchema.parse({ includeArchived: "true" }).includeArchived).toBe(true);
+  });
+});
+
+describe("supplier audit actions", () => {
+  it("are registered under the suppliers category", () => {
+    expect(AUDIT_CATEGORIES).toContain("suppliers");
+    const registry = AUDIT_ACTIONS as Record<string, { category: string; module: string | null }>;
+    for (const action of [
+      "SUPPLIER_CREATED",
+      "SUPPLIER_UPDATED",
+      "SUPPLIER_ARCHIVED",
+      "SUPPLIER_RESTORED",
+      "SUPPLIER_GST_VERIFIED",
+      "SUPPLIER_GST_UNVERIFIED",
+    ]) {
+      expect(registry[action]).toEqual({ category: "suppliers", module: "suppliers" });
+    }
   });
 });

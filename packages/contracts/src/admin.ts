@@ -281,6 +281,7 @@ export const AUDIT_CATEGORIES = [
   "tax",
   "finance",
   "customers",
+  "suppliers",
   "system",
 ] as const;
 export const auditCategorySchema = z.enum(AUDIT_CATEGORIES);
@@ -346,6 +347,13 @@ export const AUDIT_ACTIONS = {
   ENQUIRY_OWNER_CHANGED: { category: "customers", module: "enquiries" },
   ENQUIRY_ARCHIVED: { category: "customers", module: "enquiries" },
   ENQUIRY_RESTORED: { category: "customers", module: "enquiries" },
+  // SUP-1 (D-073). Module "suppliers" for every family: the audit module is a filter only.
+  SUPPLIER_CREATED: { category: "suppliers", module: "suppliers" },
+  SUPPLIER_UPDATED: { category: "suppliers", module: "suppliers" },
+  SUPPLIER_ARCHIVED: { category: "suppliers", module: "suppliers" },
+  SUPPLIER_RESTORED: { category: "suppliers", module: "suppliers" },
+  SUPPLIER_GST_VERIFIED: { category: "suppliers", module: "suppliers" },
+  SUPPLIER_GST_UNVERIFIED: { category: "suppliers", module: "suppliers" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,
