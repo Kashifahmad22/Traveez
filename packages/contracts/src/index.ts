@@ -18,3 +18,4 @@ export * from "./customers.js";
 export * from "./timeline.js";
 export * from "./crm.js";
 export * from "./enquiries.js";
+export * from "./suppliers.js";
