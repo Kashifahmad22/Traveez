@@ -6,24 +6,21 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { formatDateTime } from "@/lib/format-date";
-import { crmApi } from "../../api/crm-api";
 import { CrmSection } from "../crm-section";
-import { crmKeys } from "../crm-query-keys";
 import { useCursorList } from "../use-cursor-list";
 import { NoteForm } from "./note-form";
+import type { NotesSource } from "./notes-source";
 
 /**
  * Notes on one customer (CRM-3). The server filters PRIVATE notes the caller may not see; the list is
  * rendered as received. Only the author gets an edit control (allowedActions); there is no delete.
  */
-export function NotesSection({ customerId }: { customerId: string }) {
+export function NotesSection({ source }: { source: NotesSource }) {
   const user = useAuthenticatedUser();
   const canCreate = hasPermission(user, permissionKey("crm", "create"));
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>();
-  const { query, items } = useCursorList(crmKeys.notes(customerId), (cursor, signal) =>
-    crmApi.listNotes(customerId, cursor, signal),
-  );
+  const { query, items } = useCursorList(source.queryKey, source.list);
 
   let body;
   if (query.isPending) {
@@ -40,7 +37,7 @@ export function NotesSection({ customerId }: { customerId: string }) {
             <li key={note.id} className="rounded-md border border-border bg-surface p-3">
               {editingId === note.id ? (
                 <NoteForm
-                  customerId={customerId}
+                  source={source}
                   note={note}
                   onDone={() => setEditingId(undefined)}
                   onCancel={() => setEditingId(undefined)}
@@ -72,7 +69,7 @@ export function NotesSection({ customerId }: { customerId: string }) {
 
   return (
     <CrmSection
-      id="customer-notes"
+      id={source.sectionId}
       title="Notes"
       action={
         canCreate && !adding ? (
@@ -84,7 +81,7 @@ export function NotesSection({ customerId }: { customerId: string }) {
     >
       {adding ? (
         <NoteForm
-          customerId={customerId}
+          source={source}
           onDone={() => setAdding(false)}
           onCancel={() => setAdding(false)}
         />

@@ -106,7 +106,7 @@ export function InteractionForm({
     } catch (error) {
       const unmatched =
         error instanceof ApiError ? applyFieldIssues(error.fieldErrors, FIELDS, setError) : [];
-      setFormError(unmatched[0] ?? crmSaveMessage(error));
+      setFormError(crmSaveMessage(error, undefined, unmatched[0]));
     }
   });
 

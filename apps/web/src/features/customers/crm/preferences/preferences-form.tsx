@@ -136,7 +136,7 @@ export function PreferencesForm({
       }
       const unmatched =
         error instanceof ApiError ? applyFieldIssues(error.fieldErrors, FIELDS, setError) : [];
-      setFormError(unmatched[0] ?? crmSaveMessage(error, PREFERENCES_CONFLICT_MESSAGE));
+      setFormError(crmSaveMessage(error, PREFERENCES_CONFLICT_MESSAGE, unmatched[0]));
     }
   });
 

@@ -1,4 +1,5 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
+import type { TimelineResult } from "@ghar/contracts";
 import { ApiErrorView } from "@/components/states/api-error-view";
 import { LoadingState } from "@/components/states/loading-state";
 import { Button } from "@/components/ui/button";
@@ -7,14 +8,29 @@ import { customersApi } from "../api/customers-api";
 import { customerKeys } from "../query-keys";
 import { describeTimelineItem } from "./timeline-describe";
 
+export type TimelineLoader = (
+  cursor: string | undefined,
+  signal: AbortSignal,
+) => Promise<TimelineResult>;
+
 /**
- * Customer 360 timeline (CRM-2-FE, D-068), newest first as the API orders it. Every item is already
- * filtered by the server for this caller; nothing is hidden, unhidden or recomputed here.
+ * Activity list for a record (customer 360 or enquiry), newest first as the API orders it. Every item is
+ * already filtered by the server for this caller; nothing is hidden, unhidden or recomputed here.
  */
-export function CustomerTimeline({ customerId, version }: { customerId: string; version: number }) {
+export function TimelineList({
+  headingId,
+  heading,
+  queryKey,
+  load,
+}: {
+  headingId: string;
+  heading: string;
+  queryKey: QueryKey;
+  load: TimelineLoader;
+}) {
   const timeline = useInfiniteQuery({
-    queryKey: customerKeys.timeline(customerId, version),
-    queryFn: ({ pageParam, signal }) => customersApi.timeline(customerId, pageParam, signal),
+    queryKey,
+    queryFn: ({ pageParam, signal }) => load(pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -61,11 +77,23 @@ export function CustomerTimeline({ customerId, version }: { customerId: string; 
   }
 
   return (
-    <section aria-labelledby="customer-activity-heading" className="space-y-3">
-      <h2 id="customer-activity-heading" className="text-lg font-semibold text-foreground">
-        Activity
+    <section aria-labelledby={headingId} className="space-y-3">
+      <h2 id={headingId} className="text-lg font-semibold text-foreground">
+        {heading}
       </h2>
       {body}
     </section>
+  );
+}
+
+/** Customer 360 timeline (CRM-2-FE, D-068). Version in the key: any change to the customer reloads it. */
+export function CustomerTimeline({ customerId, version }: { customerId: string; version: number }) {
+  return (
+    <TimelineList
+      headingId="customer-activity-heading"
+      heading="Activity"
+      queryKey={customerKeys.timeline(customerId, version)}
+      load={(cursor, signal) => customersApi.timeline(customerId, cursor, signal)}
+    />
   );
 }

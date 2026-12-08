@@ -18,12 +18,7 @@ import { crmApi } from "../../api/crm-api";
 import { applyFieldIssues, CrmField, fieldProps } from "../crm-field";
 import { GENDER_LABELS, RELATION_LABELS } from "../crm-labels";
 import { ApiError } from "@/lib/api/errors";
-import {
-  crmSaveMessage,
-  isTravellerLimit,
-  isVersionConflict,
-  RECORD_CONFLICT_MESSAGE,
-} from "../crm-messages";
+import { crmSaveMessage, isVersionConflict, RECORD_CONFLICT_MESSAGE } from "../crm-messages";
 import { crmKeys } from "../crm-query-keys";
 
 const FIELDS = ["name", "relation", "dob", "gender", "nationality"] as const;
@@ -147,7 +142,7 @@ export function TravellerForm({
       const unmatched =
         error instanceof ApiError ? applyFieldIssues(error.fieldErrors, FIELDS, setError) : [];
       // The traveller limit has its own copy; the server's sub-code text is not shown.
-      setFormError(!isTravellerLimit(error) && unmatched[0] ? unmatched[0] : crmSaveMessage(error));
+      setFormError(crmSaveMessage(error, undefined, unmatched[0]));
     }
   });
 

@@ -49,7 +49,7 @@ describe("customer mutation copy", () => {
     });
     expect(businessRuleCode(error)).toBe("customer_archived");
     expect(customerMutationMessage(error)).toBe(
-      "This customer is archived. Restore it before making changes.",
+      "This customer is archived. Restore the customer before making changes.",
     );
   });
 
