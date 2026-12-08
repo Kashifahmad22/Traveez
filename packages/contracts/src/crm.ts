@@ -323,7 +323,11 @@ export const updateNoteRequestSchema = z
   });
 export type UpdateNoteRequest = z.infer<typeof updateNoteRequestSchema>;
 
-/** CRM-4 adds an enquiry parent (`enquiryId`) to this view. */
+/**
+ * One note. Enquiry notes (CRM-4, D-072) use this same view: `customerId` is the enquiry's customer
+ * and the enquiry is implied by the route that listed them (`GET /enquiries/:id/notes`), so the view
+ * carries no `enquiryId`.
+ */
 export const noteSchema = z.strictObject({
   id: idSchema,
   customerId: idSchema,
