@@ -19,6 +19,7 @@
 import { z } from "zod";
 import { cursorQuerySchema, cursorResultSchema, idSchema, instantSchema } from "./common.js";
 import { CUSTOMER_TYPES, employeeRefSchema } from "./customers.js";
+import { enquiryStatusSchema } from "./enquiries.js";
 import type { Module, SensitivePermission } from "./permissions.js";
 
 // ---- Registry ------------------------------------------------------------------------------
@@ -166,19 +167,7 @@ export const CUSTOMER_TIMELINE_FIELDS = [
   "tags",
 ] as const;
 
-/** BUSINESS_WORKFLOWS §3. CRM-4-C moves this to enquiries.ts and re-exports it. */
-export const ENQUIRY_STATUSES = [
-  "NEW",
-  "CONTACTED",
-  "REQUIREMENTS_CAPTURED",
-  "ITINERARY_IN_PROGRESS",
-  "QUOTED",
-  "NEGOTIATION",
-  "WON",
-  "LOST",
-  "ON_HOLD",
-] as const;
-const enquiryStatusSchema = z.enum(ENQUIRY_STATUSES);
+// Enquiry statuses live in enquiries.ts (CRM-4-C, D-072).
 
 export const INTERACTION_CHANNELS = [
   "CALL",

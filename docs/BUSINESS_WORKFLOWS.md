@@ -18,8 +18,9 @@ Enquiry captured (customer found or created as PROSPECT) ──► assigned to s
 - Dedupe when the existing customer belongs to another employee: the lookup says "customer exists, owned by another team member" without revealing details, and offers "request access", which notifies the admin or owner.
 
 ## 3. Enquiry state machine
-`NEW → CONTACTED → REQUIREMENTS_CAPTURED → ITINERARY_IN_PROGRESS → QUOTED → NEGOTIATION → WON | LOST | ON_HOLD`
-- LOST needs a reason. WON is set when a booking is created from one of its quotations. QUOTED is set automatically on the first SENT quotation version.
+`NEW → CONTACTED → QUALIFIED → QUOTATION_IN_PROGRESS → QUOTATION_SENT → WON`, plus `LOST` from any open status (D-072, replaces the earlier nine-state list)
+- NEW may go straight to QUALIFIED; QUOTATION_SENT may go back to QUOTATION_IN_PROGRESS for a revision; LOST may be reopened to CONTACTED; WON is final.
+- LOST needs a reason code. Until the quotation and booking phases exist, QUOTATION_SENT and WON are set by hand; later, sharing the first quotation version sets QUOTATION_SENT and creating a booking sets WON.
 - Every transition and reassignment writes an ActivityEvent and AuditLog row (assignment history *(confirmed)*).
 
 ## 4. Itinerary *(confirmed capabilities)*
