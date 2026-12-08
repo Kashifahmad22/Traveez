@@ -44,5 +44,15 @@ export default defineConfig({
         ...(chromeChannel ? { channel: chromeChannel } : {}),
       },
     },
+    {
+      // CRM-4 enquiries. After `customers`, so the owner's authenticator steps never overlap.
+      name: "enquiries",
+      testMatch: /enquiries\.spec\.ts$/,
+      dependencies: ["customers"],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromeChannel ? { channel: chromeChannel } : {}),
+      },
+    },
   ],
 });

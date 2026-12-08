@@ -1,6 +1,7 @@
 import { GENERIC_ERROR_MESSAGE } from "@/components/states/error-state";
 import { mutationErrorMessage } from "@/features/admin/api-messages";
 import { ApiError } from "@/lib/api/errors";
+import { CUSTOMER_ARCHIVED_MESSAGE, hasBusinessRuleCode } from "@/features/customers/messages";
 
 /** 422 sub-code the API returns (as a field error with an empty path) when a customer is full. */
 export const TRAVELLER_LIMIT_CODE = "traveller_limit_reached";
@@ -24,10 +25,18 @@ export function isVersionConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409 && error.code === "VERSION_CONFLICT";
 }
 
-/** Message for a failed CRM save. Server text is only shown where the shared mapper allows it. */
-export function crmSaveMessage(error: unknown, conflictMessage = RECORD_CONFLICT_MESSAGE): string {
+/**
+ * Message for a failed CRM save. `unmatched` is the first server message that matched no form field; it is
+ * used only after the known business codes, so our fixed copy always wins over server text.
+ */
+export function crmSaveMessage(
+  error: unknown,
+  conflictMessage = RECORD_CONFLICT_MESSAGE,
+  unmatched?: string,
+): string {
   if (!(error instanceof ApiError)) return GENERIC_ERROR_MESSAGE;
   if (isTravellerLimit(error)) return TRAVELLER_LIMIT_MESSAGE;
+  if (hasBusinessRuleCode(error, "customer_archived")) return CUSTOMER_ARCHIVED_MESSAGE;
   if (isVersionConflict(error)) return conflictMessage;
-  return mutationErrorMessage(error);
+  return unmatched ?? mutationErrorMessage(error);
 }

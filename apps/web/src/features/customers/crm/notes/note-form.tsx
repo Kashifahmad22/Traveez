@@ -14,9 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/errors";
 import { crmApi } from "../../api/crm-api";
+import type { NotesSource } from "./notes-source";
 import { applyFieldIssues, CrmField, fieldProps } from "../crm-field";
 import { crmSaveMessage, NOTE_NOT_EDITABLE_MESSAGE } from "../crm-messages";
-import { crmKeys } from "../crm-query-keys";
 
 const FIELDS = ["body", "visibility"] as const;
 
@@ -70,12 +70,12 @@ function prepare(
  * Visibility is always an explicit choice. Nothing is inserted into the list locally: the list reloads.
  */
 export function NoteForm({
-  customerId,
+  source,
   note,
   onDone,
   onCancel,
 }: {
-  customerId: string;
+  source: NotesSource;
   note?: Note;
   onDone: () => void;
   onCancel: () => void;
@@ -92,11 +92,12 @@ export function NoteForm({
   const save = useMutation({
     mutationFn: (input: Save) =>
       input.kind === "create"
-        ? crmApi.createNote(customerId, input.body)
+        ? source.create(input.body)
         : crmApi.updateNote(input.noteId, input.body),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: crmKeys.notes(customerId) });
-      void queryClient.invalidateQueries({ queryKey: crmKeys.timelinePrefix(customerId) });
+      for (const queryKey of source.refresh) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
       onDone();
     },
   });
@@ -115,16 +116,16 @@ export function NoteForm({
       if (error instanceof ApiError && error.status === 404 && note) {
         // Not the author, or the note is no longer visible: refresh so the list matches the server.
         setFormError(NOTE_NOT_EDITABLE_MESSAGE);
-        void queryClient.invalidateQueries({ queryKey: crmKeys.notes(customerId) });
+        void queryClient.invalidateQueries({ queryKey: source.queryKey });
         return;
       }
       const unmatched =
         error instanceof ApiError ? applyFieldIssues(error.fieldErrors, FIELDS, setError) : [];
-      setFormError(unmatched[0] ?? crmSaveMessage(error));
+      setFormError(crmSaveMessage(error, undefined, unmatched[0]));
     }
   });
 
-  const base = note ? `note-${note.id}` : `note-new-${customerId}`;
+  const base = note ? `note-${note.id}` : `note-new-${source.sectionId}`;
   const bodyId = `${base}-body`;
   const groupName = `${base}-visibility`;
 

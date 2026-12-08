@@ -1,6 +1,11 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.8 (CRM-4, enquiries)
+- Enquiry screens are implemented as described in "Enquiries (CRM-4)" below (`apps/web/src/features/enquiries`). They call only the `ENQUIRY_ROUTES` endpoints and `GET /customers?q=`.
+- The CRM-3 notes section now takes a notes source, so the customer page and the enquiry page share it. The timeline list is shared the same way.
+- `customer_archived` (422) has one copy everywhere it can occur: "This customer is archived. Restore the customer before making changes."
 
 ## Changed in v0.7 (CRM-1, customers)
 - Customers screens, the lookup-before-create flow and access requests are implemented as described in "Customers (CRM-1)" below (`apps/web/src/features/customers`). Only the endpoints in `customers.ts` are called.
@@ -166,6 +171,16 @@ Screens: `/sales/customers` (list), `/sales/customers/new` (create), `/sales/cus
 - **Access requests.** Requester: status, decision note, cancel for PENDING only, "Open customer" once APPROVED (`customerId`). Reviewer: queue defaults to PENDING; approve with an optional note; reject requires a note of at least 5 characters. 422 `not_pending` and `requester_scope_insufficient` are explained.
 - **Rate limits.** 429 on lookup or request: "Too many lookups, try again in N minutes." (from `retryAfterSeconds`, rounded up, at least one minute).
 - No money, PAN or cost data appears in CRM-1.
+
+## Enquiries (CRM-4)
+Screens: `/sales/enquiries` (list, nav item Enquiries, `enquiries.view`), `/sales/enquiries/new` (create, `enquiries.create`; optional `?customerId=` fixes the customer), `/sales/enquiries/:id/edit` (edit, `enquiries.edit`), `/sales/enquiries/:id` (detail). The customer page has an Enquiries section (`enquiries.view`) with "New enquiry".
+
+- **List.** Search (customer name, phone or destination, debounced), status, priority, include archived, sort; the URL holds the state. The count is the server's `total`. Loading, empty, filtered-empty, error with Retry, contract-invalid responses shown as errors. The owner filter is not built yet (no owner picker fits a list filter without `enquiries.assign`).
+- **Create and edit.** Sections: customer (picker over `GET /customers?q=`, or read-only when fixed), trip (destinations as chips, 1 to 10; trip type; starting city; dates; flexible dates; nights), travellers (adults, children as a count with one age per child, infants), requirements, budget, source and priority, internal remarks. Nights are read-only and derived when both dates are set. The budget is typed in rupees and sent as a paise string. Owner picker only with `enquiries.assign`, on create. Validation runs through the contract schemas; server field errors land on their fields.
+- **Detail.** Customer summary (link to the customer only with `customers.view`), trip summary, requirements and remarks. Status: only `ENQUIRY_TRANSITIONS` targets are offered; LOST needs a reason. Priority. Reassign (candidates from `transfer-candidates`, reason at least 5 characters) when `allowedActions` has `transfer_owner`. Edit, archive and restore follow `allowedActions`. Notes (CRM-3 section, enquiry endpoints) and the activity list.
+- **Activity.** `enquiry.created`, `enquiry.updated`, `enquiry.status_changed` and `enquiry.owner_changed` are described in words, with status and lost-reason labels and owner names. No values are shown beyond those.
+- **Errors.** 409 `VERSION_CONFLICT`: "This enquiry was changed by someone else. Reload the latest version and try again." 422 `customer_archived` (shared copy above), `enquiry_archived`, `invalid_transition` and `already_archived` / `not_archived` have their own copy. A 404 is "Not found or no access." The UI never shows the server's text for these codes.
+- **Permissions.** Buttons follow `hasPermission` and `allowedActions`. This is cosmetic; the API decides.
 
 ## Access and error handling (UX rules)
 - Nav groups and feature buttons follow `GET /me` grants and entity `allowedActions`. Client checks are cosmetic; the API enforces.

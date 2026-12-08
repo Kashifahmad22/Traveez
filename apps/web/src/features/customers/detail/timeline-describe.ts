@@ -5,6 +5,12 @@ import type {
   TimelineItem,
 } from "@ghar/contracts";
 import { TYPE_LABELS } from "../labels";
+import {
+  ENQUIRY_FIELD_LABELS,
+  isLostReason,
+  LOST_REASON_LABELS,
+  STATUS_LABELS,
+} from "@/features/enquiries/labels";
 
 type CustomerTimelineField = (typeof CUSTOMER_TIMELINE_FIELDS)[number];
 
@@ -99,6 +105,24 @@ export function describeTimelineItem(item: TimelineItem): string {
       return item.data.excerpt ? `Added a note: ${item.data.excerpt}` : "Added a note";
     case "note.updated":
       return item.data.excerpt ? `Updated a note: ${item.data.excerpt}` : "Updated a note";
+    case "enquiry.created":
+      return `Created an enquiry (${STATUS_LABELS[item.data.status]})`;
+    case "enquiry.updated": {
+      const labels = item.data.changedFields.map(
+        (field) => ENQUIRY_FIELD_LABELS[field] ?? "details",
+      );
+      return `Updated the enquiry: ${joinWords([...new Set(labels)])}`;
+    }
+    case "enquiry.status_changed": {
+      const reason = isLostReason(item.data.reason)
+        ? ` (${LOST_REASON_LABELS[item.data.reason]})`
+        : "";
+      return `Changed the enquiry status from ${STATUS_LABELS[item.data.from]} to ${STATUS_LABELS[item.data.to]}${reason}`;
+    }
+    case "enquiry.owner_changed":
+      return item.data.from
+        ? `Changed the enquiry owner from ${item.data.from.name} to ${item.data.to.name}`
+        : `Made ${item.data.to.name} the enquiry owner`;
     default:
       return "Activity recorded";
   }

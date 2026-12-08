@@ -158,9 +158,15 @@ describe("navigation", () => {
     expect(await screen.findByText(NOT_FOUND)).toBeInTheDocument();
   });
 
-  it("a gated placeholder renders for a user who holds the key", async () => {
+  it("a gated screen renders for a user who holds the key", async () => {
     me(() => HttpResponse.json(makeGrantedUser(["enquiries.view"])));
+    server.use(
+      http.get(`${API}/enquiries`, () =>
+        HttpResponse.json({ items: [], page: 1, pageSize: 25, total: 0 }),
+      ),
+    );
     renderApp("/sales/enquiries");
-    expect(await screen.findByText("Enquiries — coming in a later phase.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Enquiries" })).toBeInTheDocument();
+    expect(await screen.findByText("No enquiries yet.")).toBeInTheDocument();
   });
 });

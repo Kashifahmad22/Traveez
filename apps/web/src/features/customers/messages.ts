@@ -2,6 +2,10 @@ import { GENERIC_ERROR_MESSAGE } from "@/components/states/error-state";
 import { mutationErrorMessage } from "@/features/admin/api-messages";
 import { ApiError } from "@/lib/api/errors";
 
+/** Shown wherever a customer-archived 422 can come back (customer, CRM-3 and CRM-4 writes). */
+export const CUSTOMER_ARCHIVED_MESSAGE =
+  "This customer is archived. Restore the customer before making changes.";
+
 export const VERSION_CONFLICT_MESSAGE =
   "This customer was changed by someone else while you were editing. Your changes were not saved.";
 
@@ -9,7 +13,7 @@ export const VERSION_CONFLICT_MESSAGE =
 const BUSINESS_MESSAGES: Readonly<Record<string, string>> = {
   already_archived: "This customer is already archived.",
   not_archived: "This customer is not archived.",
-  customer_archived: "This customer is archived. Restore it before making changes.",
+  customer_archived: CUSTOMER_ARCHIVED_MESSAGE,
   not_pending: "This request has already been decided or cancelled.",
   requester_scope_insufficient:
     "The requester's customer view access does not allow this. Give them customer view access at assigned scope or wider, then try again.",
@@ -20,6 +24,15 @@ export function rateLimitMessage(error: ApiError): string {
   if (error.retryAfterSeconds === undefined) return "Too many lookups. Try again later.";
   const minutes = Math.max(1, Math.ceil(error.retryAfterSeconds / 60));
   return `Too many lookups, try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+}
+
+/** True when the API answered with this 422 sub-code (fieldErrors with an empty path). */
+export function hasBusinessRuleCode(error: unknown, code: string): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 422 &&
+    error.fieldErrors.some((f) => f.code === code)
+  );
 }
 
 /** The 422 sub-code this error carries, if it is one the customer screens explain. */
