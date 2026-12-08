@@ -26,9 +26,12 @@ function principal(over: Partial<Principal> = {}): Principal {
 const all = [...WRITABLE_EVENT_TYPES].sort();
 
 describe("timeline SQL visibility lists", () => {
-  it("customers.view without the payments key: CRM-2-BE types, NORMAL only", () => {
+  it("customers.view alone: customers-module types only, NORMAL only", () => {
     const v = sqlVisibility(timelineViewerOf(principal()));
-    expect([...v.types].sort()).toEqual(all);
+    // crm-module types (interactions, notes) need crm.view; the policy refuses them without it.
+    expect([...v.types].sort()).toEqual(
+      all.filter((t) => !t.startsWith("note.") && t !== "interaction.logged"),
+    );
     expect(v.sensitivities).toEqual(["NORMAL"]);
   });
 

@@ -575,12 +575,12 @@ describe("GET /customers/:id/timeline: visibility filtered before pagination", (
       "0193a9f2-6c1e-7b3a-9f00-000000000a02",
     ])
       normal.push(await insertEvent(P, same, { id }));
-    // Types CRM-2-BE does not produce: their facts (module, current private audience, related
-    // scope) cannot be computed yet, so they are never served (fail closed), owner included.
+    // Rows whose facts cannot be computed are never served (fail closed), owner included: a type no
+    // task produces yet, and a note.created whose note does not exist (no current record, no facts).
     foreignType.push(
       await insertEvent(P, at(m++), {
         type: "note.created",
-        payload: { noteId: randomUUID(), visibility: "PRIVATE", excerpt: "secret" },
+        payload: { noteId: randomUUID() },
       }),
       await insertEvent(P, at(m++), { type: "payment.recorded" }),
     );

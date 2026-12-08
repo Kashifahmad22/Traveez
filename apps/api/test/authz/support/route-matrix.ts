@@ -26,7 +26,9 @@ export type IdKind =
   | "taxRule"
   | "gstRegistration"
   | "customer"
-  | "accessRequest";
+  | "accessRequest"
+  | "traveller"
+  | "note";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -321,6 +323,49 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/customer-access-requests/:id/reject", P("customers.assign"), {
     idKind: "accessRequest",
     body: () => ({ note: reason }),
+  }),
+
+  // ---- CRM-3: travellers, preferences, interactions, notes (D-070) ----
+  route("GET", "/customers/:id/travellers", P("customers.view"), { idKind: "customer" }),
+  route("POST", "/customers/:id/travellers", P("customers.edit"), {
+    idKind: "customer",
+    body: () => ({ name: "Matrix traveller", relation: "SELF" }),
+  }),
+  route("PATCH", "/travellers/:id", P("customers.edit"), {
+    idKind: "traveller",
+    body: () => ({ expectedVersion: 1, name: "Matrix traveller edit" }),
+  }),
+  route("POST", "/travellers/:id/archive", P("customers.edit"), {
+    idKind: "traveller",
+    body: () => ({ expectedVersion: 1 }),
+  }),
+  route("POST", "/travellers/:id/restore", P("customers.edit"), {
+    idKind: "traveller",
+    body: () => ({ expectedVersion: 1 }),
+  }),
+  route("GET", "/customers/:id/preferences", P("customers.view"), { idKind: "customer" }),
+  route("PUT", "/customers/:id/preferences", P("customers.edit"), {
+    idKind: "customer",
+    body: () => ({ expectedVersion: 0, mealPlan: "CP" }),
+  }),
+  route("GET", "/customers/:id/interactions", P("crm.view"), { idKind: "customer" }),
+  route("POST", "/customers/:id/interactions", P("crm.create"), {
+    idKind: "customer",
+    body: () => ({
+      channel: "CALL",
+      direction: "OUTBOUND",
+      summary: "Matrix call",
+      occurredAt: "2026-01-01T10:00:00.000Z",
+    }),
+  }),
+  route("GET", "/customers/:id/notes", P("crm.view"), { idKind: "customer" }),
+  route("POST", "/customers/:id/notes", P("crm.create"), {
+    idKind: "customer",
+    body: () => ({ body: "Matrix note", visibility: "RECORD" }),
+  }),
+  route("PATCH", "/notes/:id", P("crm.edit"), {
+    idKind: "note",
+    body: () => ({ expectedVersion: 1, body: "Matrix note edit" }),
   }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----

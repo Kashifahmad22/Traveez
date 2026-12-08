@@ -67,6 +67,10 @@ export interface OrgRecords {
   requester: Person;
   /** A PENDING access request by `requester` for `customer`. */
   accessRequest: string;
+  /** A traveller of `customer`, added through POST /customers/{id}/travellers (CRM-3). */
+  traveller: string;
+  /** A RECORD note on `customer` written by the owner, through POST /customers/{id}/notes (CRM-3). */
+  note: string;
 }
 
 export interface World {
@@ -239,6 +243,18 @@ async function buildRecords(
     "SALES",
     [g("customers", "view", "assigned"), g("customers", "create", "own")],
   );
+  const trv = await owner.post(`/api/v1/customers/${cust.body.id as string}/travellers`, {
+    name: `Traveller ${tag}`,
+    relation: "SELF",
+  });
+  if (trv.status !== 201)
+    throw new Error(`traveller create failed: ${trv.status} ${JSON.stringify(trv.body)}`);
+  const nte = await owner.post(`/api/v1/customers/${cust.body.id as string}/notes`, {
+    body: `Note ${tag}`,
+    visibility: "RECORD",
+  });
+  if (nte.status !== 201)
+    throw new Error(`note create failed: ${nte.status} ${JSON.stringify(nte.body)}`);
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -266,6 +282,8 @@ async function buildRecords(
     customer: cust.body.id as string,
     requester,
     accessRequest: areq.body.id as string,
+    traveller: trv.body.id as string,
+    note: nte.body.id as string,
   };
 }
 
