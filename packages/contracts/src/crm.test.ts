@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   CRM_ACTIVITY_PAYLOADS,
+  CRM_BUSINESS_RULE_CODES,
+  CRM_VALIDATION_CODES,
+  MAX_TRAVELLERS_PER_CUSTOMER,
   CRM_ROUTES,
   PREFERENCE_SECTIONS,
   createInteractionRequestSchema,
@@ -365,5 +368,27 @@ describe("routes (D-070 permission matrix)", () => {
   it("list each method and path once", () => {
     const ids = CRM_ROUTES.map((r) => `${r.method} ${r.path}`);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("CRM-3 limits and error codes (D-070 follow-up)", () => {
+  it("caps active travellers per customer at 50", () => {
+    expect(MAX_TRAVELLERS_PER_CUSTOMER).toBe(50);
+  });
+
+  it("lists the 422 business-rule codes, including the limit and archived-customer refusals", () => {
+    expect([...CRM_BUSINESS_RULE_CODES].sort()).toEqual(
+      [
+        "already_archived",
+        "customer_archived",
+        "not_archived",
+        "traveller_archived",
+        "traveller_limit_reached",
+      ].sort(),
+    );
+  });
+
+  it("lists the 400 field codes the server adds beyond schema validation", () => {
+    expect([...CRM_VALIDATION_CODES].sort()).toEqual(["in_future", "invalid_cursor"]);
   });
 });
