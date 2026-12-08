@@ -745,6 +745,68 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(JSON.stringify(enquiryRows)).not.toContain("Audit enquiry note text");
   });
 
+  it("SUP-1: supplier directory in all three families, one audit row per change, no notes text", async () => {
+    const o = () => w.ownerA;
+    const families = [
+      { base: "/api/v1/hotel-suppliers", category: "HOTEL" },
+      { base: "/api/v1/transport/vendors", category: "TRANSPORT" },
+      { base: "/api/v1/suppliers", category: "ACTIVITY" },
+    ] as const;
+    for (const f of families) {
+      const rel = f.base.slice("/api/v1".length);
+      const created = await audited(
+        `POST ${rel}`,
+        () =>
+          send(o(), "post", f.base, {
+            category: f.category,
+            name: "Audit supplier",
+            phone: randomMobile(),
+            notes: "Audit supplier note text",
+          }),
+        [{ action: "SUPPLIER_CREATED" }],
+      );
+      const id = created.body.id as string;
+      await audited(
+        `PATCH ${rel}/:id`,
+        () => send(o(), "patch", `${f.base}/${id}`, { expectedVersion: 1, name: "Audit renamed" }),
+        [{ action: "SUPPLIER_UPDATED", entityId: id }],
+      );
+      await audited(
+        `POST ${rel}/:id/archive`,
+        () => send(o(), "post", `${f.base}/${id}/archive`, { reason }),
+        [{ action: "SUPPLIER_ARCHIVED", entityId: id }],
+      );
+      await audited(
+        `POST ${rel}/:id/restore`,
+        () => send(o(), "post", `${f.base}/${id}/restore`, { reason }),
+        [{ action: "SUPPLIER_RESTORED", entityId: id }],
+      );
+      const registered = await send(o(), "post", f.base, {
+        category: f.category,
+        name: "Audit registered",
+        gstStatus: "REGISTERED",
+        gstin: "27AAAAA0000A1Z5",
+        gstStateCode: "27",
+      });
+      const R = registered.body.id as string;
+      await audited(
+        `POST ${rel}/:id/gst-verification`,
+        () =>
+          send(o(), "post", `${f.base}/${R}/gst-verification`, {
+            expectedVersion: 1,
+            verified: true,
+            reason,
+          }),
+        [{ action: "SUPPLIER_GST_VERIFIED", entityId: R }],
+      );
+    }
+    const supplierRows = await w.prisma.auditLog.findMany({
+      where: { entityType: "Supplier", organizationId: w.A.organizationId },
+    });
+    expect(supplierRows.length).toBeGreaterThan(0);
+    expect(JSON.stringify(supplierRows)).not.toContain("Audit supplier note text");
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

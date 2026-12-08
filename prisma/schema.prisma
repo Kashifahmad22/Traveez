@@ -164,6 +164,7 @@ model Organization {
   interactions         Interaction[]
   notes                Note[]
   enquiries            Enquiry[]
+  suppliers            Supplier[]
 }
 
 // ---------------------------------------------------------------------------
@@ -285,6 +286,7 @@ model Department {
   primaryEmployees Employee[]             @relation("PrimaryDepartment")
   customers        Customer[]
   enquiries        Enquiry[]
+  suppliers        Supplier[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code])
@@ -330,6 +332,9 @@ model Employee {
   notesAuthored         Note[]                        @relation("NoteAuthor")
   enquiriesOwned        Enquiry[]                     @relation("EnquiryOwner")
   enquiriesCreated      Enquiry[]                     @relation("EnquiryCreatedBy")
+  suppliersOwned        Supplier[]                    @relation("SupplierOwner")
+  suppliersCreated      Supplier[]                    @relation("SupplierCreatedBy")
+  suppliersVerified     Supplier[]                    @relation("SupplierGstVerifiedBy")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -1130,4 +1135,83 @@ model Enquiry {
   @@index([organizationId, status])
   @@index([organizationId, travelStart])
   @@index([customerId])
+}
+
+// ---------------------------------------------------------------------------
+// Supplier directory (SUP-1, D-027, D-056, D-073). Holds no rates, costs, bank or payment data.
+// Category isolation is by query (family categories); the CHECK constraints in migration
+// 20261209000000_sup1_suppliers hold the GST rules for every writer.
+// ---------------------------------------------------------------------------
+
+enum SupplierCategory {
+  HOTEL
+  TRANSPORT
+  ACTIVITY
+  DMC
+  GUIDE
+  VISA
+  INSURANCE
+  OTHER
+}
+
+enum SupplierGstStatus {
+  REGISTERED
+  UNREGISTERED
+  UNKNOWN
+}
+
+enum GstVerification {
+  UNVERIFIED
+  VERIFIED
+}
+
+/// A supplier of the agency (hotel, vehicle operator, activity, DMC, guide, visa, insurance, other).
+/// The GST registration (gstStatus, gstin, gstStateCode) is entered data until an M.approve holder
+/// verifies it; any change to the registration resets the verification.
+model Supplier {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  organizationId  String            @db.Uuid
+  category        SupplierCategory
+  name            String
+  legalName       String?
+  contactName     String?
+  phoneE164       String?
+  whatsappE164    String?
+  email           String?
+  city            String?
+  /// Location state (address), 2-digit GST state code; never used for tax.
+  stateCode       String?           @db.Char(2)
+  /// ISO 3166-1 alpha-2.
+  country         String            @default("IN") @db.Char(2)
+  gstStatus       SupplierGstStatus @default(UNKNOWN)
+  /// 15-character GSTIN; only for REGISTERED suppliers (CHECK-enforced).
+  gstin           String?           @db.Char(15)
+  /// State of the GST registration (= the GSTIN's first two digits); only for REGISTERED suppliers.
+  gstStateCode    String?           @db.Char(2)
+  gstVerification GstVerification   @default(UNVERIFIED)
+  gstVerifiedAt   DateTime?         @db.Timestamptz(3)
+  gstVerifiedById String?           @db.Uuid
+  notes           String?
+  ownerId         String            @db.Uuid
+  createdById     String            @db.Uuid
+  /// The owner's primary department at creation (D-064 pattern; the supplier does not follow transfers in SUP-1).
+  departmentId    String?           @db.Uuid
+  archivedAt      DateTime?         @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version         Int               @default(1)
+  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @db.Timestamptz(3)
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  owner         Employee     @relation("SupplierOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy     Employee     @relation("SupplierCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  gstVerifiedBy Employee?    @relation("SupplierGstVerifiedBy", fields: [gstVerifiedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department    Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, category, name])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, createdById])
+  @@index([organizationId, departmentId])
+  @@index([organizationId, updatedAt(sort: Desc)])
 }

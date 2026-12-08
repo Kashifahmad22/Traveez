@@ -48,7 +48,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 ## 4. Catalog (hotels, transport, suppliers)
 - **Destination**: `name`, `type` (COUNTRY | STATE | CITY | AREA), `parentId`, `countryCode`, `isDomestic`
-- **Supplier** (scoped): `category` (HOTEL | TRANSPORT | ACTIVITY | DMC | GUIDE | VISA | INSURANCE | OTHER), `name`, `legalName`, `gstin?`, `stateCode?`, `country`, `currency`, `taxProfile JSON`, `paymentTerms`
+- **Supplier** (scoped; as built in SUP-1-BE, see *As implemented*): `category` (HOTEL | TRANSPORT | ACTIVITY | DMC | GUIDE | VISA | INSURANCE | OTHER), `name`, `legalName`, `gstin?`, `stateCode?`, `country`. Rates, currency, bank and payment terms are not part of the directory (later tasks, under their own sensitive keys).
 - **SupplierContact**: `supplierId`, `name`, `role`, `phone`, `email`, `whatsapp`
 - **SupplierBankAccount**: `supplierId`, `accountNumberEnc`, `ifsc`/`swift`, `upiId` (needs `sensitive.supplier_payments`)
 - **SupplierContract**: `supplierId`, `validFrom`, `validTo`, `documentId?`, `notes`, `status`
@@ -126,7 +126,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 The logical model above is unchanged. This section records what exists in `prisma/schema.prisma` and the eight migrations under `prisma/migrations`, and where it differs from the logical model.
 
-**28 tables exist** (everything else above is not built yet):
+**29 tables exist** (everything else above is not built yet):
 
 | Area | Tables | Migration |
 | --- | --- | --- |
@@ -138,6 +138,7 @@ The logical model above is unchanged. This section records what exists in `prism
 | Customer 360 timeline (CRM-2-BE) | ActivityEvent | `20261207000100_activity_events` |
 | Travellers, preferences, interactions, notes (CRM-3-BE) | Traveller, CustomerPreferences, Interaction, Note | `20261208000000_crm3_travellers_preferences_notes` |
 | Enquiries (CRM-4-BE) | Enquiry (Note and ActivityEvent gain `enquiryId`) | `20261208000100_crm4_enquiries` |
+| Supplier directory (SUP-1-BE, D-027, D-056, D-073) | Supplier (enums SupplierCategory, SupplierGstStatus, GstVerification) | `20261209000000_sup1_suppliers` |
 
 **Integrity rules enforced by hand-written triggers** (Prisma cannot model them):
 - AuditLog is append-only (no UPDATE, DELETE or TRUNCATE); the organisation owner must belong to that organisation (`…000100_integrity_triggers`).
@@ -148,6 +149,7 @@ The logical model above is unchanged. This section records what exists in `prism
 - The manager hierarchy cannot contain a cycle, checked under a per-organisation lock (`…000200_manager_hierarchy`, D-051).
 - ExchangeRate is append-only; an APPROVED TaxRule is immutable except retirement and must carry the recorded CA approval; approved ranges of one code never overlap; production invoicing cannot be switched on (`…000400_pricing_integrity`, D-054).
 - Customers are permanent: DELETE and TRUNCATE on `Customer` are blocked by triggers (archive instead); the phone, access-request and version CHECKs above are enforced by the database (`…crm_customers`, D-065).
+- Supplier (SUP-1-BE, D-027, D-056): `version >= 1`; `name` not blank; `stateCode`, `gstStateCode` are 2 digits; `gstin` matches the GSTIN format. GST registration: `gstin` and `gstStateCode` are NULL unless `gstStatus` is REGISTERED, and for REGISTERED both are set and `left(gstin, 2) = gstStateCode`. Verification: a VERIFIED record is REGISTERED with `gstVerifiedAt` and `gstVerifiedById` set; an UNVERIFIED record has neither (`20261209000000_sup1_suppliers`). Composite foreign keys `(ownerId, organizationId)`, `(createdById, organizationId)`, `(gstVerifiedById, organizationId)` and `(departmentId, organizationId)`. The table holds no rates, costs, bank or payment columns. Only the API changes a row, and it does so under `SELECT … FOR UPDATE`.
 - GstRegistration rows are history (no delete, no rewrite, an open period ends once) and default periods never overlap, checked under a per-organisation lock (`…000500_gst_registration_periods`, D-055).
 
 **Differences from the logical model:**
