@@ -28,7 +28,8 @@ export type IdKind =
   | "customer"
   | "accessRequest"
   | "traveller"
-  | "note";
+  | "note"
+  | "enquiry";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -38,6 +39,8 @@ export interface SampleRefs {
   otherDepartment: string;
   template: string;
   resourceId: string;
+  /** A customer of the caller's organisation (the enquiry sample customer). */
+  customer: string;
 }
 
 /**
@@ -366,6 +369,43 @@ export const ROUTES: readonly RouteSpec[] = [
   route("PATCH", "/notes/:id", P("crm.edit"), {
     idKind: "note",
     body: () => ({ expectedVersion: 1, body: "Matrix note edit" }),
+  }),
+
+  // ---- CRM-4-BE: enquiries, owner, timeline, enquiry notes (D-072) ----
+  route("GET", "/enquiries", P("enquiries.view")),
+  route("POST", "/enquiries", P("enquiries.create"), {
+    body: (r) => ({ customerId: r.customer, destinations: ["Goa"], adults: 2 }),
+  }),
+  route("GET", "/enquiries/owner-candidates", P("enquiries.assign")),
+  route("GET", "/enquiries/:id", P("enquiries.view"), { idKind: "enquiry" }),
+  route("PATCH", "/enquiries/:id", P("enquiries.edit"), {
+    idKind: "enquiry",
+    body: () => ({ expectedVersion: 1, adults: 3 }),
+  }),
+  route("POST", "/enquiries/:id/status", P("enquiries.edit"), {
+    idKind: "enquiry",
+    body: () => ({ expectedVersion: 1, to: "CONTACTED" }),
+  }),
+  route("POST", "/enquiries/:id/archive", P("enquiries.delete"), {
+    idKind: "enquiry",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/enquiries/:id/restore", P("enquiries.delete"), {
+    idKind: "enquiry",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/enquiries/:id/owner", P("enquiries.assign"), {
+    idKind: "enquiry",
+    body: (r) => ({ employeeId: r.employee, reason, expectedVersion: 1 }),
+  }),
+  route("GET", "/enquiries/:id/transfer-candidates", P("enquiries.assign"), {
+    idKind: "enquiry",
+  }),
+  route("GET", "/enquiries/:id/timeline", P("enquiries.view"), { idKind: "enquiry" }),
+  route("GET", "/enquiries/:id/notes", P("crm.view"), { idKind: "enquiry" }),
+  route("POST", "/enquiries/:id/notes", P("crm.create"), {
+    idKind: "enquiry",
+    body: () => ({ body: "Matrix enquiry note", visibility: "RECORD" }),
   }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----

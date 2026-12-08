@@ -673,6 +673,78 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     }
   });
 
+  it("CRM-4: enquiries, status, owner, archive and enquiry notes, one audit row per change", async () => {
+    const o = () => w.ownerA;
+    const customer = (
+      await o().post("/api/v1/customers", {
+        type: "INDIVIDUAL",
+        displayName: "Audit enquiry customer",
+        phone: randomMobile(),
+      })
+    ).body.id as string;
+    const created = await audited(
+      "POST /enquiries",
+      () =>
+        send(o(), "post", "/api/v1/enquiries", {
+          customerId: customer,
+          destinations: ["Kerala"],
+          adults: 2,
+        }),
+      [{ action: "ENQUIRY_CREATED" }],
+    );
+    const E = created.body.id as string;
+    await audited(
+      "PATCH /enquiries/:id",
+      () => send(o(), "patch", `/api/v1/enquiries/${E}`, { expectedVersion: 1, adults: 3 }),
+      [{ action: "ENQUIRY_UPDATED", entityId: E }],
+    );
+    await audited(
+      "POST /enquiries/:id/status",
+      () =>
+        send(o(), "post", `/api/v1/enquiries/${E}/status`, { expectedVersion: 2, to: "CONTACTED" }),
+      [{ action: "ENQUIRY_STATUS_CHANGED", entityId: E }],
+    );
+    const viewer = await createEmployee(w.prisma, w.A.organizationId, {
+      email: "enquiry-viewer@ghar-a.test",
+      name: "Enquiry Viewer",
+      departmentCode: "SALES",
+      grants: [g("enquiries", "view", "all")],
+    });
+    await audited(
+      "POST /enquiries/:id/owner",
+      () =>
+        send(o(), "post", `/api/v1/enquiries/${E}/owner`, {
+          employeeId: viewer.employeeId,
+          reason,
+          expectedVersion: 3,
+        }),
+      [{ action: "ENQUIRY_OWNER_CHANGED", entityId: E, diff: true }],
+    );
+    await audited(
+      "POST /enquiries/:id/archive",
+      () => send(o(), "post", `/api/v1/enquiries/${E}/archive`, { reason }),
+      [{ action: "ENQUIRY_ARCHIVED", entityId: E }],
+    );
+    await audited(
+      "POST /enquiries/:id/restore",
+      () => send(o(), "post", `/api/v1/enquiries/${E}/restore`, { reason }),
+      [{ action: "ENQUIRY_RESTORED", entityId: E }],
+    );
+    await audited(
+      "POST /enquiries/:id/notes",
+      () =>
+        send(o(), "post", `/api/v1/enquiries/${E}/notes`, {
+          body: "Audit enquiry note text",
+          visibility: "RECORD",
+        }),
+      [{ action: "NOTE_CREATED" }],
+    );
+    const enquiryRows = await w.prisma.auditLog.findMany({
+      where: { entityType: { in: ["Enquiry", "Note"] }, organizationId: w.A.organizationId },
+    });
+    expect(JSON.stringify(enquiryRows)).not.toContain("Audit enquiry note text");
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),
