@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { customerPage } from "../customer-fixtures";
+import { crmDefaultHandlers } from "./crm-handlers";
 
 export const API = "/api/v1";
 
@@ -20,5 +21,6 @@ export function customerDefaultHandlers() {
     http.get(`${API}/customers/:customerId/timeline`, () =>
       HttpResponse.json({ items: [], nextCursor: null }),
     ),
+    ...crmDefaultHandlers(),
   ];
 }
