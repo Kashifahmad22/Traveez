@@ -9,6 +9,7 @@ import {
   signInWithTotp,
   type OwnerState,
 } from "./support/session";
+import { timeStep } from "./support/totp";
 
 /**
  * CRM-4 enquiries journey against the real API and PostgreSQL (no mocks). Runs after the `customers`
@@ -118,7 +119,9 @@ async function grant(
 
 test.beforeAll(async ({ browser }) => {
   owner = loadOwnerState();
-  ownerStep = owner.lastUsedStep;
+  // The customers project signs the owner in last without saving its step, so treat the current
+  // step as used and wait for the next one (as customers.spec does).
+  ownerStep = timeStep();
   ownerContext = await browser.newContext();
   ownerPage = await ownerContext.newPage();
   await openSession(browser, sales);
@@ -169,8 +172,10 @@ test("0. the owner provisions the staff and the customer is created by sales", a
     { module: "customers", action: "view", scope: "own" },
     { module: "enquiries", action: "view", scope: "own" },
   ]);
+  // An enquiry owner must hold enquiries.view (D-072 owner eligibility).
   await grant(ownerPage, colleague.employeeId as string, [
     { module: "customers", action: "view", scope: "own" },
+    { module: "enquiries", action: "view", scope: "own" },
   ]);
   expect(await findEmployeeId(ownerPage, sales.email)).toBe(sales.employeeId);
 
