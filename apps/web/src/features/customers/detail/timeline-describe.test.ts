@@ -62,11 +62,75 @@ describe("describeTimelineItem", () => {
     for (const [i, text] of cases) expect(describeTimelineItem(i), i.type).toBe(text);
   });
 
-  it("types without a description yet show a neutral line and never their data", () => {
-    const note = item({
-      type: "note.created",
-      data: { noteId: REQ, visibility: "PRIVATE", excerpt: "secret excerpt" },
-    });
-    expect(describeTimelineItem(note)).toBe("Activity recorded");
+  it("describes every CRM-3 event type from its view only", () => {
+    const cases: [TimelineItem, string][] = [
+      [
+        item({
+          type: "customer.preferences_updated",
+          data: { changedSections: ["hotelCategory", "interests"] },
+        }),
+        "Updated preferences: hotel category and interests",
+      ],
+      [
+        item({ type: "customer.preferences_updated", data: { changedSections: ["dietary"] } }),
+        "Updated preferences: dietary needs",
+      ],
+      [
+        item({ type: "traveller.added", data: { travellerId: REQ, name: "Anaya Kapoor" } }),
+        "Added traveller Anaya Kapoor",
+      ],
+      [
+        item({ type: "traveller.updated", data: { travellerId: REQ, name: "Anaya Kapoor" } }),
+        "Updated traveller Anaya Kapoor",
+      ],
+      [
+        item({ type: "traveller.removed", data: { travellerId: REQ, name: "Anaya Kapoor" } }),
+        "Removed traveller Anaya Kapoor",
+      ],
+      [
+        item({
+          type: "interaction.logged",
+          data: {
+            interactionId: REQ,
+            channel: "WHATSAPP",
+            direction: "OUTBOUND",
+            summary: "Sent the itinerary",
+          },
+        }),
+        "Logged an outbound WhatsApp message: Sent the itinerary",
+      ],
+      [
+        item({
+          type: "interaction.logged",
+          data: { interactionId: REQ, channel: "CALL", direction: "INBOUND", summary: null },
+        }),
+        "Logged an inbound call",
+      ],
+      [
+        item({
+          type: "note.created",
+          data: { noteId: REQ, visibility: "PRIVATE", excerpt: "Budget is tight" },
+        }),
+        "Added a note: Budget is tight",
+      ],
+      [
+        item({
+          type: "note.updated",
+          data: { noteId: REQ, visibility: "RECORD", excerpt: "Prefers aisle seats" },
+        }),
+        "Updated a note: Prefers aisle seats",
+      ],
+    ];
+    for (const [i, text] of cases) expect(describeTimelineItem(i), i.type).toBe(text);
+  });
+
+  it("never prefixes a note excerpt with anything about visibility", () => {
+    const text = describeTimelineItem(
+      item({
+        type: "note.created",
+        data: { noteId: REQ, visibility: "PRIVATE", excerpt: "Hello" },
+      }),
+    );
+    expect(text).not.toMatch(/private|team|shared|visible/i);
   });
 });
