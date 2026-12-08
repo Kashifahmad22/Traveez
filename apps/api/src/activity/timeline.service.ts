@@ -1,5 +1,5 @@
 /**
- * GET /customers/:id/timeline (CRM-2-BE, D-068; orchestrator-owned visibility and pagination).
+ * GET /customers/:id/timeline (CRM-2-BE, D-068; CRM-3-BE facts D-070; orchestrator-owned).
  *
  * 1. The customer is loaded within the caller's customers.view scope (404 otherwise, like a
  *    missing, foreign or malformed id).
@@ -9,12 +9,13 @@
  * 3. `canSeeTimelineEvent` then re-checks every row (the final authority). Should it ever drop a
  *    row, the next rows are fetched, so a page still holds `limit` visible items unless none are
  *    left: a short page never hints at hidden events.
- * 4. Each row becomes its strict per-type view; employee names are read now (current names).
+ * 4. Facts and views come from the records' CURRENT state (D-070). A traveller or interaction must
+ *    still exist for its event to be served. A note's private audience is its author while the note
+ *    is PRIVATE now, so a note made PRIVATE later also hides its earlier events from non-authors.
+ * 5. Each row becomes its strict per-type view; employee names are read now (current names).
  *
- * Facts for the CRM-2-BE event types: the related record is the customer itself (already in scope)
- * and none of them can be private. Types produced later (notes, enquiries, tasks…) need their own
- * current-state facts (related-record scope, private audience); until their producers add them
- * here, rows of those types are never served, owner included (fail closed).
+ * Event types of CRM-4/5 are not readable yet: rows of those types are never served, owner
+ * included (fail closed until their producers add their facts here).
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
@@ -37,6 +38,7 @@ import { CustomerAccessService } from "../customers/customer-access.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import { STORED_PAYLOADS, WRITABLE_EVENT_TYPES, type WritableEventType } from "./activity-writer";
+import { excerptOf } from "./excerpt";
 
 const ROW_SELECT = {
   id: true,
@@ -49,7 +51,7 @@ const ROW_SELECT = {
 } satisfies Prisma.ActivityEventSelect;
 type EventRow = Prisma.ActivityEventGetPayload<{ select: typeof ROW_SELECT }>;
 
-/** Event types whose facts this service computes: the ones CRM-2-BE writes. */
+/** Event types whose facts this service computes: the ones CRM-2-BE and CRM-3-BE write. */
 const READABLE_TYPES: readonly WritableEventType[] = [...WRITABLE_EVENT_TYPES];
 const isReadable = (t: string): t is WritableEventType =>
   (READABLE_TYPES as readonly string[]).includes(t);
@@ -67,10 +69,62 @@ export function timelineViewerOf(p: Principal): TimelineViewer {
   };
 }
 
-/** Facts of one CRM-2-BE row: related record = the customer (in scope), never private. */
-function accessOf(row: { eventType: string; sensitivity: EventSensitivity }): TimelineEventAccess {
-  if (!isReadable(row.eventType)) throw new Error(`unreadable event type ${row.eventType}`);
-  const a = timelineAccessFor(row.eventType, { relatedVisible: true, privateTo: null });
+/** The record a CRM-3 event is about (its id is in the stored payload). */
+interface RecordRef {
+  kind: "traveller" | "interaction" | "note";
+  id: string;
+}
+
+function recordRefOf(r: EventRow): RecordRef | null {
+  const t = r.eventType as WritableEventType;
+  switch (t) {
+    case "traveller.added":
+    case "traveller.updated":
+    case "traveller.removed":
+      return { kind: "traveller", id: STORED_PAYLOADS[t].parse(r.payload).travellerId };
+    case "interaction.logged":
+      return { kind: "interaction", id: STORED_PAYLOADS[t].parse(r.payload).interactionId };
+    case "note.created":
+    case "note.updated":
+      return { kind: "note", id: STORED_PAYLOADS[t].parse(r.payload).noteId };
+    default:
+      return null;
+  }
+}
+
+/** The current-state records one page is computed from (this customer's rows only). */
+interface CurrentRecords {
+  travellers: ReadonlyMap<string, { name: string }>;
+  interactions: ReadonlyMap<string, { summary: string }>;
+  notes: ReadonlyMap<
+    string,
+    { body: string; visibility: "PRIVATE" | "RECORD"; authorId: string; updatedAt: Date }
+  >;
+}
+
+/** Facts of one row. CRM-2-BE rows: the related record is the customer (in scope), never private. */
+function accessOf(row: EventRow, current: CurrentRecords): TimelineEventAccess {
+  const t = row.eventType;
+  if (!isReadable(t)) throw new Error(`unreadable event type ${t}`);
+  const ref = recordRefOf(row);
+  let facts: { relatedVisible: boolean; privateTo: string[] | null } = {
+    relatedVisible: true,
+    privateTo: null,
+  };
+  if (ref?.kind === "traveller") {
+    facts = { relatedVisible: current.travellers.has(ref.id), privateTo: null };
+  } else if (ref?.kind === "interaction") {
+    facts = { relatedVisible: current.interactions.has(ref.id), privateTo: null };
+  } else if (ref?.kind === "note") {
+    const n = current.notes.get(ref.id);
+    // The note's audience as it is NOW (D-070): PRIVATE means its author only.
+    const privateNow = n !== undefined && n.visibility === "PRIVATE";
+    facts = {
+      relatedVisible: n !== undefined,
+      privateTo: privateNow ? [n.authorId] : null,
+    };
+  }
+  const a = timelineAccessFor(t, facts);
   return { ...a, sensitivity: stricter(a.sensitivity, row.sensitivity) };
 }
 
@@ -115,7 +169,7 @@ export class TimelineService {
     if (types.length === 0 || sensitivities.length === 0) return { items: [], nextCursor: null };
 
     const want = q.limit + 1; // one extra visible row tells whether another page exists
-    const visible: EventRow[] = [];
+    const visible: { row: EventRow; current: CurrentRecords }[] = [];
     let after: TimelineKey | null = q.cursor ? decodeTimelineCursor(q.cursor) : null;
     for (;;) {
       const take = want - visible.length;
@@ -131,7 +185,10 @@ export class TimelineService {
         take,
         select: ROW_SELECT,
       });
-      for (const r of batch) if (canSeeTimelineEvent(viewer, accessOf(r))) visible.push(r);
+      const current = await this.loadCurrent(p.organizationId, customerId, batch);
+      for (const r of batch) {
+        if (canSeeTimelineEvent(viewer, accessOf(r, current))) visible.push({ row: r, current });
+      }
       const last = batch.at(-1);
       if (visible.length >= want || batch.length < take || !last) break;
       after = keyOf(last);
@@ -140,9 +197,59 @@ export class TimelineService {
     const page = visible.slice(0, q.limit);
     const lastShown = page.at(-1);
     const nextCursor =
-      visible.length > q.limit && lastShown ? encodeTimelineCursor(keyOf(lastShown)) : null;
-    const names = await this.employeeNames(p.organizationId, page);
-    return { items: page.map((r) => toItem(r, names)), nextCursor };
+      visible.length > q.limit && lastShown ? encodeTimelineCursor(keyOf(lastShown.row)) : null;
+    const names = await this.employeeNames(
+      p.organizationId,
+      page.map((x) => x.row),
+    );
+    return { items: page.map((x) => toItem(x.row, names, x.current)), nextCursor };
+  }
+
+  /** The current state of the CRM-3 records the batch refers to, within this customer. */
+  private async loadCurrent(
+    organizationId: string,
+    customerId: string,
+    rows: readonly EventRow[],
+  ): Promise<CurrentRecords> {
+    const ids = {
+      traveller: new Set<string>(),
+      interaction: new Set<string>(),
+      note: new Set<string>(),
+    };
+    for (const r of rows) {
+      const ref = recordRefOf(r);
+      if (ref) ids[ref.kind].add(ref.id);
+    }
+    const [travellers, interactions, notes] = await Promise.all([
+      ids.traveller.size === 0
+        ? []
+        : this.prisma.traveller.findMany({
+            where: { organizationId, customerId, id: { in: [...ids.traveller] } },
+            select: { id: true, name: true },
+          }),
+      ids.interaction.size === 0
+        ? []
+        : this.prisma.interaction.findMany({
+            where: { organizationId, customerId, id: { in: [...ids.interaction] } },
+            select: { id: true, summary: true },
+          }),
+      ids.note.size === 0
+        ? []
+        : this.prisma.note.findMany({
+            where: { organizationId, customerId, id: { in: [...ids.note] } },
+            select: { id: true, body: true, visibility: true, authorId: true, updatedAt: true },
+          }),
+    ]);
+    return {
+      travellers: new Map(travellers.map((t) => [t.id, { name: t.name }])),
+      interactions: new Map(interactions.map((i) => [i.id, { summary: i.summary }])),
+      notes: new Map(
+        notes.map((n) => [
+          n.id,
+          { body: n.body, visibility: n.visibility, authorId: n.authorId, updatedAt: n.updatedAt },
+        ]),
+      ),
+    };
   }
 
   private async employeeNames(organizationId: string, rows: EventRow[]) {
@@ -176,8 +283,12 @@ function employeeIdsIn(r: EventRow): string[] {
   }
 }
 
-/** Explicit per-type serializer: stored payload → strict view. Never copies the payload. */
-function toItem(r: EventRow, names: ReadonlyMap<string, string>): TimelineItem {
+/** Explicit per-type serializer: stored payload + current record → strict view. */
+function toItem(
+  r: EventRow,
+  names: ReadonlyMap<string, string>,
+  current: CurrentRecords,
+): TimelineItem {
   const ref = (employeeId: string) => {
     const name = names.get(employeeId);
     if (name === undefined) throw new Error(`employee ${employeeId} not found`);
@@ -220,6 +331,44 @@ function toItem(r: EventRow, names: ReadonlyMap<string, string>): TimelineItem {
         ...envelope,
         type: t,
         data: { requestId: d.requestId, requester: ref(d.requesterId) },
+      };
+    }
+    case "customer.preferences_updated": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      return { ...envelope, type: t, data: { changedSections: [...d.changedSections] } };
+    }
+    case "traveller.added":
+    case "traveller.updated":
+    case "traveller.removed": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      const tr = current.travellers.get(d.travellerId);
+      if (!tr) throw new Error(`traveller ${d.travellerId} not found`);
+      return { ...envelope, type: t, data: { travellerId: d.travellerId, name: tr.name } };
+    }
+    case "interaction.logged": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      const i = current.interactions.get(d.interactionId);
+      if (!i) throw new Error(`interaction ${d.interactionId} not found`);
+      return {
+        ...envelope,
+        type: t,
+        data: {
+          interactionId: d.interactionId,
+          channel: d.channel,
+          direction: d.direction,
+          summary: excerptOf(i.summary),
+        },
+      };
+    }
+    case "note.created":
+    case "note.updated": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      const n = current.notes.get(d.noteId);
+      if (!n) throw new Error(`note ${d.noteId} not found`);
+      return {
+        ...envelope,
+        type: t,
+        data: { noteId: d.noteId, visibility: n.visibility, excerpt: excerptOf(n.body) },
       };
     }
   }
