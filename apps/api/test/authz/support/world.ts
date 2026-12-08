@@ -71,6 +71,8 @@ export interface OrgRecords {
   traveller: string;
   /** A RECORD note on `customer` written by the owner, through POST /customers/{id}/notes (CRM-3). */
   note: string;
+  /** An enquiry of `customer` owned by the owner, through POST /enquiries (CRM-4-BE). */
+  enquiry: string;
 }
 
 export interface World {
@@ -255,6 +257,13 @@ async function buildRecords(
   });
   if (nte.status !== 201)
     throw new Error(`note create failed: ${nte.status} ${JSON.stringify(nte.body)}`);
+  const enq = await owner.post("/api/v1/enquiries", {
+    customerId: cust.body.id as string,
+    destinations: ["Goa"],
+    adults: 2,
+  });
+  if (enq.status !== 201)
+    throw new Error(`enquiry create failed: ${enq.status} ${JSON.stringify(enq.body)}`);
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -284,6 +293,7 @@ async function buildRecords(
     accessRequest: areq.body.id as string,
     traveller: trv.body.id as string,
     note: nte.body.id as string,
+    enquiry: enq.body.id as string,
   };
 }
 
@@ -339,6 +349,7 @@ export async function buildWorld(): Promise<World> {
       otherDepartment: A.otherDepartment,
       template: A.template,
       resourceId: RESOURCE_A2,
+      customer: A.customer,
     },
     async close() {
       await app.close();

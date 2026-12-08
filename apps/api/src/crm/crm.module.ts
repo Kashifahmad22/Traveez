@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { ActivityModule } from "../activity/activity.module";
 import { CustomerCoreModule } from "../customers/customer-core.module";
+import { EnquiriesCoreModule } from "../enquiries/enquiries-core.module";
 import { InteractionsController } from "./interactions.controller";
 import { InteractionsService } from "./interactions.service";
 import { NotesController } from "./notes.controller";
@@ -15,7 +16,7 @@ import { TravellersService } from "./travellers.service";
  * writes in one transaction with the audit row and the ActivityEvent of the change.
  */
 @Module({
-  imports: [CustomerCoreModule, ActivityModule],
+  imports: [CustomerCoreModule, EnquiriesCoreModule, ActivityModule],
   controllers: [
     TravellersController,
     PreferencesController,
@@ -23,6 +24,7 @@ import { TravellersService } from "./travellers.service";
     NotesController,
   ],
   providers: [TravellersService, PreferencesService, InteractionsService, NotesService],
+  exports: [NotesService],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Nest module, decorated class
 export class CrmModule {}

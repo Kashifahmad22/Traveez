@@ -4,8 +4,8 @@
  * - Runs only inside the caller's transaction (`tx`), so an event commits or rolls back with the
  *   business change it records. It never opens, commits or retries a transaction itself, and the
  *   root client (which would commit the event on its own) is refused.
- * - Writes only the event types whose producer is CRM-2-BE or CRM-3-BE (registry `producer`).
- *   CRM-4/5 types are refused until their producers exist.
+ * - Writes only the event types whose producer is CRM-2-BE, CRM-3-BE or CRM-4-BE (registry `producer`).
+ *   CRM-5 types are refused until their producer exists.
  * - Stored payloads are strict: ids, enums and changed field NAMES only. Never old or new values,
  *   names, note text, interaction summaries, phone numbers, email, GSTIN, identity documents or
  *   money. Employee names are resolved when the timeline is read, so a payload holds ids, not names.
@@ -15,6 +15,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import {
   CRM_ACTIVITY_PAYLOADS,
   CUSTOMER_TIMELINE_FIELDS,
+  ENQUIRY_ACTIVITY_PAYLOADS,
   CUSTOMER_TYPES,
   idSchema,
   TIMELINE_EVENT_REGISTRY,
@@ -48,6 +49,8 @@ export const STORED_PAYLOADS = {
   "customer.access_cancelled": accessRequest,
   // CRM-3-BE: the contract's stored payloads (ids and codes only).
   ...CRM_ACTIVITY_PAYLOADS,
+  // CRM-4-BE: enquiry events (ids and codes only).
+  ...ENQUIRY_ACTIVITY_PAYLOADS,
 } as const satisfies Partial<Record<TimelineEventType, z.ZodType>>;
 
 export type WritableEventType = keyof typeof STORED_PAYLOADS;
@@ -57,7 +60,8 @@ export const WRITABLE_EVENT_TYPES: ReadonlySet<WritableEventType> = new Set(
   (Object.keys(TIMELINE_EVENT_REGISTRY) as TimelineEventType[]).filter(
     (t): t is WritableEventType =>
       (TIMELINE_EVENT_REGISTRY[t].producer === "CRM-2-BE" ||
-        TIMELINE_EVENT_REGISTRY[t].producer === "CRM-3-BE") &&
+        TIMELINE_EVENT_REGISTRY[t].producer === "CRM-3-BE" ||
+        TIMELINE_EVENT_REGISTRY[t].producer === "CRM-4-BE") &&
       t in STORED_PAYLOADS,
   ),
 );
@@ -66,6 +70,8 @@ export type ActivityInput = {
   [T in WritableEventType]: {
     organizationId: string;
     customerId: string;
+    /** The enquiry the event is about (required for enquiry.* events; equals the payload's id). */
+    enquiryId?: string | undefined;
     /** The acting employee; null for system events. */
     actorId: string | null;
     type: T;
@@ -84,6 +90,8 @@ function entityIdOf(entity: TimelineEntity, customerId: string, payload: Record<
       return payload.interactionId as string;
     case "NOTE":
       return payload.noteId as string;
+    case "ENQUIRY":
+      return payload.enquiryId as string;
     default:
       return customerId;
   }
@@ -98,14 +106,22 @@ export class ActivityWriter {
       throw new Error("ActivityWriter must run inside the caller's transaction");
     }
     if (!WRITABLE_EVENT_TYPES.has(e.type)) {
-      throw new Error(`${String(e.type)} is not written by CRM-2-BE or CRM-3-BE`);
+      throw new Error(`${String(e.type)} is not written by CRM-2-BE, CRM-3-BE or CRM-4-BE`);
     }
     const payload = STORED_PAYLOADS[e.type].parse(e.payload) as Prisma.InputJsonObject;
     const def = TIMELINE_EVENT_REGISTRY[e.type];
+    // An enquiry event names its enquiry twice (row and payload); they must agree.
+    if (
+      def.module === "enquiries" &&
+      (e.enquiryId === undefined || e.enquiryId !== payload.enquiryId)
+    ) {
+      throw new Error(`${e.type} needs the enquiry it is about`);
+    }
     await tx.activityEvent.create({
       data: {
         organizationId: e.organizationId,
         customerId: e.customerId,
+        enquiryId: e.enquiryId ?? null,
         actorId: e.actorId,
         eventType: e.type,
         entityType: def.entity,

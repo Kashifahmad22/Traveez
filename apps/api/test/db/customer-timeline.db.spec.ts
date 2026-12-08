@@ -214,7 +214,7 @@ describe("ActivityEvent store", () => {
     expect(await prisma.activityEvent.count({ where: { id: row.id } })).toBe(1);
   });
 
-  it("keeps organisations apart and payloads as objects; enquiryId stays NULL until CRM-4", async () => {
+  it("keeps organisations apart and payloads as objects; enquiryId must name an enquiry (CRM-4 foreign key)", async () => {
     // Customer of org B with organizationId of org A: the composite foreign key refuses it.
     await expect(insertEvent(C.CB, new Date(), { org: orgA })).rejects.toThrow(/foreign key/);
     await expect(
@@ -230,7 +230,7 @@ describe("ActivityEvent store", () => {
          VALUES ($1,$2,$3,$4,'CUSTOMER',$3,'customer.archived','{}'::jsonb,'NORMAL')`,
         [randomUUID(), orgA, C.C, randomUUID()],
       ),
-    ).rejects.toThrow(/ActivityEvent_enquiry_not_yet/);
+    ).rejects.toThrow(/foreign key/);
     // An actor from another organisation is refused as well.
     await expect(
       rawQuery(

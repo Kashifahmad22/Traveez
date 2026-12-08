@@ -14,8 +14,10 @@
  *    is PRIVATE now, so a note made PRIVATE later also hides its earlier events from non-authors.
  * 5. Each row becomes its strict per-type view; employee names are read now (current names).
  *
- * Event types of CRM-4/5 are not readable yet: rows of those types are never served, owner
- * included (fail closed until their producers add their facts here).
+ * Enquiry events (enquiry.*, D-072) are readable: their facts are the enquiry's CURRENT visibility
+ * for the viewer (relatedVisible), and enquiry notes follow the note rules above. CRM-5 event types
+ * are not readable yet: rows of those types are never served, owner included (fail closed until
+ * their producers add their facts here).
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
@@ -23,6 +25,7 @@ import {
   decodeTimelineCursor,
   encodeTimelineCursor,
   EVENT_SENSITIVITIES,
+  TIMELINE_EVENT_REGISTRY,
   TIMELINE_MODULES,
   timelineAccessFor,
   type EventSensitivity,
@@ -35,6 +38,7 @@ import {
 } from "@ghar/contracts";
 import { can, type Principal } from "../access/access-core";
 import { CustomerAccessService } from "../customers/customer-access.service";
+import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import { STORED_PAYLOADS, WRITABLE_EVENT_TYPES, type WritableEventType } from "./activity-writer";
@@ -98,8 +102,16 @@ interface CurrentRecords {
   interactions: ReadonlyMap<string, { summary: string }>;
   notes: ReadonlyMap<
     string,
-    { body: string; visibility: "PRIVATE" | "RECORD"; authorId: string; updatedAt: Date }
+    {
+      body: string;
+      visibility: "PRIVATE" | "RECORD";
+      authorId: string;
+      updatedAt: Date;
+      enquiryId: string | null;
+    }
   >;
+  /** Enquiries (of the rows' enquiryId values) inside the viewer's current enquiries.view scope. */
+  enquiries: ReadonlySet<string>;
 }
 
 /** Facts of one row. CRM-2-BE rows: the related record is the customer (in scope), never private. */
@@ -117,12 +129,17 @@ function accessOf(row: EventRow, current: CurrentRecords): TimelineEventAccess {
     facts = { relatedVisible: current.interactions.has(ref.id), privateTo: null };
   } else if (ref?.kind === "note") {
     const n = current.notes.get(ref.id);
-    // The note's audience as it is NOW (D-070): PRIVATE means its author only.
+    // The note's audience as it is NOW (D-070): PRIVATE means its author only. An enquiry note also
+    // needs its enquiry visible (D-072 (8)).
     const privateNow = n !== undefined && n.visibility === "PRIVATE";
     facts = {
-      relatedVisible: n !== undefined,
+      relatedVisible:
+        n !== undefined && (n.enquiryId === null || current.enquiries.has(n.enquiryId)),
       privateTo: privateNow ? [n.authorId] : null,
     };
+  } else if (TIMELINE_EVENT_REGISTRY[t].module === "enquiries") {
+    // enquiry.*: the enquiry is within the viewer's current enquiries.view scope (D-072 (8)).
+    facts = { relatedVisible: current.enquiries.has(row.enquiryId ?? ""), privateTo: null };
   }
   const a = timelineAccessFor(t, facts);
   return { ...a, sensitivity: stricter(a.sensitivity, row.sensitivity) };
@@ -160,10 +177,29 @@ export class TimelineService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CustomerAccessService) private readonly access: CustomerAccessService,
+    @Inject(EnquiryAccessService) private readonly enquiries: EnquiryAccessService,
   ) {}
 
   async list(p: Principal, customerId: string, q: TimelineQuery): Promise<TimelineResult> {
     await this.access.loadScoped(p, "customers.view", customerId);
+    return this.page(p, { customerId }, q);
+  }
+
+  /**
+   * GET /enquiries/:id/timeline (CRM-4-BE): the same pipeline, restricted to this enquiry's events.
+   * The enquiry is loaded within enquiries.view first (404 otherwise).
+   */
+  async listForEnquiry(p: Principal, enquiryId: string, q: TimelineQuery): Promise<TimelineResult> {
+    const e = await this.enquiries.loadScoped(p, "enquiries.view", enquiryId);
+    return this.page(p, { customerId: e.customerId, enquiryId }, q);
+  }
+
+  /** SQL pre-filter, policy re-check and full pages for one set of events (customer or enquiry). */
+  private async page(
+    p: Principal,
+    scope: { customerId: string; enquiryId?: string },
+    q: TimelineQuery,
+  ): Promise<TimelineResult> {
     const viewer = timelineViewerOf(p);
     const { types, sensitivities } = sqlVisibility(viewer);
     if (types.length === 0 || sensitivities.length === 0) return { items: [], nextCursor: null };
@@ -176,7 +212,8 @@ export class TimelineService {
       const batch = await this.prisma.activityEvent.findMany({
         where: {
           organizationId: p.organizationId,
-          customerId,
+          customerId: scope.customerId,
+          ...(scope.enquiryId !== undefined ? { enquiryId: scope.enquiryId } : {}),
           eventType: { in: types },
           sensitivity: { in: sensitivities },
           ...(after ? afterKey(after) : {}),
@@ -185,7 +222,7 @@ export class TimelineService {
         take,
         select: ROW_SELECT,
       });
-      const current = await this.loadCurrent(p.organizationId, customerId, batch);
+      const current = await this.loadCurrent(p, scope.customerId, batch);
       for (const r of batch) {
         if (canSeeTimelineEvent(viewer, accessOf(r, current))) visible.push({ row: r, current });
       }
@@ -207,18 +244,21 @@ export class TimelineService {
 
   /** The current state of the CRM-3 records the batch refers to, within this customer. */
   private async loadCurrent(
-    organizationId: string,
+    p: Principal,
     customerId: string,
     rows: readonly EventRow[],
   ): Promise<CurrentRecords> {
+    const organizationId = p.organizationId;
     const ids = {
       traveller: new Set<string>(),
       interaction: new Set<string>(),
       note: new Set<string>(),
     };
+    const enquiryIds = new Set<string>();
     for (const r of rows) {
       const ref = recordRefOf(r);
       if (ref) ids[ref.kind].add(ref.id);
+      if (r.enquiryId !== null) enquiryIds.add(r.enquiryId);
     }
     const [travellers, interactions, notes] = await Promise.all([
       ids.traveller.size === 0
@@ -237,18 +277,33 @@ export class TimelineService {
         ? []
         : this.prisma.note.findMany({
             where: { organizationId, customerId, id: { in: [...ids.note] } },
-            select: { id: true, body: true, visibility: true, authorId: true, updatedAt: true },
+            select: {
+              id: true,
+              body: true,
+              visibility: true,
+              authorId: true,
+              updatedAt: true,
+              enquiryId: true,
+            },
           }),
     ]);
+    const enquiries = await this.enquiries.visibleIds(p, "enquiries.view", [...enquiryIds]);
     return {
       travellers: new Map(travellers.map((t) => [t.id, { name: t.name }])),
       interactions: new Map(interactions.map((i) => [i.id, { summary: i.summary }])),
       notes: new Map(
         notes.map((n) => [
           n.id,
-          { body: n.body, visibility: n.visibility, authorId: n.authorId, updatedAt: n.updatedAt },
+          {
+            body: n.body,
+            visibility: n.visibility,
+            authorId: n.authorId,
+            updatedAt: n.updatedAt,
+            enquiryId: n.enquiryId,
+          },
         ]),
       ),
+      enquiries,
     };
   }
 
@@ -278,6 +333,10 @@ function employeeIdsIn(r: EventRow): string[] {
     case "customer.access_rejected":
     case "customer.access_cancelled":
       return [STORED_PAYLOADS[t].parse(r.payload).requesterId];
+    case "enquiry.owner_changed": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      return d.fromEmployeeId ? [d.fromEmployeeId, d.toEmployeeId] : [d.toEmployeeId];
+    }
     default:
       return [];
   }
@@ -369,6 +428,38 @@ function toItem(
         ...envelope,
         type: t,
         data: { noteId: d.noteId, visibility: n.visibility, excerpt: excerptOf(n.body) },
+      };
+    }
+    case "enquiry.created": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      return { ...envelope, type: t, data: { enquiryId: d.enquiryId, status: d.status } };
+    }
+    case "enquiry.updated": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      return {
+        ...envelope,
+        type: t,
+        data: { enquiryId: d.enquiryId, changedFields: [...d.changedFields] },
+      };
+    }
+    case "enquiry.status_changed": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      return {
+        ...envelope,
+        type: t,
+        data: { enquiryId: d.enquiryId, from: d.from, to: d.to, reason: d.lostReason },
+      };
+    }
+    case "enquiry.owner_changed": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      return {
+        ...envelope,
+        type: t,
+        data: {
+          enquiryId: d.enquiryId,
+          from: d.fromEmployeeId ? ref(d.fromEmployeeId) : null,
+          to: ref(d.toEmployeeId),
+        },
       };
     }
   }

@@ -11,6 +11,8 @@
  * - Reading assignees of a resource follows `<module>.view` record scope; an employee's assignment
  *   history only lists resource types whose `<module>.view` the caller holds.
  * - History is kept: ending sets unassignedAt; transfers end + create. Every change is audited.
+ * - ENQUIRY resources (CRM-4-BE): the enquiry must exist in the caller's organisation and lie in the
+ *   caller's enquiry record scope (`enquiries.assign` to manage, `enquiries.view` to read).
  * - CUSTOMER resources (CRM-1): the customer must exist in the caller's organisation and lie in the
  *   caller's customer record scope (`customers.assign` to manage, `customers.view` to read), decided
  *   by CustomerAccessService; otherwise 404, exactly like an unknown id. Other resource rows
@@ -28,6 +30,7 @@ import { can, type Principal, scopeFilter, scopeOf } from "../access/access-core
 import { InvalidInputException, PermissionDeniedException } from "../access/exceptions";
 import { AuditService } from "../audit/audit.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
+import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import { EmployeesService, type Meta } from "../employees/employees.service";
 import type { AssignmentRole } from "../generated/prisma/client";
@@ -49,6 +52,7 @@ export class AssignmentsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(EmployeesService) private readonly employees: EmployeesService,
     @Inject(CustomerAccessService) private readonly customers: CustomerAccessService,
+    @Inject(EnquiryAccessService) private readonly enquiries: EnquiryAccessService,
   ) {}
 
   /** CUSTOMER resources: exists in the caller's organisation and inside the caller's `key` scope. */
@@ -84,6 +88,7 @@ export class AssignmentsService {
     const s = scopeOf(actor, `${moduleOf(type)}.assign` as PermissionKey);
     if (s === undefined) return false;
     if (type === "CUSTOMER") return this.customerInScope(actor, resourceId, "customers.assign");
+    if (type === "ENQUIRY") return this.enquiries.inScope(actor, "enquiries.assign", resourceId);
     if (s === "all") return true;
     const assignees = await this.prisma.resourceAssignment.findMany({
       where: {
@@ -203,6 +208,12 @@ export class AssignmentsService {
     if (
       input.resourceType === "CUSTOMER" &&
       !(await this.customerInScope(actor, input.resourceId, "customers.assign"))
+    )
+      throw new NotFoundException();
+    // ENQUIRY (CRM-4-BE): the enquiry exists in the organisation and lies in the caller's assign scope.
+    if (
+      input.resourceType === "ENQUIRY" &&
+      !(await this.enquiries.inScope(actor, "enquiries.assign", input.resourceId))
     )
       throw new NotFoundException();
     const assignee = await this.assertAssignee(
@@ -490,6 +501,11 @@ export class AssignmentsService {
     });
     if (type === "CUSTOMER") {
       if (!(await this.customerInScope(actor, resourceId, "customers.view")))
+        throw new NotFoundException();
+      return rows.map((a) => this.toView(a));
+    }
+    if (type === "ENQUIRY") {
+      if (!(await this.enquiries.inScope(actor, "enquiries.view", resourceId)))
         throw new NotFoundException();
       return rows.map((a) => this.toView(a));
     }

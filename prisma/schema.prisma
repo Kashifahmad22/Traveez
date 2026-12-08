@@ -163,6 +163,7 @@ model Organization {
   customerPreferences  CustomerPreferences[]
   interactions         Interaction[]
   notes                Note[]
+  enquiries            Enquiry[]
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +284,7 @@ model Department {
   memberships      DepartmentMembership[]
   primaryEmployees Employee[]             @relation("PrimaryDepartment")
   customers        Customer[]
+  enquiries        Enquiry[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code])
@@ -326,6 +328,8 @@ model Employee {
   preferencesUpdated    CustomerPreferences[]         @relation("PreferencesUpdatedBy")
   interactionsLogged    Interaction[]                 @relation("InteractionLoggedBy")
   notesAuthored         Note[]                        @relation("NoteAuthor")
+  enquiriesOwned        Enquiry[]                     @relation("EnquiryOwner")
+  enquiriesCreated      Enquiry[]                     @relation("EnquiryCreatedBy")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -716,6 +720,7 @@ model Customer {
   preferences    CustomerPreferences?
   interactions   Interaction[]
   notes          Note[]
+  enquiries      Enquiry[]
 
   @@unique([id, organizationId])
   @@index([organizationId, ownerId])
@@ -805,7 +810,7 @@ model ActivityEvent {
   id             String           @id @default(uuid(7)) @db.Uuid
   organizationId String           @db.Uuid
   customerId     String           @db.Uuid
-  /// Foreign key added with the Enquiry table (CRM-4-BE); always NULL until then.
+  /// Set for enquiry.* events (and notes of an enquiry); composite FK to Enquiry (CRM-4-BE).
   enquiryId      String?          @db.Uuid
   entityType     ActivityEntity
   entityId       String           @db.Uuid
@@ -821,9 +826,11 @@ model ActivityEvent {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
   actor        Employee?    @relation("ActivityActor", fields: [actorId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  enquiry      Enquiry?     @relation(fields: [enquiryId, customerId, organizationId], references: [id, customerId, organizationId], onDelete: Restrict)
 
   /// Timeline keyset: occurredAt desc, id desc (D-068 (5)).
   @@index([customerId, occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([enquiryId, occurredAt(sort: Desc), id(sort: Desc)])
   @@index([organizationId, actorId])
 }
 
@@ -908,9 +915,10 @@ enum InteractionDirection {
   OUTBOUND
 }
 
-/// Notes hang off a customer in CRM-3; CRM-4 adds ENQUIRY.
+/// Notes hang off a customer (CRM-3) or one of its enquiries (CRM-4-BE).
 enum NoteParentType {
   CUSTOMER
+  ENQUIRY
 }
 
 /// PRIVATE: author and organisation owner only. RECORD: anyone with crm.view on the customer.
@@ -922,22 +930,22 @@ enum NoteVisibility {
 /// A person travelling on a customer's booking. At most 50 non-archived per customer (D-070 (2)),
 /// enforced by the service under a row lock on the customer.
 model Traveller {
-  id             String              @id @default(uuid(7)) @db.Uuid
-  organizationId String              @db.Uuid
-  customerId     String              @db.Uuid
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @db.Uuid
+  customerId     String                @db.Uuid
   name           String
   relationship   TravellerRelationship
-  dob            DateTime?           @db.Date
+  dob            DateTime?             @db.Date
   gender         TravellerGender?
   /// ISO 3166-1 alpha-2, upper case.
-  nationality    String?             @db.Char(2)
+  nationality    String?               @db.Char(2)
   /// NULL while active. Archive and restore set and clear it; the 50-traveller limit counts NULLs.
-  archivedAt     DateTime?           @db.Timestamptz(3)
+  archivedAt     DateTime?             @db.Timestamptz(3)
   /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
-  version        Int                 @default(1)
-  createdById    String              @db.Uuid
-  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  version        Int                   @default(1)
+  createdById    String                @db.Uuid
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
@@ -1008,6 +1016,8 @@ model Note {
   organizationId String         @db.Uuid
   parentType     NoteParentType @default(CUSTOMER)
   customerId     String         @db.Uuid
+  /// The enquiry of an ENQUIRY note; NULL for CUSTOMER notes (CHECK-enforced). customerId is the enquiry's customer.
+  enquiryId      String?        @db.Uuid
   body           String
   visibility     NoteVisibility
   authorId       String         @db.Uuid
@@ -1019,8 +1029,105 @@ model Note {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
   author       Employee     @relation("NoteAuthor", fields: [authorId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  enquiry      Enquiry?     @relation(fields: [enquiryId, customerId, organizationId], references: [id, customerId, organizationId], onDelete: Restrict)
 
   /// Note list order: createdAt desc, id desc.
   @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([enquiryId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([organizationId, authorId])
+}
+
+// ---------------------------------------------------------------------------
+// CRM-4 (D-072): enquiries. Migration 20261208000100_crm4_enquiries. Enum codes mirror
+// packages/contracts/src/enquiries.ts. Customer contact data is NOT stored here (only the customer id);
+// no supplier cost, rate, margin or payment data either.
+// ---------------------------------------------------------------------------
+
+enum EnquiryStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  QUOTATION_IN_PROGRESS
+  QUOTATION_SENT
+  WON
+  LOST
+}
+
+enum EnquiryPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum EnquiryLostReason {
+  PRICE
+  PLANS_CHANGED
+  BOOKED_ELSEWHERE
+  NO_RESPONSE
+  NOT_INTERESTED
+  OTHER
+}
+
+enum TripType {
+  DOMESTIC
+  INTERNATIONAL
+}
+
+/// One travel opportunity of an existing customer. Changes are versioned (409 on a stale
+/// expectedVersion). Archived enquiries refuse changes except restore.
+model Enquiry {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  organizationId String             @db.Uuid
+  customerId     String             @db.Uuid
+  status         EnquiryStatus      @default(NEW)
+  priority       EnquiryPriority    @default(NORMAL)
+  /// Set while status is LOST, NULL otherwise (CHECK-enforced).
+  lostReason     EnquiryLostReason?
+  /// 1 to 10 destinations (checked by the API and the database).
+  destinations   String[]
+  tripType       TripType           @default(DOMESTIC)
+  startingCity   String?
+  travelStart    DateTime?          @db.Date
+  travelEnd      DateTime?          @db.Date
+  flexibleDates  Boolean            @default(false)
+  /// 1 to 90; equals the days between the dates when both are set (CHECK-enforced).
+  nights         Int?
+  adults         Int
+  /// Ages 0 to 17, at most 50 entries (CHECK-enforced).
+  childAges      Int[]              @default([])
+  infants        Int                @default(0)
+  requirements   String?
+  /// The customer's own stated budget in paise (integer; never a float).
+  budgetPaise    BigInt?
+  source         CustomerSource?
+  /// Internal remarks.
+  remarks        String?
+  ownerId        String             @db.Uuid
+  createdById    String             @db.Uuid
+  /// The owner's primary department (follows the owner on transfer, as customers do).
+  departmentId   String?            @db.Uuid
+  archivedAt     DateTime?          @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int                @default(1)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer       Customer        @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner          Employee        @relation("EnquiryOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee        @relation("EnquiryCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  notes          Note[]
+  activityEvents ActivityEvent[]
+
+  @@unique([id, organizationId])
+  @@unique([id, customerId, organizationId])
+  @@index([organizationId, updatedAt(sort: Desc), id(sort: Desc)])
+  @@index([organizationId, ownerId, updatedAt(sort: Desc)])
+  @@index([organizationId, createdById])
+  @@index([organizationId, departmentId])
+  @@index([organizationId, status])
+  @@index([organizationId, travelStart])
+  @@index([customerId])
 }
