@@ -19,11 +19,11 @@ afterAll(async () => {
 });
 
 describe("migrations", () => {
-  it("create all 27 tables (15 identity/access + 4 pricing data + 8 CRM)", async () => {
+  it("create all 28 tables (15 identity/access + 4 pricing data + 9 CRM)", async () => {
     const rows = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
       "select count(*) as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'",
     );
-    expect(Number(rows[0]?.n)).toBe(27);
+    expect(Number(rows[0]?.n)).toBe(28);
   });
 });
 
