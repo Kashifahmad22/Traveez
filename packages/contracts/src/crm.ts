@@ -62,6 +62,37 @@ export const CRM_ROUTES: readonly CrmRoute[] = Object.freeze([
   { method: "PATCH", path: "/notes/:id", permission: "crm.edit" },
 ] satisfies CrmRoute[]);
 
+// ---- Limits and error codes (D-070 follow-up) ------------------------------------------------
+
+/**
+ * At most this many non-archived travellers per customer. Creating or restoring one more answers
+ * 422 `traveller_limit_reached`; a list is never truncated.
+ */
+export const MAX_TRAVELLERS_PER_CUSTOMER = 50;
+
+/**
+ * 422 BUSINESS_RULE_VIOLATION codes of CRM-3, in `fieldErrors[].code` with an empty `path`:
+ * - `traveller_limit_reached`: create or restore would exceed MAX_TRAVELLERS_PER_CUSTOMER.
+ * - `traveller_archived`: PATCH on an archived traveller (restore it first).
+ * - `already_archived` / `not_archived`: archive or restore in the wrong state.
+ * - `customer_archived`: any CRM-3 mutation on an archived customer (reads stay available).
+ */
+export const CRM_BUSINESS_RULE_CODES = [
+  "traveller_limit_reached",
+  "traveller_archived",
+  "already_archived",
+  "not_archived",
+  "customer_archived",
+] as const;
+export type CrmBusinessRuleCode = (typeof CRM_BUSINESS_RULE_CODES)[number];
+
+/**
+ * 400 VALIDATION_FAILED field codes the server adds beyond schema validation:
+ * - `in_future`: a date of birth or interaction time later than now (server clock re-check).
+ * - `invalid_cursor`: a list cursor this API did not issue.
+ */
+export const CRM_VALIDATION_CODES = ["in_future", "invalid_cursor"] as const;
+
 // ---- Shared field rules -----------------------------------------------------------------------
 
 const expectedVersion = z.number().int().min(1);
