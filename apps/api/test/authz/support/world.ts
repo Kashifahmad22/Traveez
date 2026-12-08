@@ -73,6 +73,12 @@ export interface OrgRecords {
   note: string;
   /** An enquiry of `customer` owned by the owner, through POST /enquiries (CRM-4-BE). */
   enquiry: string;
+  /** A HOTEL supplier created by the owner, through POST /hotel-suppliers (SUP-1-BE). */
+  hotelSupplier: string;
+  /** A TRANSPORT supplier created by the owner, through POST /transport/vendors (SUP-1-BE). */
+  vendor: string;
+  /** An ACTIVITY supplier created by the owner, through POST /suppliers (SUP-1-BE). */
+  supplier: string;
 }
 
 export interface World {
@@ -257,6 +263,26 @@ async function buildRecords(
   });
   if (nte.status !== 201)
     throw new Error(`note create failed: ${nte.status} ${JSON.stringify(nte.body)}`);
+  const hotelSup = await owner.post("/api/v1/hotel-suppliers", {
+    category: "HOTEL",
+    name: `Matrix hotel ${tag}`,
+  });
+  if (hotelSup.status !== 201)
+    throw new Error(
+      `hotel supplier create failed: ${hotelSup.status} ${JSON.stringify(hotelSup.body)}`,
+    );
+  const vendorSup = await owner.post("/api/v1/transport/vendors", {
+    category: "TRANSPORT",
+    name: `Matrix vendor ${tag}`,
+  });
+  if (vendorSup.status !== 201)
+    throw new Error(`vendor create failed: ${vendorSup.status} ${JSON.stringify(vendorSup.body)}`);
+  const otherSup = await owner.post("/api/v1/suppliers", {
+    category: "ACTIVITY",
+    name: `Matrix activity ${tag}`,
+  });
+  if (otherSup.status !== 201)
+    throw new Error(`supplier create failed: ${otherSup.status} ${JSON.stringify(otherSup.body)}`);
   const enq = await owner.post("/api/v1/enquiries", {
     customerId: cust.body.id as string,
     destinations: ["Goa"],
@@ -294,6 +320,9 @@ async function buildRecords(
     traveller: trv.body.id as string,
     note: nte.body.id as string,
     enquiry: enq.body.id as string,
+    hotelSupplier: hotelSup.body.id as string,
+    vendor: vendorSup.body.id as string,
+    supplier: otherSup.body.id as string,
   };
 }
 
