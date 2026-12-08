@@ -2,7 +2,7 @@
 // Owned by the orchestrator (D-004). Frontend and backend import from here; they do not edit it.
 // Specs: docs/API_CONTRACTS.md, docs/RBAC_PERMISSION_MATRIX.md, docs/EMPLOYEE_ACCESS_AND_DATA_ISOLATION.md
 
-export const CONTRACTS_VERSION = "0.10.0" as const;
+export const CONTRACTS_VERSION = "0.10.1" as const;
 
 export * from "./permissions.js";
 export * from "./money.js";
