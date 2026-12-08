@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -143,6 +143,26 @@ add "M30 archived customers accept CRM-3 mutations (the customer_archived check 
   src/crm/crm-common.ts \
   'if (c.archivedAt !== null) {' \
   'if (false && c.archivedAt !== null) {'
+add "M31 enquiry list scope filter removed (organisation only)" \
+  src/enquiries/enquiry-access.service.ts \
+  'return scopeWhere(p, key, assigned) as Prisma.EnquiryWhereInput;' \
+  'return { organizationId: p.organizationId } as Prisma.EnquiryWhereInput;'
+add "M32 enquiry status transition check bypassed" \
+  src/enquiries/enquiries.service.ts \
+  'if (!canTransitionEnquiry(cur.status, b.to)) {' \
+  'if (false && !canTransitionEnquiry(cur.status, b.to)) {'
+add "M33 enquiry timeline events served without relatedVisible (customer timeline shows them to everyone)" \
+  src/activity/timeline.service.ts \
+  'facts = { relatedVisible: current.enquiries.has(row.enquiryId ?? ""), privateTo: null };' \
+  'facts = { relatedVisible: true, privateTo: null };'
+add "M34 enquiry owner candidates drop the enquiries.view requirement" \
+  src/enquiries/enquiry-owner-eligibility.ts \
+  '{ permissions: { some: { module: "enquiries", action: "view" } } },' \
+  '{ organizationId: p.organizationId },'
+add "M35 archived-enquiry check removed from enquiry writes" \
+  src/enquiries/enquiry-lock.ts \
+  'if (row.archivedAt !== null) {' \
+  'if (false && row.archivedAt !== null) {'
 
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
@@ -161,7 +181,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
