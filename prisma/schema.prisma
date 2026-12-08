@@ -159,6 +159,10 @@ model Organization {
   customerPhones       CustomerPhone[]
   customerAccessReqs   CustomerAccessRequest[]
   activityEvents       ActivityEvent[]
+  travellers           Traveller[]
+  customerPreferences  CustomerPreferences[]
+  interactions         Interaction[]
+  notes                Note[]
 }
 
 // ---------------------------------------------------------------------------
@@ -318,6 +322,10 @@ model Employee {
   accessRequestsMade    CustomerAccessRequest[]       @relation("AccessRequester")
   accessRequestsDecided CustomerAccessRequest[]       @relation("AccessDecider")
   activityEvents        ActivityEvent[]               @relation("ActivityActor")
+  travellersCreated     Traveller[]                   @relation("TravellerCreatedBy")
+  preferencesUpdated    CustomerPreferences[]         @relation("PreferencesUpdatedBy")
+  interactionsLogged    Interaction[]                 @relation("InteractionLoggedBy")
+  notesAuthored         Note[]                        @relation("NoteAuthor")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -704,6 +712,10 @@ model Customer {
   phones         CustomerPhone[]
   accessRequests CustomerAccessRequest[]
   activityEvents ActivityEvent[]
+  travellers     Traveller[]
+  preferences    CustomerPreferences?
+  interactions   Interaction[]
+  notes          Note[]
 
   @@unique([id, organizationId])
   @@index([organizationId, ownerId])
@@ -813,4 +825,202 @@ model ActivityEvent {
   /// Timeline keyset: occurredAt desc, id desc (D-068 (5)).
   @@index([customerId, occurredAt(sort: Desc), id(sort: Desc)])
   @@index([organizationId, actorId])
+}
+
+// ---------------------------------------------------------------------------
+// CRM-3 (D-070): travellers, customer preferences, interactions and notes. Migration
+// 20261208000000_crm3_travellers_preferences_notes. Enum codes mirror packages/contracts/src/crm.ts.
+// Every table carries organizationId with composite foreign keys to Customer and Employee.
+// ---------------------------------------------------------------------------
+
+enum TravellerRelationship {
+  SELF
+  SPOUSE
+  CHILD
+  PARENT
+  SIBLING
+  GRANDPARENT
+  RELATIVE
+  FRIEND
+  COLLEAGUE
+  OTHER
+}
+
+enum TravellerGender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum HotelCategory {
+  BUDGET
+  THREE_STAR
+  FOUR_STAR
+  FIVE_STAR
+  LUXURY
+  HOMESTAY
+}
+
+enum RoomPreference {
+  DOUBLE
+  TWIN
+  TRIPLE
+  FAMILY_ROOM
+  SUITE
+}
+
+/// EP room only, CP breakfast, MAP breakfast + one meal, AP all meals.
+enum MealPlan {
+  EP
+  CP
+  MAP
+  AP
+}
+
+enum DietaryNeed {
+  VEGETARIAN
+  NON_VEGETARIAN
+  EGGETARIAN
+  JAIN
+  VEGAN
+  HALAL
+  GLUTEN_FREE
+}
+
+enum TransportPreference {
+  SEDAN
+  SUV
+  TEMPO_TRAVELLER
+  MINI_BUS
+  BUS
+}
+
+enum InteractionChannel {
+  CALL
+  WHATSAPP
+  EMAIL
+  MEETING
+  OTHER
+}
+
+enum InteractionDirection {
+  INBOUND
+  OUTBOUND
+}
+
+/// Notes hang off a customer in CRM-3; CRM-4 adds ENQUIRY.
+enum NoteParentType {
+  CUSTOMER
+}
+
+/// PRIVATE: author and organisation owner only. RECORD: anyone with crm.view on the customer.
+enum NoteVisibility {
+  PRIVATE
+  RECORD
+}
+
+/// A person travelling on a customer's booking. At most 50 non-archived per customer (D-070 (2)),
+/// enforced by the service under a row lock on the customer.
+model Traveller {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @db.Uuid
+  customerId     String              @db.Uuid
+  name           String
+  relationship   TravellerRelationship
+  dob            DateTime?           @db.Date
+  gender         TravellerGender?
+  /// ISO 3166-1 alpha-2, upper case.
+  nationality    String?             @db.Char(2)
+  /// NULL while active. Archive and restore set and clear it; the 50-traveller limit counts NULLs.
+  archivedAt     DateTime?           @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int                 @default(1)
+  createdById    String              @db.Uuid
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee     @relation("TravellerCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([customerId, archivedAt])
+}
+
+/// The typed preference set of one customer (D-070 (5)). No row until the first save: the API then
+/// answers empty fields at version 0. Holds no budget, destination, dates or trip requirements.
+model CustomerPreferences {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String               @db.Uuid
+  customerId     String               @db.Uuid
+  hotelCategory  HotelCategory?
+  roomPreference RoomPreference?
+  mealPlan       MealPlan?
+  dietary        DietaryNeed[]        @default([])
+  /// Free text for needs the list does not cover (allergies and similar).
+  dietaryNotes   String?
+  transport      TransportPreference?
+  /// Free-text interests, up to 10 (checked by the API and the database).
+  interests      String[]             @default([])
+  remarks        String?
+  /// Starts at 1 with the first save; bumped by every change that alters a field.
+  version        Int                  @default(1)
+  updatedById    String               @db.Uuid
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  updatedBy    Employee     @relation("PreferencesUpdatedBy", fields: [updatedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  /// One set per customer.
+  @@unique([customerId, organizationId])
+}
+
+/// A logged call, message, email or meeting. Immutable: no update path; a correction is a new entry
+/// (database triggers refuse UPDATE, DELETE and TRUNCATE).
+model Interaction {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String               @db.Uuid
+  customerId     String               @db.Uuid
+  /// Foreign key added with the Enquiry table (CRM-4-BE); always NULL until then.
+  enquiryId      String?              @db.Uuid
+  channel        InteractionChannel
+  direction      InteractionDirection
+  summary        String
+  /// When it happened (not in the future; the API re-checks with a 5-minute skew allowance).
+  occurredAt     DateTime             @db.Timestamptz(3)
+  loggedById     String               @db.Uuid
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  loggedBy     Employee     @relation("InteractionLoggedBy", fields: [loggedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  /// Interaction list order: occurredAt desc, id desc.
+  @@index([customerId, occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([organizationId, loggedById])
+}
+
+/// A note on a customer. PRIVATE notes are filtered in the query before the page is cut. Only the
+/// author edits (body and visibility); there is no delete in CRM-3.
+model Note {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @db.Uuid
+  parentType     NoteParentType @default(CUSTOMER)
+  customerId     String         @db.Uuid
+  body           String
+  visibility     NoteVisibility
+  authorId       String         @db.Uuid
+  /// Starts at 1; bumped by every edit (409 VERSION_CONFLICT on a stale expectedVersion).
+  version        Int            @default(1)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer     @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  author       Employee     @relation("NoteAuthor", fields: [authorId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  /// Note list order: createdAt desc, id desc.
+  @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([organizationId, authorId])
 }

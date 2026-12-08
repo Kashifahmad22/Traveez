@@ -21,7 +21,7 @@ const w = new ActivityWriter(ROOT);
 const base = { organizationId: ORG, customerId: CUST, actorId: EMP };
 
 describe("ActivityWriter", () => {
-  it("writes exactly the CRM-2-BE producers of the registry", () => {
+  it("writes exactly the CRM-2-BE and CRM-3-BE producers of the registry", () => {
     expect([...WRITABLE_EVENT_TYPES].sort()).toEqual(
       [
         "customer.created",
@@ -33,6 +33,13 @@ describe("ActivityWriter", () => {
         "customer.access_approved",
         "customer.access_rejected",
         "customer.access_cancelled",
+        "customer.preferences_updated",
+        "traveller.added",
+        "traveller.updated",
+        "traveller.removed",
+        "interaction.logged",
+        "note.created",
+        "note.updated",
       ].sort(),
     );
   });
@@ -64,11 +71,11 @@ describe("ActivityWriter", () => {
     expect(rows[0]).toMatchObject({ entityType: "CUSTOMER", entityId: CUST });
   });
 
-  it("refuses types it does not produce (future producers, unknown types)", async () => {
+  it("refuses types it does not produce (CRM-4/5 producers, unknown types)", async () => {
     const { tx, rows } = fakeTx();
-    for (const type of ["note.created", "enquiry.created", "payment.recorded", "x"]) {
+    for (const type of ["enquiry.created", "task.created", "payment.recorded", "x"]) {
       await expect(w.record(tx, { ...base, type, payload: {} } as never), type).rejects.toThrow(
-        /not written by CRM-2-BE/,
+        /not written by CRM-2-BE or CRM-3-BE/,
       );
     }
     expect(rows).toHaveLength(0);

@@ -596,6 +596,83 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     );
   });
 
+  it("CRM-3: travellers, preferences, interactions and notes, one audit row per change, no private text", async () => {
+    const o = () => w.ownerA;
+    const C = w.A.customer;
+    const trv = await audited(
+      "POST /customers/:id/travellers",
+      () =>
+        send(o(), "post", `/api/v1/customers/${C}/travellers`, {
+          name: "Audit traveller",
+          relation: "SELF",
+        }),
+      [{ action: "TRAVELLER_CREATED" }],
+    );
+    const T = trv.body.id as string;
+    await audited(
+      "PATCH /travellers/:id",
+      () =>
+        send(o(), "patch", `/api/v1/travellers/${T}`, {
+          expectedVersion: 1,
+          name: "Audit traveller renamed",
+        }),
+      [{ action: "TRAVELLER_UPDATED", entityId: T }],
+    );
+    await audited(
+      "POST /travellers/:id/archive",
+      () => send(o(), "post", `/api/v1/travellers/${T}/archive`, { expectedVersion: 2 }),
+      [{ action: "TRAVELLER_ARCHIVED", entityId: T }],
+    );
+    await audited(
+      "POST /travellers/:id/restore",
+      () => send(o(), "post", `/api/v1/travellers/${T}/restore`, { expectedVersion: 3 }),
+      [{ action: "TRAVELLER_RESTORED", entityId: T }],
+    );
+    await audited(
+      "PUT /customers/:id/preferences",
+      () =>
+        send(o(), "put", `/api/v1/customers/${C}/preferences`, {
+          expectedVersion: 0,
+          mealPlan: "CP",
+        }),
+      [{ action: "CUSTOMER_PREFERENCES_UPDATED" }],
+    );
+    await audited(
+      "POST /customers/:id/interactions",
+      () =>
+        send(o(), "post", `/api/v1/customers/${C}/interactions`, {
+          channel: "CALL",
+          direction: "OUTBOUND",
+          summary: "Audit call summary",
+          occurredAt: "2026-12-01T10:00:00.000Z",
+        }),
+      [{ action: "INTERACTION_LOGGED" }],
+    );
+    const note = await audited(
+      "POST /customers/:id/notes",
+      () =>
+        send(o(), "post", `/api/v1/customers/${C}/notes`, {
+          body: "Audit note text",
+          visibility: "PRIVATE",
+        }),
+      [{ action: "NOTE_CREATED" }],
+    );
+    const N = note.body.id as string;
+    await audited(
+      "PATCH /notes/:id",
+      () => send(o(), "patch", `/api/v1/notes/${N}`, { expectedVersion: 1, visibility: "RECORD" }),
+      [{ action: "NOTE_UPDATED", entityId: N }],
+    );
+    // Audit rows hold ids, visibility and field names: never note text, summaries or names.
+    const crmRows = await w.prisma.auditLog.findMany({
+      where: { entityType: { in: ["Traveller", "Note", "Interaction", "CustomerPreferences"] } },
+    });
+    const text = JSON.stringify(crmRows);
+    for (const secret of ["Audit traveller", "Audit call summary", "Audit note text"]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

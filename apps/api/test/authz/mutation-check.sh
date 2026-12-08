@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -123,6 +123,26 @@ add "M25 timeline serves event types it cannot compute facts for" \
   src/activity/timeline.service.ts \
   'eventType: { in: types },' \
   ''
+add "M26 note list ignores the PRIVATE filter (other authors' PRIVATE notes listed before the page is cut)" \
+  src/crm/notes.service.ts \
+  'p.isOwner ? {} : { OR: [{ visibility: "RECORD" }, { authorId: p.employeeId }] }' \
+  '{}'
+add "M27 timeline facts use the note's historical visibility (RECORD before its last change) instead of its current state" \
+  src/activity/timeline.service.ts \
+  'const privateNow = n !== undefined && n.visibility === "PRIVATE";' \
+  'const privateNow = n !== undefined && n.visibility === "PRIVATE" && row.occurredAt >= n.updatedAt;'
+add "M28 note excerpts and events exposed to non-authors (no private audience)" \
+  src/activity/timeline.service.ts \
+  'privateTo: privateNow ? [n.authorId] : null,' \
+  'privateTo: null,'
+add "M29 interaction listing without the crm.view requirement" \
+  src/crm/interactions.controller.ts \
+  '@Requires("crm.view")' \
+  '@Requires("customers.view")'
+add "M30 archived customers accept CRM-3 mutations (the customer_archived check is bypassed)" \
+  src/crm/crm-common.ts \
+  'if (c.archivedAt !== null) {' \
+  'if (false && c.archivedAt !== null) {'
 
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
@@ -141,7 +161,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
