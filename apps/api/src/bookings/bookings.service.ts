@@ -80,7 +80,10 @@ export class BookingsService {
     const where: Prisma.BookingWhereInput = {
       AND: [
         await this.access.listWhere(p, "bookings.view"),
-        { enquiry: { is: await this.enquiries.listWhere(p, "enquiries.view") } },
+        await this.access.enquiryOrFinanceWhere(
+          p,
+          await this.enquiries.listWhere(p, "enquiries.view"),
+        ),
         {
           ...(q.status !== undefined ? { status: q.status } : {}),
           ...(q.enquiryId !== undefined ? { enquiryId: q.enquiryId } : {}),

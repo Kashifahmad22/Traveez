@@ -383,6 +383,12 @@ export const AUDIT_ACTIONS = {
   BOOKING_CREATED: { category: "customers", module: "bookings" },
   BOOKING_UPDATED: { category: "customers", module: "bookings" },
   BOOKING_STATUS_CHANGED: { category: "customers", module: "bookings" },
+  // FIN-001 (D-079); entity = the payment; ids and codes only
+  PAYMENT_RECORDED: { category: "finance", module: "finance" },
+  PAYMENT_CONFIRMED: { category: "finance", module: "finance" },
+  PAYMENT_FAILED: { category: "finance", module: "finance" },
+  PAYMENT_REFUNDED: { category: "finance", module: "finance" },
+  PAYMENT_REVERSED: { category: "finance", module: "finance" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,
