@@ -94,6 +94,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Bookings",
         requires: { key: permissionKey("bookings", "view") },
       },
+      {
+        to: "/trips/catalog-selection",
+        label: "Hotel & vehicle picker",
+        requires: { key: permissionKey("itineraries", "create") },
+      },
     ],
   },
   {
@@ -102,12 +107,22 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       {
         to: "/catalog/hotels",
-        label: "Hotels",
+        label: "Hotel suppliers",
+        requires: { key: permissionKey("hotels", "view") },
+      },
+      {
+        to: "/catalog/hotel-properties",
+        label: "Hotel properties",
         requires: { key: permissionKey("hotels", "view") },
       },
       {
         to: "/catalog/transport",
-        label: "Transport",
+        label: "Transport vendors",
+        requires: { key: permissionKey("transport", "view") },
+      },
+      {
+        to: "/catalog/vehicles",
+        label: "Vehicles",
         requires: { key: permissionKey("transport", "view") },
       },
       {

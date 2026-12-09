@@ -1,6 +1,10 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.10 (ENG-1, hotel and vehicle catalogue and cost-free picker, D-074; contract in `packages/contracts/src/catalog.ts`). v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.10 (ENG-1, hotel and vehicle catalogue)
+- Hotel properties and vehicles are implemented as described in "Hotel and vehicle catalogue (ENG-1)" below (`apps/web/src/features/catalog`). The supplier screens keep their routes; their nav labels are now "Hotel suppliers" and "Transport vendors".
+- The Trips group gains "Hotel & vehicle picker" (`/trips/catalog-selection`, `itineraries.create`), the only screen that reads the cost-free selection projection.
 
 ## Changed in v0.9 (SUP-1, supplier directory)
 - Hotel suppliers, transport vendors and other suppliers are implemented as described in "Suppliers (SUP-1)" below (`apps/web/src/features/suppliers`). One feature serves the three families; each screen calls only its family's base.
@@ -56,7 +60,7 @@ Keys and endpoints come from `API_CONTRACTS.md`, `RBAC_PERMISSION_MATRIX.md` and
 
 ## Accepted decisions
 - Feature layout: `apps/web/src/features/<module>/{api,components,forms,keys.ts,index.ts}`; shadcn/ui primitives in `src/components/ui`.
-- Sidebar: Home · Sales (Enquiries, Follow-ups, Customers) · Trips (Itineraries, Quotations, Approvals, Bookings) · Catalog (Hotels, Transport, Activities, Suppliers) · Finance · Team · Settings. A group is hidden when the user holds no read key for any of its screens.
+- Sidebar: Home · Sales (Enquiries, Follow-ups, Customers) · Trips (Itineraries, Quotations, Approvals, Bookings, Hotel & vehicle picker) · Catalog (Hotel suppliers, Hotel properties, Transport vendors, Vehicles, Suppliers) · Finance · Team · Settings. A group is hidden when the user holds no read key for any of its screens.
 - Every data screen has loading (skeleton), empty (with primary action), error (retry + correlation ID) and no-permission states.
 - Lists are page-based (`?page=&pageSize=`, with total). Feeds (timeline, messages, audit) use cursors. Filters and sort are URL-synced and only whitelisted params are sent.
 - Itinerary builder: three panes (days list · day editor · price panel). Price preview is debounced (≈600 ms); the last good breakdown stays visible but greyed while recalculating. The UI never sums money.
@@ -193,6 +197,16 @@ Screens: `/catalog/hotels` (Hotel suppliers, `hotels.view`), `/catalog/transport
 - **Detail.** Basics, contact, location, GST and notes. The GST badge is "Verified", or "Unverified (entered, not checked)" for a registered supplier that no employee has checked. The registered state (GST) and the location state are shown separately. Actions follow `allowedActions`: Edit, Archive or Restore (reason dialog), and Verify GST or Withdraw verification (reason dialog, `approve` key; Verify needs a Registered status).
 - **Errors.** 409 `VERSION_CONFLICT`: "This supplier was changed by someone else while you were editing. Reload the latest version and try again." 422 `supplier_archived`, `gst_not_registered`, `already_archived` and `not_archived` have their own copy. 400 `category_not_in_family` reads "Choose a category from this list." A 404 is "Not found or no access."
 - **Money.** The directory has no rates, costs, margins or bank data, and the screens render none.
+
+## Hotel and vehicle catalogue (ENG-1)
+Screens: `/catalog/hotel-properties` (Hotel properties, `hotels.view`) and `/catalog/vehicles` (Vehicles, `transport.view`), each with `/new` (`hotels.create` or `transport.create`), `/:id` (detail) and `/:id/edit` (`hotels.edit` or `transport.edit`). Picker: `/trips/catalog-selection` (Hotels and Vehicles tabs, `itineraries.create`).
+
+- **Lists.** Search (debounced) and city, then hotel category or vehicle type and minimum seats, vendor or supplier, sort (name or recently updated), include archived, pagination. Filters live in the URL. Loading, empty, filtered-empty, error with Retry, and the denied view for 403. "New hotel" and "New vehicle" only with the create key.
+- **Create and edit.** The supplier picker lists only active suppliers of the matching family (`/hotel-suppliers`, `/transport/vendors`); an edit keeps the linked supplier visible even when it is archived. Required fields are checked on the form; everything else is validated by the contract schema, and its messages sit on the field they belong to. Edit sends only the changed fields with the version it loaded at; clearing a field sends null. A 409 shows the reload prompt, and "Reload latest version" replaces the unsaved edits with the server's record.
+- **Detail.** The record, its linked supplier, location, contact, offer and internal notes (management only). Actions follow `allowedActions`: Edit, Archive or Restore, each with a reason.
+- **Picker.** Two tabs. Cards show name, place (city or base city) and a short line: category and state for hotels, type, seats and air conditioning for vehicles. Details open in a dialog that fetches the selection projection. "Select" adds the item to "Selected for itinerary", where it can be removed. Picks are React state only and are never written to browser storage; the note says that attaching them to an itinerary comes with the itinerary builder. The screen names no supplier, contact or cost, and makes no call to the management or supplier endpoints.
+- **Errors.** `supplier_not_available` on the supplier field: "Choose an active supplier of this type that you can see. Archived suppliers are not available." `record_archived`: "This record is archived. Restore it before making changes." `supplier_archived`, `already_archived` and `not_archived` have their own copy. Archived records leave the picker, and their details answer "Not found or no access.".
+- **Money.** None. The catalogue holds no rates, room inventory or costs yet (D-074 §3); the UI renders none.
 
 ## Access and error handling (UX rules)
 - Nav groups and feature buttons follow `GET /me` grants and entity `allowedActions`. Client checks are cosmetic; the API enforces.
