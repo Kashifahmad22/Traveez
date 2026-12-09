@@ -126,7 +126,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 The logical model above is unchanged. This section records what exists in `prisma/schema.prisma` and the eight migrations under `prisma/migrations`, and where it differs from the logical model.
 
-**29 tables exist** (everything else above is not built yet):
+**31 tables exist** (everything else above is not built yet):
 
 | Area | Tables | Migration |
 | --- | --- | --- |
@@ -139,6 +139,7 @@ The logical model above is unchanged. This section records what exists in `prism
 | Travellers, preferences, interactions, notes (CRM-3-BE) | Traveller, CustomerPreferences, Interaction, Note | `20261208000000_crm3_travellers_preferences_notes` |
 | Enquiries (CRM-4-BE) | Enquiry (Note and ActivityEvent gain `enquiryId`) | `20261208000100_crm4_enquiries` |
 | Supplier directory (SUP-1-BE, D-027, D-056, D-073) | Supplier (enums SupplierCategory, SupplierGstStatus, GstVerification) | `20261209000000_sup1_suppliers` |
+| Hotel and vehicle catalogue (ENG-1-BE, D-074) | Hotel, Vehicle (enum VehicleType; reuses HotelCategory and MealPlan) | `20261209000100_eng1_hotels_vehicles` |
 
 **Integrity rules enforced by hand-written triggers** (Prisma cannot model them):
 - AuditLog is append-only (no UPDATE, DELETE or TRUNCATE); the organisation owner must belong to that organisation (`…000100_integrity_triggers`).
@@ -150,6 +151,7 @@ The logical model above is unchanged. This section records what exists in `prism
 - ExchangeRate is append-only; an APPROVED TaxRule is immutable except retirement and must carry the recorded CA approval; approved ranges of one code never overlap; production invoicing cannot be switched on (`…000400_pricing_integrity`, D-054).
 - Customers are permanent: DELETE and TRUNCATE on `Customer` are blocked by triggers (archive instead); the phone, access-request and version CHECKs above are enforced by the database (`…crm_customers`, D-065).
 - Supplier (SUP-1-BE, D-027, D-056): `version >= 1`; `name` not blank; `stateCode`, `gstStateCode` are 2 digits; `gstin` matches the GSTIN format. GST registration: `gstin` and `gstStateCode` are NULL unless `gstStatus` is REGISTERED, and for REGISTERED both are set and `left(gstin, 2) = gstStateCode`. Verification: a VERIFIED record is REGISTERED with `gstVerifiedAt` and `gstVerifiedById` set; an UNVERIFIED record has neither (`20261209000000_sup1_suppliers`). Composite foreign keys `(ownerId, organizationId)`, `(createdById, organizationId)`, `(gstVerifiedById, organizationId)` and `(departmentId, organizationId)`. The table holds no rates, costs, bank or payment columns. Only the API changes a row, and it does so under `SELECT … FOR UPDATE`.
+- Hotel and Vehicle (ENG-1-BE, D-074): `version >= 1`; `name` and `city` / `baseCity` not blank; hotel `country` is 2 letters, `stateCode` 2 digits, `contactPhoneE164` E.164, check-in and check-out `HH:MM`, at most 30 amenities; vehicle `seats` 1 to 60, `luggageCapacity` 0 to 50 when set, at most 20 operating cities. Composite foreign keys `(supplierId, organizationId)`, `(ownerId, organizationId)`, `(createdById, organizationId)` and `(departmentId, organizationId)`. A trigger (`catalog_supplier_category`) refuses a hotel whose supplier is not HOTEL-category and a vehicle whose supplier is not TRANSPORT-category, for every writer; a second trigger refuses a supplier category change while a hotel or vehicle is linked to it (`20261209000100_eng1_hotels_vehicles`). The tables hold no rate, cost, price, room or availability columns. Only the API changes a row, under `SELECT … FOR UPDATE`.
 - GstRegistration rows are history (no delete, no rewrite, an open period ends once) and default periods never overlap, checked under a per-organisation lock (`…000500_gst_registration_periods`, D-055).
 
 **Differences from the logical model:**

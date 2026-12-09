@@ -164,7 +164,7 @@ test("0. the owner provisions the hotel, transport and sales staff", async () =>
 test("1. the owner creates a hotel supplier with a registered GST and verifies it", async () => {
   await ownerPage
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Hotels", exact: true })
+    .getByRole("link", { name: "Hotel suppliers", exact: true })
     .click();
   await expect(ownerPage.getByRole("heading", { level: 1, name: "Hotel suppliers" })).toBeVisible();
   await ownerPage.getByRole("link", { name: "New supplier" }).click();
@@ -206,7 +206,7 @@ test("2. the hotel-only employee sees Hotels, and Transport is the permission-de
 
   await page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Hotels", exact: true })
+    .getByRole("link", { name: "Hotel suppliers", exact: true })
     .click();
   await expect(page.getByRole("link", { name: SUPPLIER_NAME })).toBeVisible();
 

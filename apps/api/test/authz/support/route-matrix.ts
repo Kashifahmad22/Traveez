@@ -32,7 +32,9 @@ export type IdKind =
   | "enquiry"
   | "hotelSupplier"
   | "vendor"
-  | "supplier";
+  | "supplier"
+  | "hotel"
+  | "vehicle";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -44,6 +46,10 @@ export interface SampleRefs {
   resourceId: string;
   /** A customer of the caller's organisation (the enquiry sample customer). */
   customer: string;
+  /** A HOTEL supplier of the caller's organisation (hotel sample requests). */
+  hotelSupplier: string;
+  /** A TRANSPORT supplier of the caller's organisation (vehicle sample requests). */
+  vendor: string;
 }
 
 /**
@@ -475,6 +481,52 @@ export const ROUTES: readonly RouteSpec[] = [
     idKind: "supplier",
     body: () => ({ expectedVersion: 1, verified: false, reason }),
   }),
+
+  // ---- ENG-1-BE: hotel and vehicle catalogue, cost-free selection (D-074) ----
+  route("GET", "/hotels", P("hotels.view")),
+  route("POST", "/hotels", P("hotels.create"), {
+    body: (r) => ({ supplierId: r.hotelSupplier, name: "Matrix hotel", city: "Jaipur" }),
+  }),
+  route("GET", "/hotels/:id", P("hotels.view"), { idKind: "hotel" }),
+  route("PATCH", "/hotels/:id", P("hotels.edit"), {
+    idKind: "hotel",
+    body: () => ({ expectedVersion: 1, name: "Matrix hotel edit" }),
+  }),
+  route("POST", "/hotels/:id/archive", P("hotels.delete"), {
+    idKind: "hotel",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/hotels/:id/restore", P("hotels.delete"), {
+    idKind: "hotel",
+    body: () => ({ reason }),
+  }),
+  route("GET", "/transport/vehicles", P("transport.view")),
+  route("POST", "/transport/vehicles", P("transport.create"), {
+    body: (r) => ({
+      supplierId: r.vendor,
+      name: "Matrix vehicle",
+      vehicleType: "SEDAN",
+      seats: 4,
+      baseCity: "Jaipur",
+    }),
+  }),
+  route("GET", "/transport/vehicles/:id", P("transport.view"), { idKind: "vehicle" }),
+  route("PATCH", "/transport/vehicles/:id", P("transport.edit"), {
+    idKind: "vehicle",
+    body: () => ({ expectedVersion: 1, name: "Matrix vehicle edit" }),
+  }),
+  route("POST", "/transport/vehicles/:id/archive", P("transport.delete"), {
+    idKind: "vehicle",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/transport/vehicles/:id/restore", P("transport.delete"), {
+    idKind: "vehicle",
+    body: () => ({ reason }),
+  }),
+  route("GET", "/catalog/selection/hotels", P("itineraries.create")),
+  route("GET", "/catalog/selection/hotels/:id", P("itineraries.create"), { idKind: "hotel" }),
+  route("GET", "/catalog/selection/vehicles", P("itineraries.create")),
+  route("GET", "/catalog/selection/vehicles/:id", P("itineraries.create"), { idKind: "vehicle" }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
   route("GET", "/tax-rules", P("gst.view")),

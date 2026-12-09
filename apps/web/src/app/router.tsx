@@ -2,6 +2,7 @@ import { createBrowserRouter, Outlet, type RouteObject } from "react-router";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { ActivatePage } from "@/features/activation/activate-page";
 import { ADMIN_ROUTES } from "@/features/admin/routes";
+import { CATALOG_FEATURE_ROUTES, CATALOG_STANDALONE_ROUTES } from "@/features/catalog/routes";
 import { CUSTOMER_ROUTES, CUSTOMER_STANDALONE_ROUTES } from "@/features/customers/routes";
 import { ENQUIRY_ROUTES, ENQUIRY_STANDALONE_ROUTES } from "@/features/enquiries/routes";
 import { SUPPLIER_ROUTES, SUPPLIER_STANDALONE_ROUTES } from "@/features/suppliers/routes";
@@ -26,6 +27,7 @@ const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   ...CUSTOMER_ROUTES,
   ...ENQUIRY_ROUTES,
   ...SUPPLIER_ROUTES,
+  ...CATALOG_FEATURE_ROUTES,
 };
 
 export function appRoutes(): RouteObject[] {
@@ -77,6 +79,7 @@ export function appRoutes(): RouteObject[] {
             ...CUSTOMER_STANDALONE_ROUTES,
             ...ENQUIRY_STANDALONE_ROUTES,
             ...SUPPLIER_STANDALONE_ROUTES,
+            ...CATALOG_STANDALONE_ROUTES,
             ...allNavItems().map((item) => {
               const featureChildren = FEATURE_ROUTES[item.to];
               return {

@@ -16,6 +16,7 @@ import { DashboardModule } from "./dashboard/dashboard.module";
 import { PricingModule } from "./pricing/pricing.module";
 import { PricingDataModule } from "./pricing-data/pricing-data.module";
 import { SuppliersModule } from "./suppliers/suppliers.module";
+import { CatalogModule } from "./catalog/catalog.module";
 import { DatabaseModule } from "./db/database.module";
 import { DepartmentsModule } from "./departments/departments.module";
 import { EmployeesModule } from "./employees/employees.module";
@@ -58,6 +59,7 @@ export class AppModule {
         CrmModule,
         EnquiriesModule,
         SuppliersModule,
+        CatalogModule,
         AccessReviewModule,
         EmployeesModule,
         DepartmentsModule,

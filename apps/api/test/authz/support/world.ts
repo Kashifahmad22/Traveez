@@ -79,6 +79,10 @@ export interface OrgRecords {
   vendor: string;
   /** An ACTIVITY supplier created by the owner, through POST /suppliers (SUP-1-BE). */
   supplier: string;
+  /** A HOTEL record created by the owner, through POST /hotels (ENG-1-BE). */
+  hotel: string;
+  /** A TRANSPORT vehicle created by the owner, through POST /transport/vehicles (ENG-1-BE). */
+  vehicle: string;
 }
 
 export interface World {
@@ -283,6 +287,24 @@ async function buildRecords(
   });
   if (otherSup.status !== 201)
     throw new Error(`supplier create failed: ${otherSup.status} ${JSON.stringify(otherSup.body)}`);
+  const hotelRec = await owner.post("/api/v1/hotels", {
+    supplierId: hotelSup.body.id as string,
+    name: `Matrix hotel record ${tag}`,
+    city: "Jaipur",
+  });
+  if (hotelRec.status !== 201)
+    throw new Error(`hotel create failed: ${hotelRec.status} ${JSON.stringify(hotelRec.body)}`);
+  const vehicleRec = await owner.post("/api/v1/transport/vehicles", {
+    supplierId: vendorSup.body.id as string,
+    name: `Matrix vehicle ${tag}`,
+    vehicleType: "SEDAN",
+    seats: 4,
+    baseCity: "Jaipur",
+  });
+  if (vehicleRec.status !== 201)
+    throw new Error(
+      `vehicle create failed: ${vehicleRec.status} ${JSON.stringify(vehicleRec.body)}`,
+    );
   const enq = await owner.post("/api/v1/enquiries", {
     customerId: cust.body.id as string,
     destinations: ["Goa"],
@@ -323,6 +345,8 @@ async function buildRecords(
     hotelSupplier: hotelSup.body.id as string,
     vendor: vendorSup.body.id as string,
     supplier: otherSup.body.id as string,
+    hotel: hotelRec.body.id as string,
+    vehicle: vehicleRec.body.id as string,
   };
 }
 
@@ -379,6 +403,8 @@ export async function buildWorld(): Promise<World> {
       template: A.template,
       resourceId: RESOURCE_A2,
       customer: A.customer,
+      hotelSupplier: A.hotelSupplier,
+      vendor: A.vendor,
     },
     async close() {
       await app.close();
