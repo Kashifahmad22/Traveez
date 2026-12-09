@@ -552,6 +552,13 @@ describe("conversion rules (422 with the contract code)", () => {
     const early = await convert(sales, live.id, 1, { acceptedAt: before });
     expect(early.status).toBe(422);
     expect(rule(early)).toBe("acceptance_before_approval");
+
+    // The form records minutes: an acceptance in the minute of the approval is not "before" it.
+    const sameMinute = new Date(
+      Math.floor((version.finalizedAt as Date).getTime() / 60_000) * 60_000,
+    ).toISOString();
+    const ok = await convert(sales, live.id, 1, { acceptedAt: sameMinute });
+    expect(ok.status).toBe(201);
   }, 180_000);
 
   it("archived enquiry or customer: enquiry_archived", async () => {

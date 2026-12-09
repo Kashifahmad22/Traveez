@@ -15,7 +15,7 @@
  *   - the version is the latest APPROVED version of the quotation (422 `version_not_approved` /
  *     `not_latest_approved`) and is not expired today, Asia/Kolkata (422 `quotation_expired`);
  *   - the acceptance instant is not in the future and not before the version was approved
- *     (422 `acceptance_in_future` / `acceptance_before_approval`);
+ *     (422 `acceptance_in_future` / `acceptance_before_approval`, compared to the minute);
  *   - the enquiry and customer are not archived (422 `enquiry_archived`);
  *   - no booking exists for this version (422 `already_converted`) and no live (non-cancelled) booking
  *     exists for the quotation (422 `quotation_has_booking`). The database enforces both (unique version;

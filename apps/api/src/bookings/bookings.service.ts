@@ -50,6 +50,8 @@ import { BOOKING_INCLUDE, type BookingRow, detailOf, summaryOf } from "./booking
 const CLOSED: readonly BookingStatus[] = ["COMPLETED", "CANCELLED"];
 const EDITABLE_FIELDS = ["arrivalDetails", "departureDetails", "operationalNotes"] as const;
 
+const floorToMinute = (ms: number): number => Math.floor(ms / 60_000) * 60_000;
+
 /** Calendar date (YYYY-MM-DD) of a stored date. */
 const day = (d: Date | null): string | null => (d === null ? null : d.toISOString().slice(0, 10));
 
@@ -187,8 +189,9 @@ export class BookingsService {
     if (acceptedAt.getTime() > now.getTime() + FUTURE_SKEW_MS) {
       throw bookingRule("acceptance_in_future", "The acceptance time cannot be in the future");
     }
+    // Minute precision: the acceptance form records minutes, so the minute of the approval itself counts.
     const approvedAt = v.decidedAt ?? v.finalizedAt;
-    if (approvedAt !== null && acceptedAt.getTime() < approvedAt.getTime()) {
+    if (approvedAt !== null && acceptedAt.getTime() < floorToMinute(approvedAt.getTime())) {
       throw bookingRule("acceptance_before_approval", "The acceptance predates the approval");
     }
     const existing = await tx.booking.findFirst({
