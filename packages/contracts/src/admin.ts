@@ -363,6 +363,11 @@ export const AUDIT_ACTIONS = {
   VEHICLE_UPDATED: { category: "suppliers", module: "transport" },
   VEHICLE_ARCHIVED: { category: "suppliers", module: "transport" },
   VEHICLE_RESTORED: { category: "suppliers", module: "transport" },
+  ITINERARY_CREATED: { category: "customers", module: "itineraries" },
+  ITINERARY_UPDATED: { category: "customers", module: "itineraries" },
+  ITINERARY_DAYS_UPDATED: { category: "customers", module: "itineraries" },
+  ITINERARY_ARCHIVED: { category: "customers", module: "itineraries" },
+  ITINERARY_RESTORED: { category: "customers", module: "itineraries" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

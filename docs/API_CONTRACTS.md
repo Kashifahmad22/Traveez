@@ -163,6 +163,22 @@ Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and 
   - The stored payloads (`CRM_ACTIVITY_PAYLOADS`) hold ids and fixed codes only. The traveller name, interaction summary, note excerpt and visibility in the timeline view are read from the record's current state.
   - A note event is visible only if the note, as it is now, is visible to the viewer. Changing a note from RECORD to PRIVATE therefore hides its earlier events.
 
+## ENG-2 itinerary builder contract (contracts 0.13.0, D-075)
+
+Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
+
+| Route | Key | Notes |
+|---|---|---|
+| `GET /itineraries?enquiryId=` | `itineraries.view` | All options of one visible enquiry, by `optionNo`; `includeArchived` |
+| `POST /itineraries` | `itineraries.create` | New option on a visible, active enquiry |
+| `GET /itineraries/:id` | `itineraries.view` | Detail with days and items |
+| `PATCH /itineraries/:id` | `itineraries.edit` | Header fields, `expectedVersion` |
+| `PUT /itineraries/:id/days` | `itineraries.edit` | Whole ordered day plan, `expectedVersion` |
+| `POST /itineraries/:id/duplicate` | `itineraries.create` | Copy as the next option |
+| `POST /itineraries/:id/archive`, `/restore` | `itineraries.delete` | `expectedVersion` + reason |
+
+Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
+
 ## ENG-1 hotel and vehicle catalogue contract (contracts 0.12.0, D-074)
 Schemas in `packages/contracts/src/catalog.ts`; `CATALOG_ROUTES` lists the 16 routes. `/hotels` [hotels.view/create/edit/delete] and `/transport/vehicles` [transport.*]: list, create, detail, PATCH (expectedVersion), archive/restore (reason). The linked supplier must be HOTEL / TRANSPORT category, same organisation, active and in the caller's view scope, else 400 `supplier_not_available`. Selection [itineraries.create]: `GET /catalog/selection/hotels`, `/hotels/:id`, `/vehicles`, `/vehicles/:id` — active records with an active supplier only (else 404); strict projections `hotelSelectionSchema` / `vehicleSelectionSchema` without supplier, contact, note, registration, tax, rate, cost or margin fields. This replaces the earlier planned selection line above for hotels and vehicles (rooms, vehicle types by destination and activities come later).
 
