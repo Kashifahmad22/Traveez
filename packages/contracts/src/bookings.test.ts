@@ -59,7 +59,8 @@ describe("conversion request", () => {
         acceptance: { ...acceptance, customerConfirmed: false },
       }).success,
     ).toBe(false);
-    const { customerConfirmed: _, ...noConfirm } = acceptance;
+    const noConfirm: Record<string, unknown> = { ...acceptance };
+    delete noConfirm.customerConfirmed;
     expect(
       createBookingRequestSchema.safeParse({
         quotationId: QID,
