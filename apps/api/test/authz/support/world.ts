@@ -83,6 +83,8 @@ export interface OrgRecords {
   vendor: string;
   /** An ACTIVITY supplier created by the owner, through POST /suppliers (SUP-1-BE). */
   supplier: string;
+  /** A booking converted by the owner from an approved quotation of its own (BOOK-001-BE). */
+  booking: string;
   /** A HOTEL record created by the owner, through POST /hotels (ENG-1-BE). */
   hotel: string;
   /** A TRANSPORT vehicle created by the owner, through POST /transport/vehicles (ENG-1-BE). */
@@ -328,6 +330,83 @@ async function buildRecords(
   const quo = await owner.post("/api/v1/quotations", { itineraryId: itin.body.id as string });
   if (quo.status !== 201)
     throw new Error(`quotation create failed: ${quo.status} ${JSON.stringify(quo.body)}`);
+  // BOOK-001-BE: a booking of its own customer and enquiry (the sample enquiry stays as it is). The
+  // quotation is priced and finalised (APPROVED: no discount) and converted by the owner.
+  const bookingPhone = String(Number(customerPhone) + 10);
+  const bCust = await owner.post("/api/v1/customers", {
+    type: "INDIVIDUAL",
+    displayName: `Booking customer ${tag}`,
+    phone: bookingPhone,
+  });
+  if (bCust.status !== 201) throw new Error(`booking customer failed: ${bCust.status}`);
+  await prisma.customer.update({
+    where: { id: bCust.body.id as string },
+    data: { stateCode: "07" },
+  });
+  const defaultGst = await owner.post("/api/v1/gst-registrations", {
+    gstin: "07ABCDE1234F2Z4",
+    stateCode: "07",
+    registrationType: "REGULAR",
+    effectiveFrom: "2026-04-01",
+    isDefault: true,
+    reason,
+  });
+  if (defaultGst.status !== 201) throw new Error(`default gst failed: ${defaultGst.status}`);
+  const bEnq = await owner.post("/api/v1/enquiries", {
+    customerId: bCust.body.id as string,
+    destinations: ["Goa"],
+    adults: 2,
+  });
+  if (bEnq.status !== 201) throw new Error(`booking enquiry failed: ${bEnq.status}`);
+  const bItin = await owner.post("/api/v1/itineraries", {
+    enquiryId: bEnq.body.id as string,
+    title: `Matrix booking option ${tag}`,
+    destinations: ["Goa"],
+    nights: 0,
+    adults: 2,
+  });
+  if (bItin.status !== 201) throw new Error(`booking itinerary failed: ${bItin.status}`);
+  const bQuo = await owner.post("/api/v1/quotations", { itineraryId: bItin.body.id as string });
+  if (bQuo.status !== 201) throw new Error(`booking quotation failed: ${bQuo.status}`);
+  const bQuoId = bQuo.body.id as string;
+  const bContent = await owner.send("patch", `/api/v1/quotations/${bQuoId}/draft/content`, {
+    expectedVersion: 1,
+    termsText: "Matrix terms",
+  });
+  if (bContent.status !== 200) throw new Error(`booking content failed: ${bContent.status}`);
+  const bPriced = await owner.put(`/api/v1/quotations/${bQuoId}/draft/pricing`, {
+    expectedVersion: bContent.body.version as number,
+    supplyModel: "TOUR_PACKAGE_NO_ITC",
+    isOverseasPackage: false,
+    lines: [
+      {
+        category: "ACTIVITY",
+        description: "Matrix booking line",
+        quantity: 1,
+        unitCost: { currency: "INR", amountMinor: "100000" },
+        supplierTaxRuleCode: null,
+        supplierPriceIncludesTax: false,
+        markup: { kind: "bps", bps: 1000 },
+      },
+    ],
+  });
+  if (bPriced.status !== 200)
+    throw new Error(`booking pricing failed: ${bPriced.status} ${JSON.stringify(bPriced.body)}`);
+  const bFin = await owner.post(`/api/v1/quotations/${bQuoId}/finalize`, {
+    expectedVersion: bPriced.body.version as number,
+  });
+  if (bFin.status !== 200) throw new Error(`booking finalize failed: ${bFin.status}`);
+  const bConv = await owner.post("/api/v1/bookings", {
+    quotationId: bQuoId,
+    versionNo: 1,
+    acceptance: {
+      customerConfirmed: true,
+      acceptedAt: new Date().toISOString(),
+      channel: "PHONE_CALL",
+    },
+  });
+  if (bConv.status !== 201)
+    throw new Error(`booking conversion failed: ${bConv.status} ${JSON.stringify(bConv.body)}`);
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -360,6 +439,7 @@ async function buildRecords(
     enquiry: enq.body.id as string,
     itinerary: itin.body.id as string,
     quotation: quo.body.id as string,
+    booking: bConv.body.id as string,
     hotelSupplier: hotelSup.body.id as string,
     vendor: vendorSup.body.id as string,
     supplier: otherSup.body.id as string,
@@ -423,6 +503,7 @@ export async function buildWorld(): Promise<World> {
       customer: A.customer,
       enquiry: A.enquiry,
       itinerary: A.itinerary,
+      quotation: A.quotation,
       hotelSupplier: A.hotelSupplier,
       vendor: A.vendor,
     },

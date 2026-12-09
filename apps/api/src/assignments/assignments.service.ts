@@ -30,6 +30,7 @@ import { can, type Principal, scopeFilter, scopeOf } from "../access/access-core
 import { InvalidInputException, PermissionDeniedException } from "../access/exceptions";
 import { AuditService } from "../audit/audit.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
+import { BookingAccessService } from "../bookings/booking-access.service";
 import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import { EmployeesService, type Meta } from "../employees/employees.service";
@@ -53,6 +54,7 @@ export class AssignmentsService {
     @Inject(EmployeesService) private readonly employees: EmployeesService,
     @Inject(CustomerAccessService) private readonly customers: CustomerAccessService,
     @Inject(EnquiryAccessService) private readonly enquiries: EnquiryAccessService,
+    @Inject(BookingAccessService) private readonly bookings: BookingAccessService,
   ) {}
 
   /** CUSTOMER resources: exists in the caller's organisation and inside the caller's `key` scope. */
@@ -214,6 +216,12 @@ export class AssignmentsService {
     if (
       input.resourceType === "ENQUIRY" &&
       !(await this.enquiries.inScope(actor, "enquiries.assign", input.resourceId))
+    )
+      throw new NotFoundException();
+    // BOOKING (BOOK-001-BE): the booking exists in the organisation and lies in the caller's assign scope.
+    if (
+      input.resourceType === "BOOKING" &&
+      !(await this.bookings.inScope(actor, "bookings.assign", input.resourceId))
     )
       throw new NotFoundException();
     const assignee = await this.assertAssignee(

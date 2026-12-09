@@ -411,7 +411,8 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
           stateCode: "07",
           registrationType: "REGULAR",
           effectiveFrom: "2026-01-01",
-          isDefault: true,
+          // Not the default: the authz world already holds the default period from 2026-04-01 (BOOK-001 sample).
+          isDefault: false,
           reason,
         }),
       [{ action: "GST_REGISTRATION_CREATED" }],
@@ -1046,6 +1047,38 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
       "POST /quotations/:id/approve",
       () => send(o(), "post", `/api/v1/quotations/${q2}/approve`, { expectedVersion: 3 }),
       [{ action: "QUOTATION_APPROVED", entityId: q2 }],
+    );
+    // BOOK-001: converting the approved quotation two (the employee records the customer's acceptance).
+    const bk = (
+      await audited(
+        "POST /bookings",
+        () =>
+          send(o(), "post", "/api/v1/bookings", {
+            quotationId: q2,
+            versionNo: 1,
+            acceptance: {
+              customerConfirmed: true,
+              acceptedAt: new Date().toISOString(),
+              channel: "PHONE_CALL",
+            },
+          }),
+        [{ action: "BOOKING_CREATED" }, { action: "ENQUIRY_STATUS_CHANGED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "PATCH /bookings/:id",
+      () =>
+        send(o(), "patch", `/api/v1/bookings/${bk}`, {
+          expectedVersion: 1,
+          arrivalDetails: "Gate two",
+        }),
+      [{ action: "BOOKING_UPDATED", entityId: bk }],
+    );
+    await audited(
+      "POST /bookings/:id/status",
+      () =>
+        send(o(), "post", `/api/v1/bookings/${bk}/status`, { expectedVersion: 2, to: "CONFIRMED" }),
+      [{ action: "BOOKING_STATUS_CHANGED", entityId: bk }],
     );
     // Quotation 3: no discount, approved at finalise, then revised.
     const i3 = await option("Audit quote three");
