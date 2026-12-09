@@ -31,9 +31,10 @@
  * enquiries.view; otherwise the identical 404. Conversion needs bookings.create, the quotation visible
  * under quotations.view and the customer under customers.view (404 otherwise).
  *
- * Views: one audience. Customer-safe content only (the customer view of the accepted version, its selling
- * total, the acceptance record, operational fields, status history). No supplier cost, rate, margin,
- * markup or payment field exists in any booking view, whoever asks (QUOTATION_SALES_FORBIDDEN_KEY).
+ * Views: customer-safe content only (the customer view of the accepted version, the acceptance record,
+ * operational fields, status history). No supplier cost, rate, margin, markup or payment field exists in
+ * any booking view, whoever asks (QUOTATION_SALES_FORBIDDEN_KEY). The selling total, the accepted pricing
+ * and the payment terms are commercial: present only in the COMMERCIAL audience (see BOOKING_AUDIENCES).
  * Payments, supplier services, invoices and refunds are later milestones.
  *
  * Every mutation carries `expectedVersion` where the booking exists (409 when stale) and is audited in
@@ -167,7 +168,21 @@ export const bookingTravellersSchema = z.strictObject({
   infants: z.number().int().min(0),
 });
 
-export const bookingSummarySchema = z.strictObject({
+/**
+ * Audiences (D-078 review). Commercial fields (the selling total, the accepted pricing and the payment
+ * terms) are deny-by-default: COMMERCIAL only when the caller sees the booking's quotation under
+ * quotations.view record scope; everyone else with booking access (e.g. hotel, transport or operations
+ * staff) gets OPERATIONAL, where those keys are absent. Chosen by the server, never by the request.
+ */
+export const BOOKING_AUDIENCES = ["COMMERCIAL", "OPERATIONAL"] as const;
+export const bookingAudienceSchema = z.enum(BOOKING_AUDIENCES);
+export type BookingAudience = z.infer<typeof bookingAudienceSchema>;
+
+/** Keys that must never appear in an OPERATIONAL booking response (tests scan recursively). */
+export const BOOKING_COMMERCIAL_KEY =
+  /(paise|pricing|paymentTerms|grandTotal|taxSummary|tcs|price|amount)/i;
+
+const summaryFields = {
   id: idSchema,
   number: bookingNumberSchema,
   status: bookingStatusSchema,
@@ -181,11 +196,24 @@ export const bookingSummarySchema = z.strictObject({
   travelStart: calendarDateSchema.nullable(),
   travelEnd: calendarDateSchema.nullable(),
   travellers: bookingTravellersSchema,
-  /** Selling grand total of the accepted version (paise), as accepted. */
-  totalPaise: minorUnitsSchema,
   createdAt: instantSchema,
   updatedAt: instantSchema,
+};
+
+export const bookingCommercialSummarySchema = z.strictObject({
+  audience: z.literal("COMMERCIAL"),
+  ...summaryFields,
+  /** Selling grand total of the accepted version (paise), as accepted. */
+  totalPaise: minorUnitsSchema,
 });
+export const bookingOperationalSummarySchema = z.strictObject({
+  audience: z.literal("OPERATIONAL"),
+  ...summaryFields,
+});
+export const bookingSummarySchema = z.discriminatedUnion("audience", [
+  bookingCommercialSummarySchema,
+  bookingOperationalSummarySchema,
+]);
 export type BookingSummary = z.infer<typeof bookingSummarySchema>;
 
 export const bookingAcceptanceSchema = z.strictObject({
@@ -211,12 +239,16 @@ export const bookingHistoryEntrySchema = z.strictObject({
 });
 export type BookingHistoryEntry = z.infer<typeof bookingHistoryEntrySchema>;
 
-export const bookingDetailSchema = bookingSummarySchema.extend({
+/** The accepted customer view without its commercial parts (pricing, payment terms). */
+export const bookingOperationalAcceptedSchema = quotationCustomerViewSchema.omit({
+  pricing: true,
+  paymentTermsText: true,
+});
+
+const detailFields = {
   version: z.number().int().min(1),
   owner: employeeRefSchema,
   acceptance: bookingAcceptanceSchema,
-  /** Customer view of the accepted version, frozen at conversion. */
-  accepted: quotationCustomerViewSchema,
   arrivalDetails: z.string().nullable(),
   departureDetails: z.string().nullable(),
   operationalNotes: z.string().nullable(),
@@ -227,7 +259,22 @@ export const bookingDetailSchema = bookingSummarySchema.extend({
   canEdit: z.boolean(),
   /** Oldest first. */
   history: z.array(bookingHistoryEntrySchema),
+};
+
+export const bookingCommercialDetailSchema = bookingCommercialSummarySchema.extend({
+  ...detailFields,
+  /** Customer view of the accepted version, frozen at conversion. */
+  accepted: quotationCustomerViewSchema,
 });
+export const bookingOperationalDetailSchema = bookingOperationalSummarySchema.extend({
+  ...detailFields,
+  /** The frozen customer view without pricing and payment terms. */
+  accepted: bookingOperationalAcceptedSchema,
+});
+export const bookingDetailSchema = z.discriminatedUnion("audience", [
+  bookingCommercialDetailSchema,
+  bookingOperationalDetailSchema,
+]);
 export type BookingDetail = z.infer<typeof bookingDetailSchema>;
 
 export const bookingListResultSchema = pageResultSchema(bookingSummarySchema);

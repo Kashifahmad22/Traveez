@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { BOOKING_ONE, bookingDetail } from "@/test/booking-fixtures";
+import { BOOKING_ONE, bookingDetail, operationalBookingDetail } from "@/test/booking-fixtures";
 import { uid } from "@/test/admin-fixtures";
 import { IDS } from "@/test/fixtures";
 import { problem } from "@/test/msw/problems";
@@ -93,6 +93,32 @@ describe("booking page: read-only content", () => {
     expect(items[0]).toHaveTextContent("Booking created");
     expect(items[1]).toHaveTextContent("Operational details updated");
     expect(items[1]).toHaveTextContent("Changed: Arrival details");
+  });
+});
+
+describe("booking page: operational audience (D-078 review)", () => {
+  it("shows the trip without the total, the pricing or the payment terms", async () => {
+    serveBooking(operationalBookingDetail());
+    await openBooking();
+    const trip = region("Trip");
+    expect(within(trip).getByText("2 adults, 1 child, 0 infants")).toBeInTheDocument();
+    expect(within(trip).queryByText("Accepted total")).not.toBeInTheDocument();
+    const accepted = region("Accepted quotation");
+    expect(within(accepted).getByText("Beach Resort, Goa")).toBeInTheDocument();
+    expect(
+      within(accepted).getByText("Prices and payment terms are not shown for your role."),
+    ).toBeInTheDocument();
+    expect(within(accepted).queryByText("Payment terms")).not.toBeInTheDocument();
+    expect(within(accepted).queryByText("Grand total")).not.toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toMatch(/₹/);
+  });
+
+  it("the commercial audience still shows the accepted total and pricing", async () => {
+    serveBooking(bookingDetail());
+    await openBooking();
+    expect(within(region("Trip")).getByText("Accepted total")).toBeInTheDocument();
+    expect(within(region("Accepted quotation")).getByText("Grand total")).toBeInTheDocument();
+    expect(within(region("Accepted quotation")).getByText("Payment terms")).toBeInTheDocument();
   });
 });
 

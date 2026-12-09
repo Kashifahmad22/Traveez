@@ -64,7 +64,9 @@ export function TripFacts({ booking }: { booking: BookingDetail }) {
             count(travellers.infants, "infant", "infants"),
           ].join(", ")}
         </Field>
-        <Field label="Accepted total">{formatPaiseInr(booking.totalPaise)}</Field>
+        {booking.audience === "COMMERCIAL" ? (
+          <Field label="Accepted total">{formatPaiseInr(booking.totalPaise)}</Field>
+        ) : null}
       </dl>
     </section>
   );

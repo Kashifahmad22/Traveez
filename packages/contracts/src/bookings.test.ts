@@ -196,3 +196,58 @@ describe("quotation conversion summary", () => {
     ).toBe(false);
   });
 });
+
+describe("booking audiences (D-078 review: commercial fields are deny-by-default)", () => {
+  it("only the COMMERCIAL audience carries the total, the pricing and the payment terms", async () => {
+    const m = await import("./bookings.js");
+    expect(m.BOOKING_AUDIENCES).toEqual(["COMMERCIAL", "OPERATIONAL"]);
+    const opShape = m.bookingOperationalDetailSchema.shape;
+    expect("totalPaise" in opShape).toBe(false);
+    expect("pricing" in m.bookingOperationalAcceptedSchema.shape).toBe(false);
+    expect("paymentTermsText" in m.bookingOperationalAcceptedSchema.shape).toBe(false);
+    expect("totalPaise" in m.bookingOperationalSummarySchema.shape).toBe(false);
+    expect("totalPaise" in m.bookingCommercialSummarySchema.shape).toBe(true);
+  });
+
+  it("an OPERATIONAL view with a commercial field does not parse (strict)", async () => {
+    const m = await import("./bookings.js");
+    const summary = {
+      audience: "OPERATIONAL",
+      id: QID,
+      number: "B-2026-0001",
+      status: "CONFIRMED",
+      customerId: QID,
+      customerName: "A",
+      enquiryId: QID,
+      quotationId: QID,
+      quotationNumber: "Q-2026-0001",
+      versionNo: 1,
+      travelStart: null,
+      travelEnd: null,
+      travellers: { adults: 2, children: 0, infants: 0 },
+      createdAt: "2026-12-09T10:00:00.000Z",
+      updatedAt: "2026-12-09T10:00:00.000Z",
+    };
+    expect(m.bookingSummarySchema.safeParse(summary).success).toBe(true);
+    expect(m.bookingSummarySchema.safeParse({ ...summary, totalPaise: "100" }).success).toBe(false);
+    expect(m.bookingSummarySchema.safeParse({ ...summary, audience: "COMMERCIAL" }).success).toBe(
+      false,
+    );
+  });
+
+  it("the commercial key pattern names every field the OPERATIONAL view drops", async () => {
+    const { BOOKING_COMMERCIAL_KEY } = await import("./bookings.js");
+    for (const k of ["totalPaise", "pricing", "paymentTermsText", "grandTotalPaise", "taxSummary"])
+      expect(BOOKING_COMMERCIAL_KEY.test(k)).toBe(true);
+    // `total` is the list's page count, not money.
+    for (const k of [
+      "travellers",
+      "arrivalDetails",
+      "operationalNotes",
+      "days",
+      "inclusions",
+      "total",
+    ])
+      expect(BOOKING_COMMERCIAL_KEY.test(k)).toBe(false);
+  });
+});

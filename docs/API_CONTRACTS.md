@@ -170,12 +170,14 @@ Source: `packages/contracts/src/bookings.ts` (`BOOKING_ROUTES`, 5 routes) and `b
 | Route | Key | Notes |
 |---|---|---|
 | `GET /bookings` | `bookings.view` | Paged, newest first; `?status=&enquiryId=&quotationId=` → `bookingListResultSchema` |
-| `POST /bookings` | `bookings.create` | `{quotationId, versionNo, acceptance:{customerConfirmed:true, acceptedAt, channel, note?}}`. Quotation under `quotations.view`, customer under `customers.view`. Latest APPROVED, unexpired version; acceptance not in the future nor before approval; one booking per version, one live booking per quotation. Stores the version's customer view and grand total (no re-pricing); enquiry → WON, PROSPECT customer → ACTIVE. 201 → `bookingDetailSchema` |
+| `POST /bookings` | `bookings.create` | `{quotationId, versionNo, acceptance:{customerConfirmed:true, acceptedAt, channel, note?}}`. Quotation under `quotations.view`, customer under `customers.view`. Latest APPROVED, unexpired version; acceptance not in the future nor before approval; one booking per version, one live booking per quotation. Stores the version's customer view and grand total (no re-pricing); enquiry → WON from any state, LOST included (audit `before {status, lostReason}`, `after {status, via: BOOKING_CONVERSION, bookingId, quotationId, versionNo}`), PROSPECT customer → ACTIVE. 201 → `bookingDetailSchema` |
 | `GET /bookings/:id` | `bookings.view` | Detail: acceptance, `accepted` (frozen customer view), operational fields, `allowedTransitions`, `canEdit`, history |
 | `PATCH /bookings/:id` | `bookings.edit` | `expectedVersion` + any of `arrivalDetails`, `departureDetails`, `operationalNotes` (null clears); 422 `booking_closed` when COMPLETED/CANCELLED |
 | `POST /bookings/:id/status` | `bookings.edit` | `{expectedVersion, to, reason?}` along `BOOKING_TRANSITIONS`; reason required for CANCELLED only; 422 `invalid_transition` |
 
 Errors: 400 schema; 403 missing key; 404 scope; 409 stale `expectedVersion`; 422 `BOOKING_BUSINESS_RULE_CODES`. `QuotationDetail.conversion` = `{canConvert, booking}`; `booking` is null for callers without bookings.view. Audit: `BOOKING_CREATED`, `BOOKING_UPDATED`, `BOOKING_STATUS_CHANGED` (ids, codes and field names only). No cost, supplier, margin or payment field in any booking view.
+
+Audiences (deny-by-default): summary and detail are discriminated unions on `audience`. `COMMERCIAL` when the caller can see the booking's quotation under `quotations.view` record scope: adds `totalPaise`, `accepted.pricing`, `accepted.paymentTermsText`. `OPERATIONAL` otherwise (e.g. hotel or transport managers assigned to the booking): those keys are absent (not null); itinerary, dates, travellers, inclusions/exclusions, acceptance and operational fields remain. Rate or cost keys never unlock the commercial view.
 
 ## QUO-002 quotation PDF and manual WhatsApp sharing (contracts 0.15.0, D-077)
 

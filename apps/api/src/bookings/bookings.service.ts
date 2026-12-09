@@ -6,6 +6,7 @@
  */
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  type BookingAudience,
   type BookingDetail,
   type BookingListQuery,
   type BookingListResult,
@@ -45,7 +46,13 @@ import {
   lockBooking,
   lockEnquiryChain,
 } from "./booking-lock";
-import { BOOKING_INCLUDE, type BookingRow, detailOf, summaryOf } from "./booking-views";
+import {
+  BOOKING_INCLUDE,
+  type BookingRow,
+  detailOf,
+  QUOTATION_SCOPE_SELECT,
+  summaryOf,
+} from "./booking-views";
 
 const CLOSED: readonly BookingStatus[] = ["COMPLETED", "CANCELLED"];
 const EDITABLE_FIELDS = ["arrivalDetails", "departureDetails", "operationalNotes"] as const;
@@ -88,10 +95,11 @@ export class BookingsService {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
+        include: { quotation: { select: QUOTATION_SCOPE_SELECT } },
       }),
     ]);
     return {
-      items: rows.map((r) => summaryOf(r)),
+      items: rows.map((r) => summaryOf(r, this.audienceOf(p, r.quotation))),
       page: q.page,
       pageSize: q.pageSize,
       total,
@@ -246,7 +254,8 @@ export class BookingsService {
       },
     });
 
-    // Enquiry → WON (audited and on the timeline like a manual status change).
+    // Enquiry → WON from any state, LOST included (D-078: an explicitly accepted quotation wins the
+    // enquiry). Audited with the previous state and the conversion that caused it, and on the timeline.
     const enquiry = await tx.enquiry.findFirstOrThrow({
       where: { id: q.enquiryId, organizationId: org },
       select: { status: true, lostReason: true },
@@ -264,8 +273,17 @@ export class BookingsService {
         action: "ENQUIRY_STATUS_CHANGED",
         entityType: "Enquiry",
         entityId: q.enquiryId,
+        before: {
+          status: enquiry.status,
+          lostReason: enquiry.lostReason,
+        } as Prisma.InputJsonObject,
         after: {
+          status: "WON",
           changedFields: enquiry.lostReason === null ? ["status"] : ["status", "lostReason"],
+          via: "BOOKING_CONVERSION",
+          bookingId: booking.id,
+          quotationId: q.id,
+          versionNo: v.versionNo,
         } as Prisma.InputJsonObject,
       });
       await this.activity.record(tx, {
@@ -299,6 +317,7 @@ export class BookingsService {
         versionNo: v.versionNo,
         channel: b.acceptance.channel,
         customerLifecycleChanged: lifecycle.count === 1,
+        enquiryPreviousStatus: enquiry.status,
       } as Prisma.InputJsonObject,
     });
     return booking.id;
@@ -453,6 +472,26 @@ export class BookingsService {
     return detailOf(row, {
       allowedTransitions,
       canEdit: editable && !CLOSED.includes(row.status),
+      audience: this.audienceOf(p, row.quotation),
     });
+  }
+
+  /**
+   * Commercial fields are deny-by-default (D-078 review): COMMERCIAL only when the caller sees the
+   * booking's quotation under quotations.view record scope (booking routes already require the enquiry).
+   * Booking access alone (hotel, transport, operations staff) gives OPERATIONAL, whatever sensitive keys.
+   */
+  private audienceOf(
+    p: Principal,
+    quotation: {
+      organizationId: string;
+      ownerId: string;
+      createdById: string;
+      departmentId: string | null;
+    },
+  ): BookingAudience {
+    return this.quotations.canAccess(p, "quotations.view", quotation)
+      ? "COMMERCIAL"
+      : "OPERATIONAL";
   }
 }

@@ -132,7 +132,13 @@ function BookingTable({ rows }: { rows: BookingSummary[] }) {
                   : "Not set"}
               </td>
               <td className="px-3 py-2">{travellerText(row)}</td>
-              <td className="px-3 py-2">{formatPaiseInr(row.totalPaise)}</td>
+              <td className="px-3 py-2">
+                {row.audience === "COMMERCIAL" ? (
+                  formatPaiseInr(row.totalPaise)
+                ) : (
+                  <span className="text-muted-foreground">Not shown</span>
+                )}
+              </td>
               <td className="px-3 py-2">
                 <Badge tone={BOOKING_STATUS_TONES[row.status]}>
                   {BOOKING_STATUS_LABELS[row.status]}

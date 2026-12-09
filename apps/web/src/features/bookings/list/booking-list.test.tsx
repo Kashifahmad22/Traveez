@@ -54,6 +54,19 @@ describe("bookings list", () => {
     expect(screen.getByText("Showing 1–2 of 2")).toBeInTheDocument();
   });
 
+  it("shows no total for an operational row (D-078 review)", async () => {
+    const operational = Object.fromEntries(
+      Object.entries({ ...bookingSummary(), audience: "OPERATIONAL" }).filter(
+        ([k]) => k !== "totalPaise",
+      ),
+    ) as unknown as Parameters<typeof serveList>[0]["items"][number];
+    serveList({ items: [operational], page: 1, pageSize: 25, total: 1 });
+    renderApp(BOOKINGS_PATH);
+    const row = at(rowsOf(await screen.findByRole("table")), 0);
+    expect(within(row).getByText("Not shown")).toBeInTheDocument();
+    expect(row.textContent ?? "").not.toMatch(/₹/);
+  });
+
   it("pages forward with page 2 and keeps no status filter", async () => {
     const requests: URL[] = [];
     serveList({ items: [bookingSummary()], page: 2, pageSize: 25, total: 26 }, (url) =>

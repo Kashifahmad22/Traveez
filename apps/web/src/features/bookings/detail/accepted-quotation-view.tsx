@@ -1,4 +1,4 @@
-import type { ItineraryDay, ItineraryItem, QuotationCustomerView } from "@ghar/contracts";
+import type { BookingDetail, ItineraryDay, ItineraryItem } from "@ghar/contracts";
 import type { ReactNode } from "react";
 import { formatCalendarDate } from "@/lib/format-date";
 import { ESTIMATE_NOTICE, LINE_CATEGORY_LABELS } from "@/features/quotations/labels";
@@ -96,9 +96,12 @@ function ListOrNotSet({ items }: { items: string[] }) {
 /**
  * The quotation version that was accepted, as the customer saw it: trip, days, inclusions, terms and the
  * pricing exactly as stored at conversion. Read-only; every amount is shown as returned, never recalculated.
+ * The OPERATIONAL audience (D-078 review) has no pricing and no payment terms: those parts are not shown.
  */
-export function AcceptedQuotationView({ accepted }: { accepted: QuotationCustomerView }) {
-  const { itinerary, pricing } = accepted;
+export function AcceptedQuotationView({ accepted }: { accepted: BookingDetail["accepted"] }) {
+  const { itinerary } = accepted;
+  const pricing = "pricing" in accepted ? accepted.pricing : null;
+  const paymentTerms = "paymentTermsText" in accepted ? accepted.paymentTermsText : undefined;
   return (
     <div className="space-y-6">
       <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
@@ -141,96 +144,106 @@ export function AcceptedQuotationView({ accepted }: { accepted: QuotationCustome
         <Block label="Terms">
           <TextOrNotSet text={accepted.termsText} />
         </Block>
-        <Block label="Payment terms">
-          <TextOrNotSet text={accepted.paymentTermsText} />
-        </Block>
+        {paymentTerms !== undefined ? (
+          <Block label="Payment terms">
+            <TextOrNotSet text={paymentTerms} />
+          </Block>
+        ) : null}
         <Block label="Notes to customer">
           <TextOrNotSet text={accepted.notesToCustomer} />
         </Block>
       </dl>
 
-      <div className="space-y-3">
-        <h3 className="text-sm font-medium text-foreground">Pricing</h3>
-        {pricing.estimate ? (
-          <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{ESTIMATE_NOTICE}</p>
-        ) : null}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th scope="col" className="py-1 pr-3">
-                  Item
-                </th>
-                <th scope="col" className="py-1 pr-3">
-                  Qty
-                </th>
-                <th scope="col" className="py-1 pr-3">
-                  Amount
-                </th>
-                <th scope="col" className="py-1 pr-3">
-                  Tax
-                </th>
-                <th scope="col" className="py-1 pr-3">
-                  Total
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {pricing.lines.map((line) => (
-                <tr key={line.id} className="border-t border-border align-top">
-                  <td className="py-2 pr-3">
-                    <span className="block text-foreground">{line.description}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {LINE_CATEGORY_LABELS[line.category] ?? line.category}
-                    </span>
-                  </td>
-                  <td className="py-2 pr-3">{line.quantity}</td>
-                  <td className="py-2 pr-3">{formatPaiseInr(line.sellExTaxPaise)}</td>
-                  <td className="py-2 pr-3">{formatPaiseInr(line.customerTaxPaise)}</td>
-                  <td className="py-2 pr-3 font-medium">{formatPaiseInr(line.totalPaise)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {pricing.taxSummary.length > 0 ? (
+      {pricing === null ? (
+        <p className="text-sm text-muted-foreground">
+          Prices and payment terms are not shown for your role.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <h3 className="text-sm font-medium text-foreground">Pricing</h3>
+          {pricing.estimate ? (
+            <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{ESTIMATE_NOTICE}</p>
+          ) : null}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <caption className="mb-1 text-left text-sm font-medium text-foreground">Tax</caption>
               <thead className="text-left text-xs uppercase text-muted-foreground">
                 <tr>
                   <th scope="col" className="py-1 pr-3">
-                    Component
+                    Item
                   </th>
                   <th scope="col" className="py-1 pr-3">
-                    Taxable
+                    Qty
                   </th>
                   <th scope="col" className="py-1 pr-3">
                     Amount
                   </th>
+                  <th scope="col" className="py-1 pr-3">
+                    Tax
+                  </th>
+                  <th scope="col" className="py-1 pr-3">
+                    Total
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {pricing.taxSummary.map((row, index) => (
-                  <tr
-                    key={`${row.component}-${row.ruleCode}-${index}`}
-                    className="border-t border-border"
-                  >
-                    <td className="py-1 pr-3">{row.component}</td>
-                    <td className="py-1 pr-3">{formatPaiseInr(row.taxablePaise)}</td>
-                    <td className="py-1 pr-3">{formatPaiseInr(row.amountPaise)}</td>
+                {pricing.lines.map((line) => (
+                  <tr key={line.id} className="border-t border-border align-top">
+                    <td className="py-2 pr-3">
+                      <span className="block text-foreground">{line.description}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {LINE_CATEGORY_LABELS[line.category] ?? line.category}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3">{line.quantity}</td>
+                    <td className="py-2 pr-3">{formatPaiseInr(line.sellExTaxPaise)}</td>
+                    <td className="py-2 pr-3">{formatPaiseInr(line.customerTaxPaise)}</td>
+                    <td className="py-2 pr-3 font-medium">{formatPaiseInr(line.totalPaise)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : null}
-        <dl className="grid gap-2 sm:grid-cols-2">
-          <TotalRow label="Amount before tax" value={pricing.totals.sellExTaxPaise} />
-          <TotalRow label="Tax" value={pricing.totals.customerTaxPaise} />
-          <TotalRow label="Grand total" value={pricing.totals.grandTotalPaise} strong />
-        </dl>
-      </div>
+          {pricing.taxSummary.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <caption className="mb-1 text-left text-sm font-medium text-foreground">
+                  Tax
+                </caption>
+                <thead className="text-left text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="py-1 pr-3">
+                      Component
+                    </th>
+                    <th scope="col" className="py-1 pr-3">
+                      Taxable
+                    </th>
+                    <th scope="col" className="py-1 pr-3">
+                      Amount
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pricing.taxSummary.map((row, index) => (
+                    <tr
+                      key={`${row.component}-${row.ruleCode}-${index}`}
+                      className="border-t border-border"
+                    >
+                      <td className="py-1 pr-3">{row.component}</td>
+                      <td className="py-1 pr-3">{formatPaiseInr(row.taxablePaise)}</td>
+                      <td className="py-1 pr-3">{formatPaiseInr(row.amountPaise)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          <dl className="grid gap-2 sm:grid-cols-2">
+            <TotalRow label="Amount before tax" value={pricing.totals.sellExTaxPaise} />
+            <TotalRow label="Tax" value={pricing.totals.customerTaxPaise} />
+            <TotalRow label="Grand total" value={pricing.totals.grandTotalPaise} strong />
+          </dl>
+        </div>
+      )}
     </div>
   );
 }

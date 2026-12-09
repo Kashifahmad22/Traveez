@@ -7,6 +7,7 @@
  */
 import { kolkataYear } from "../../src/quotations/quotation-lock";
 import {
+  BOOKING_COMMERCIAL_KEY,
   QUOTATION_SALES_FORBIDDEN_KEY,
   bookingDetailSchema,
   bookingListResultSchema,
@@ -445,6 +446,7 @@ describe("conversion of the latest approved version", () => {
         "bookingId",
         "channel",
         "customerLifecycleChanged",
+        "enquiryPreviousStatus",
         "number",
         "quotationId",
         "versionNo",
@@ -452,6 +454,47 @@ describe("conversion of the latest approved version", () => {
     );
     expect((bookingAudit.after as Record<string, unknown>).customerLifecycleChanged).toBe(true);
   });
+
+  it("an explicitly accepted quotation converts a LOST enquiry to WON; the audit explains the previous state", async () => {
+    const { enquiryId: lostEnquiry } = await customerWithEnquiry("Lost Then Won");
+    const q = await quotationFor(lostEnquiry, { title: "Came back" });
+    const cur = await call(sales, "get", `${E}/${lostEnquiry}`);
+    const lost = await call(sales, "post", `${E}/${lostEnquiry}/status`, {
+      expectedVersion: cur.body.version,
+      to: "LOST",
+      lostReason: "PRICE",
+    });
+    expect(lost.status).toBe(200);
+
+    const res = await convert(sales, q.id, 1);
+    expect(res.status).toBe(201);
+    const enq = await ctx.prisma.enquiry.findUniqueOrThrow({ where: { id: lostEnquiry } });
+    expect(enq.status).toBe("WON");
+    expect(enq.lostReason).toBeNull();
+
+    const audit = await ctx.prisma.auditLog.findFirstOrThrow({
+      where: { organizationId: ctx.orgA, action: "ENQUIRY_STATUS_CHANGED", entityId: lostEnquiry },
+      orderBy: { at: "desc" },
+    });
+    expect(audit.before).toEqual({ status: "LOST", lostReason: "PRICE" });
+    expect(audit.after).toEqual({
+      status: "WON",
+      changedFields: ["status", "lostReason"],
+      via: "BOOKING_CONVERSION",
+      bookingId: res.body.id,
+      quotationId: q.id,
+      versionNo: 1,
+    });
+    const created = await ctx.prisma.auditLog.findFirstOrThrow({
+      where: { organizationId: ctx.orgA, action: "BOOKING_CREATED", entityId: res.body.id },
+    });
+    expect((created.after as Record<string, unknown>).enquiryPreviousStatus).toBe("LOST");
+    const event = await ctx.prisma.activityEvent.findFirstOrThrow({
+      where: { enquiryId: lostEnquiry, eventType: "enquiry.status_changed" },
+      orderBy: { occurredAt: "desc" },
+    });
+    expect(event.payload).toMatchObject({ from: "LOST", to: "WON" });
+  }, 180_000);
 
   it("GET returns the same detail, and the list shows it newest first", async () => {
     const res = await call(sales, "get", `${B}/${rows.id}`);
@@ -1086,6 +1129,111 @@ describe("isolation, scope and permissions", () => {
     expect(detail.status).toBe(200);
     expect(detail.body.conversion).toEqual({ canConvert: false, booking: null });
     expect(JSON.stringify(detail.body)).not.toContain(ownBooking);
+  });
+});
+
+describe("commercial fields by audience (deny-by-default)", () => {
+  let bookingId = "";
+  let quotationId = "";
+  let grandTotal = "";
+  let hotelMgr: Browser;
+  let transportMgr: Browser;
+
+  // Template-like grants: hotel/transport managers hold their rate keys and operational booking access
+  // (here also enquiries.view, which an admin must grant before any booking is reachable at all).
+  const opsLike = (module: "hotels" | "transport") => [
+    g(module, "view", "assigned"),
+    g(module, "edit", "assigned"),
+    g("bookings", "view", "assigned"),
+    g("operations", "view", "assigned"),
+    g("enquiries", "view", "all"),
+  ];
+
+  beforeAll(async () => {
+    const { enquiryId } = await customerWithEnquiry("Commercial Person");
+    const q = await quotationFor(enquiryId, { title: "Commercial" });
+    quotationId = q.id;
+    const res = await convert(sales, quotationId, 1);
+    expect(res.status).toBe(201);
+    bookingId = res.body.id as string;
+    grandTotal = (await call(sales, "get", `${Q}/${quotationId}`)).body.grandTotalPaise as string;
+    hotelMgr = await make("b1-hotelmgr@ghar.test", opsLike("hotels"), ["sensitive.hotel_rates"]);
+    transportMgr = await make("b1-transportmgr@ghar.test", opsLike("transport"), [
+      "sensitive.transport_costs",
+    ]);
+    for (const email of ["b1-hotelmgr@ghar.test", "b1-transportmgr@ghar.test"]) {
+      const e = await ctx.prisma.employee.findFirstOrThrow({
+        where: { organizationId: ctx.orgA, user: { email } },
+      });
+      const a = await call(ctx.owner, "post", `${API}/assignments`, {
+        resourceType: "BOOKING",
+        resourceId: bookingId,
+        employeeId: e.id,
+        role: "OPS",
+      });
+      expect(a.status).toBe(201);
+    }
+  }, 180_000);
+
+  const expectOperational = (label: string, body: unknown) => {
+    expect(
+      keysDeep(body).filter((k) => BOOKING_COMMERCIAL_KEY.test(k)),
+      label,
+    ).toEqual([]);
+    expect(JSON.stringify(body), label).not.toContain(grandTotal);
+  };
+
+  for (const who of ["hotel manager", "transport manager"] as const) {
+    it(`${who}: the booking is operational only (no total, pricing or payment terms)`, async () => {
+      const b = who === "hotel manager" ? hotelMgr : transportMgr;
+      const d = await call(b, "get", `${B}/${bookingId}`);
+      expect(d.status).toBe(200);
+      expect(d.body.audience).toBe("OPERATIONAL");
+      expect(d.body).not.toHaveProperty("totalPaise");
+      expect(d.body.accepted).not.toHaveProperty("pricing");
+      expect(d.body.accepted).not.toHaveProperty("paymentTermsText");
+      // What operations needs to coordinate the trip is still there.
+      expect(d.body.travellers.adults).toBeGreaterThan(0);
+      expect(d.body.accepted.itinerary.days.length).toBeGreaterThan(0);
+      expect(d.body.customerName).toBeTruthy();
+      expect(d.body.acceptance.channel).toBe("WHATSAPP");
+      expectOperational(`${who} detail`, d.body);
+      const list = await call(b, "get", B);
+      expect(list.status).toBe(200);
+      expect(list.body.items.map((i: { id: string }) => i.id)).toContain(bookingId);
+      for (const i of list.body.items) expect(i.audience).toBe("OPERATIONAL");
+      expectOperational(`${who} list`, list.body);
+      // Nor can the price be reached through the quotation (no quotations key at all: 403).
+      expect((await call(b, "get", `${Q}/${quotationId}`)).status).toBe(403);
+    });
+  }
+
+  it("sales (sees the quotation) and the owner get the commercial view with the accepted total", async () => {
+    for (const [label, b] of [
+      ["sales", sales],
+      ["owner", ctx.owner],
+    ] as const) {
+      const d = await call(b, "get", `${B}/${bookingId}`);
+      expect(d.status, label).toBe(200);
+      expect(d.body.audience, label).toBe("COMMERCIAL");
+      expect(d.body.totalPaise, label).toBe(grandTotal);
+      expect(d.body.accepted.pricing.totals.grandTotalPaise, label).toBe(grandTotal);
+      const list = await call(b, "get", `${B}?quotationId=${quotationId}`);
+      expect(list.body.items[0].audience, label).toBe("COMMERCIAL");
+      expect(list.body.items[0].totalPaise, label).toBe(grandTotal);
+    }
+  });
+
+  it("booking access without sight of the quotation is operational, even with every cost key", async () => {
+    const costsNoQuote = await make(
+      "b1-nocommercial@ghar.test",
+      [g("bookings", "view", "all"), g("enquiries", "view", "all")],
+      [...COST_KEYS],
+    );
+    const d = await call(costsNoQuote, "get", `${B}/${bookingId}`);
+    expect(d.status).toBe(200);
+    expect(d.body.audience).toBe("OPERATIONAL");
+    expectOperational("cost keys without quotations.view", d.body);
   });
 });
 

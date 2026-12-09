@@ -1,4 +1,9 @@
-import type { BookingDetail, BookingSummary, QuotationCustomerView } from "@ghar/contracts";
+import {
+  bookingOperationalDetailSchema,
+  type BookingDetail,
+  type BookingSummary,
+  type QuotationCustomerView,
+} from "@ghar/contracts";
 import { uid } from "./admin-fixtures";
 import { IDS } from "./fixtures";
 import { CUSTOMER_ONE } from "./customer-fixtures";
@@ -11,8 +16,13 @@ export const BOOKING_NUMBER = "B-2026-0001";
 export const BOOKING_TEST_TIME = "2026-12-09T08:00:00.000Z";
 export const ACCEPTED_TOTAL_PAISE = "1200000";
 
-export function bookingSummary(overrides: Partial<BookingSummary> = {}): BookingSummary {
+type CommercialSummary = Extract<BookingSummary, { audience: "COMMERCIAL" }>;
+type CommercialDetail = Extract<BookingDetail, { audience: "COMMERCIAL" }>;
+type OperationalDetail = Extract<BookingDetail, { audience: "OPERATIONAL" }>;
+
+export function bookingSummary(overrides: Partial<CommercialSummary> = {}): CommercialSummary {
   return {
+    audience: "COMMERCIAL",
     id: BOOKING_ONE,
     number: BOOKING_NUMBER,
     status: "PENDING_CONFIRMATION",
@@ -109,7 +119,7 @@ export function acceptedView(): QuotationCustomerView {
   };
 }
 
-export function bookingDetail(overrides: Partial<BookingDetail> = {}): BookingDetail {
+export function bookingDetail(overrides: Partial<CommercialDetail> = {}): CommercialDetail {
   return {
     ...bookingSummary(),
     version: 1,
@@ -142,4 +152,16 @@ export function bookingDetail(overrides: Partial<BookingDetail> = {}): BookingDe
     ],
     ...overrides,
   };
+}
+
+/** What a hotel, transport or operations user receives: no total, pricing or payment terms (D-078 review). */
+export function operationalBookingDetail(): OperationalDetail {
+  const without = (o: object, keys: string[]) =>
+    Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+  const commercial = bookingDetail();
+  return bookingOperationalDetailSchema.parse({
+    ...without(commercial, ["totalPaise", "accepted"]),
+    audience: "OPERATIONAL",
+    accepted: without(commercial.accepted, ["pricing", "paymentTermsText"]),
+  });
 }
