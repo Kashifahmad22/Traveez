@@ -32,7 +32,7 @@ import {
   quotationListQuerySchema,
   quotationListResultSchema,
   quotationShareListSchema,
-  quotationShareSchema,
+  markShareSharedResultSchema,
   quotationVersionSchema,
   rejectQuotationRequestSchema,
   replaceDraftPricingRequestSchema,
@@ -266,7 +266,7 @@ export class QuotationsController {
     @Param("shareId", uuidParam) shareId: string,
     @Req() req: Request,
   ) {
-    return quotationShareSchema.parse(
+    return markShareSharedResultSchema.parse(
       await this.docs.markShared(a.principal, id, shareId, requestMeta(req)),
     );
   }
