@@ -79,6 +79,7 @@ const salesDetail = {
     { versionNo: 1, state: "REJECTED", createdAt: AT, finalizedAt: AT },
     { versionNo: 2, state: "PENDING_APPROVAL", createdAt: AT, finalizedAt: AT },
   ],
+  sharing: null,
   current: {
     audience: "SALES",
     ...meta,
@@ -108,8 +109,8 @@ const pricedLine = {
 };
 
 describe("QUO-001 routes", () => {
-  it("has eleven quotation routes with quotations keys only", () => {
-    expect(QUOTATION_ROUTES).toHaveLength(11);
+  it("has sixteen quotation routes (11 QUO-001 + 5 QUO-002) with quotations keys only", () => {
+    expect(QUOTATION_ROUTES).toHaveLength(16);
     for (const r of QUOTATION_ROUTES) {
       expect(r.path.startsWith("/quotations")).toBe(true);
       expect(r.permission.startsWith("quotations.")).toBe(true);

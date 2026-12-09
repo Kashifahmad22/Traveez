@@ -22,6 +22,8 @@ export const envSchema = z.object({
     .transform((v) => v === "true"),
   /** Absolute session lifetime in hours. */
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24).default(12),
+  /** Optional path to a Chromium executable for quotation PDFs (default: Playwright's own build). */
+  PDF_CHROMIUM_EXECUTABLE: z.string().trim().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

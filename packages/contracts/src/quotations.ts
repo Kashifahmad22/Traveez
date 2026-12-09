@@ -50,7 +50,7 @@
 import { z } from "zod";
 import { calendarDateSchema, idSchema, instantSchema } from "./common.js";
 import type { CrmRoute } from "./crm.js";
-import { employeeRefSchema } from "./customers.js";
+import { employeeRefSchema, phoneE164Schema } from "./customers.js";
 import { itineraryDetailSchema } from "./itineraries.js";
 import { minorUnitsSchema, moneySchema, nonNegativeMinorUnitsSchema } from "./money.js";
 import {
@@ -84,6 +84,14 @@ export const QUOTATION_BUSINESS_RULE_CODES = [
   "pricing_incomplete",
   "draft_exists",
   "not_pending_approval",
+  // QUO-002 (D-077)
+  "version_not_approved",
+  "not_latest_approved",
+  "quotation_expired",
+  "pdf_required",
+  "phone_not_on_customer",
+  "no_customer_phone",
+  "share_already_marked",
 ] as const;
 export const MAX_QUOTATION_LINES = 200;
 
@@ -227,6 +235,132 @@ export const quotationSummarySchema = z.strictObject({
 });
 export type QuotationSummary = z.infer<typeof quotationSummarySchema>;
 
+// ---- PDF and manual WhatsApp sharing (QUO-002, D-077) ---------------------------------------------
+
+/** Layout version of the stored PDF; a new layout makes a new PDF row, never a changed one. */
+export const QUOTATION_PDF_TEMPLATE_VERSION = "quotation-pdf/1";
+
+/** A stored PDF of one APPROVED version (immutable; the bytes are served by GET .../pdf only). */
+export const quotationPdfSchema = z.strictObject({
+  versionNo: z.number().int().min(1),
+  templateVersion: z.string().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  sizeBytes: z.number().int().min(1),
+  createdAt: instantSchema,
+  createdBy: employeeRefSchema,
+});
+export type QuotationPdf = z.infer<typeof quotationPdfSchema>;
+
+/** POST .../pdf: the stored PDF; `created` is false when it already existed (idempotent). */
+export const generateQuotationPdfResultSchema = z.strictObject({
+  pdf: quotationPdfSchema,
+  created: z.boolean(),
+});
+
+/**
+ * Status of a manual share. There is no delivery status: click-to-chat gives no delivery or read
+ * receipt. LINK_GENERATED = the app built a wa.me link for the employee (not proof it was opened or
+ * sent). MARKED_SHARED = the employee says they sent the PDF (self-reported, not delivery).
+ * DELIVERED/READ come only with the official WhatsApp Business API.
+ */
+export const QUOTATION_SHARE_STATUSES = ["LINK_GENERATED", "MARKED_SHARED"] as const;
+export const quotationShareStatusSchema = z.enum(QUOTATION_SHARE_STATUSES);
+
+export const QUOTATION_WHATSAPP_ATTACH_NOTICE =
+  "WhatsApp opens with the message only: click-to-chat cannot attach files. Download the PDF, attach it in the chat yourself, then send.";
+
+export const quotationShareSchema = z.strictObject({
+  id: idSchema,
+  versionNo: z.number().int().min(1),
+  channel: z.literal("WHATSAPP"),
+  method: z.literal("MANUAL_CLICK_TO_CHAT"),
+  /** Masked (country code and last four digits); the full number is never listed. */
+  recipientPhoneMasked: z.string(),
+  status: quotationShareStatusSchema,
+  createdAt: instantSchema,
+  createdBy: employeeRefSchema,
+  markedSharedAt: instantSchema.nullable(),
+  markedSharedBy: employeeRefSchema.nullable(),
+});
+export type QuotationShare = z.infer<typeof quotationShareSchema>;
+
+export const quotationShareListSchema = z.strictObject({ items: z.array(quotationShareSchema) });
+
+/** POST .../shares/whatsapp. Default recipient: the customer's primary number. */
+export const createWhatsappShareRequestSchema = z.strictObject({
+  phoneE164: phoneE164Schema.optional(),
+});
+
+export const whatsappShareResultSchema = z.strictObject({
+  share: quotationShareSchema,
+  waLink: z.string().regex(/^https:\/\/wa\.me\/[0-9]{6,15}\?text=/),
+  message: z.string(),
+  attachmentNotice: z.string(),
+});
+export type WhatsappShareResult = z.infer<typeof whatsappShareResultSchema>;
+
+/** POST .../shares/:shareId/mark-shared answers with the updated share. */
+export const markShareSharedResultSchema = quotationShareSchema;
+
+/**
+ * Sharing state of the quotation: the latest APPROVED version (only it may be shared, D-077), its
+ * validity, its stored PDF and whether the caller may share it now. Null when nothing is approved.
+ */
+export const quotationSharingSchema = z.strictObject({
+  versionNo: z.number().int().min(1),
+  validUntil: calendarDateSchema.nullable(),
+  expired: z.boolean(),
+  pdf: quotationPdfSchema.nullable(),
+  canShare: z.boolean(),
+});
+
+/** Expired = the validity date is before today (Asia/Kolkata). No date = never expires. */
+export function isQuotationExpired(validUntil: string | null, today: string): boolean {
+  return validUntil !== null && validUntil < today;
+}
+
+/** https://wa.me/<digits>?text=<message>. Only for E.164 numbers. */
+export function whatsappClickToChatLink(phoneE164: string, message: string): string {
+  if (!/^\+[1-9][0-9]{5,14}$/.test(phoneE164)) throw new Error("not an E.164 number");
+  return `https://wa.me/${phoneE164.slice(1)}?text=${encodeURIComponent(message)}`;
+}
+
+const DIAL_CODES = [
+  "1",
+  "7",
+  "20",
+  "27",
+  "30",
+  "31",
+  "32",
+  "33",
+  "34",
+  "39",
+  "44",
+  "49",
+  "61",
+  "64",
+  "65",
+  "66",
+  "81",
+  "86",
+  "91",
+  "92",
+  "94",
+  "960",
+  "971",
+  "977",
+];
+
+/** +919876543210 → +91******3210 (country code from a short list, else the first digit). */
+export function maskPhone(phoneE164: string): string {
+  const digits = phoneE164.slice(1);
+  const cc =
+    [...DIAL_CODES].sort((a, b) => b.length - a.length).find((c) => digits.startsWith(c)) ??
+    digits.slice(0, 1);
+  return `+${cc}******${digits.slice(-4)}`;
+}
+
 export const quotationDetailSchema = quotationSummarySchema.extend({
   customerId: idSchema,
   owner: employeeRefSchema,
@@ -235,6 +369,7 @@ export const quotationDetailSchema = quotationSummarySchema.extend({
   allowedActions: z.array(z.enum(QUOTATION_ALLOWED_ACTIONS)),
   versions: z.array(quotationVersionRefSchema),
   current: quotationVersionSchema,
+  sharing: quotationSharingSchema.nullable(),
 });
 export type QuotationDetail = z.infer<typeof quotationDetailSchema>;
 
@@ -243,7 +378,7 @@ export const quotationListResultSchema = z.strictObject({
 });
 
 /**
- * Customer-facing model of one finalized version (PDF and share link later). Itinerary content is the
+ * Customer-facing model of one APPROVED version (the PDF is rendered from it, D-077). Itinerary content is the
  * cost-free snapshot taken at finalize; pricing is the customer pricing view.
  */
 export const quotationCustomerViewSchema = z.strictObject({
@@ -293,4 +428,22 @@ export const QUOTATION_ROUTES: readonly CrmRoute[] = Object.freeze([
   { method: "POST", path: "/quotations/:id/approve", permission: "quotations.approve" },
   { method: "POST", path: "/quotations/:id/reject", permission: "quotations.approve" },
   { method: "POST", path: "/quotations/:id/revise", permission: "quotations.edit" },
+  // QUO-002 (D-077)
+  {
+    method: "POST",
+    path: "/quotations/:id/versions/:versionNo/pdf",
+    permission: "quotations.view",
+  },
+  { method: "GET", path: "/quotations/:id/versions/:versionNo/pdf", permission: "quotations.view" },
+  { method: "GET", path: "/quotations/:id/shares", permission: "quotations.view" },
+  {
+    method: "POST",
+    path: "/quotations/:id/versions/:versionNo/shares/whatsapp",
+    permission: "quotations.edit",
+  },
+  {
+    method: "POST",
+    path: "/quotations/:id/shares/:shareId/mark-shared",
+    permission: "quotations.edit",
+  },
 ]);

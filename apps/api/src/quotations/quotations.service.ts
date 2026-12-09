@@ -39,6 +39,7 @@ import {
   ITINERARY_DETAIL_INCLUDE,
   referencedIds,
 } from "../itineraries/itinerary-views";
+import { QuotationDocumentsService } from "./quotation-documents.service";
 import { FinancialSettingsService } from "../pricing-data/finance-data.service";
 import { PricingDataResolver } from "../pricing-data/resolver.service";
 import {
@@ -99,6 +100,7 @@ export class QuotationsService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PricingDataResolver) private readonly resolver: PricingDataResolver,
     @Inject(FinancialSettingsService) private readonly settings: FinancialSettingsService,
+    @Inject(QuotationDocumentsService) private readonly documents: QuotationDocumentsService,
   ) {}
 
   /** The quotations of one enquiry the caller may see (quotations.view record scope). */
@@ -145,14 +147,17 @@ export class QuotationsService {
     return versionOf(isCostingAudience(p) ? "COSTING" : "SALES", v);
   }
 
-  /** The customer model of a finalised version (never a DRAFT). */
+  /** The customer model of an APPROVED version (D-077): 404 when missing, 422 when not approved. */
   async customerView(p: Principal, id: string, versionNo: number): Promise<QuotationCustomerView> {
     const q = await this.access.loadScoped(p, "quotations.view", id);
     const v = await this.prisma.quotationVersion.findFirst({
       where: { quotationId: q.id, organizationId: p.organizationId, versionNo },
       include: { lines: { orderBy: QUOTATION_LINES_ORDER } },
     });
-    if (!v || v.state === "DRAFT") throw new NotFoundException();
+    if (!v) throw new NotFoundException();
+    if (v.state !== "APPROVED") {
+      throw quotationRule("version_not_approved", "Only an approved version has a customer view");
+    }
     return customerViewOf(q, v);
   }
 
@@ -731,6 +736,7 @@ export class QuotationsService {
       audience: isCostingAudience(p) ? "COSTING" : "SALES",
       allowedActions: allowed,
       version: q.version,
+      sharing: await this.documents.sharingOf(p, q),
     });
   }
 

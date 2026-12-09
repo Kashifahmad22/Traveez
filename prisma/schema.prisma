@@ -175,6 +175,8 @@ model Organization {
   quotations           Quotation[]
   quotationVersions    QuotationVersion[]
   quotationLines       QuotationLine[]
+  quotationPdfs        QuotationPdf[]
+  quotationShares      QuotationShare[]
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +362,9 @@ model Employee {
   quotationVersionsCreated   QuotationVersion[]            @relation("QuotationVersionCreatedBy")
   quotationVersionsFinalized QuotationVersion[]            @relation("QuotationVersionFinalizedBy")
   quotationVersionsDecided   QuotationVersion[]            @relation("QuotationVersionDecidedBy")
+  quotationPdfsCreated       QuotationPdf[]                @relation("QuotationPdfCreatedBy")
+  quotationSharesCreated     QuotationShare[]              @relation("QuotationShareCreatedBy")
+  quotationSharesMarked      QuotationShare[]              @relation("QuotationShareMarkedSharedBy")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -1513,6 +1518,7 @@ model Quotation {
   createdBy    Employee            @relation("QuotationCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
   department   Department?         @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   versions     QuotationVersion[]
+  shares       QuotationShare[]
 
   @@unique([id, organizationId])
   @@unique([itineraryId, organizationId])
@@ -1564,6 +1570,8 @@ model QuotationVersion {
   finalizedBy  Employee?           @relation("QuotationVersionFinalizedBy", fields: [finalizedById, organizationId], references: [id, organizationId], onDelete: Restrict)
   decidedBy    Employee?           @relation("QuotationVersionDecidedBy", fields: [decidedById, organizationId], references: [id, organizationId], onDelete: Restrict)
   lines        QuotationLine[]
+  pdfs         QuotationPdf[]
+  shares       QuotationShare[]
 
   @@unique([id, organizationId])
   @@unique([quotationId, versionNo])
@@ -1595,4 +1603,62 @@ model QuotationLine {
 
   @@unique([id, organizationId])
   @@unique([versionId, sortOrder])
+}
+
+/// Stored PDF of one APPROVED version for one template version (QUO-002, D-077). Immutable: a DB trigger
+/// refuses every UPDATE and DELETE, and an INSERT unless the version is APPROVED. Bytes are kept in
+/// PostgreSQL for now; object storage can replace `content` later without an API change.
+model QuotationPdf {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  organizationId  String   @db.Uuid
+  versionId       String   @db.Uuid
+  templateVersion String
+  /// Lower-case hex SHA-256 of `content`.
+  sha256          String   @db.Char(64)
+  sizeBytes       Int
+  content         Bytes
+  createdById     String   @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  version      QuotationVersion @relation(fields: [versionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee         @relation("QuotationPdfCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([versionId, templateVersion])
+  @@index([organizationId, createdById])
+}
+
+enum QuotationShareStatus {
+  LINK_GENERATED
+  MARKED_SHARED
+}
+
+/// One manual WhatsApp click-to-chat share of an APPROVED version (QUO-002, D-077). The app only builds
+/// the link; LINK_GENERATED is not a delivery and MARKED_SHARED is the employee's own confirmation. Rows
+/// are never deleted; the single LINK_GENERATED → MARKED_SHARED step is the only update (trigger).
+model QuotationShare {
+  id                 String               @id @default(uuid(7)) @db.Uuid
+  organizationId     String               @db.Uuid
+  quotationId        String               @db.Uuid
+  versionId          String               @db.Uuid
+  /// Only 'WHATSAPP' and 'MANUAL_CLICK_TO_CHAT' exist (CHECK-enforced).
+  channel            String               @default("WHATSAPP")
+  method             String               @default("MANUAL_CLICK_TO_CHAT")
+  recipientPhoneE164 String
+  status             QuotationShareStatus @default(LINK_GENERATED)
+  createdById        String               @db.Uuid
+  createdAt          DateTime             @default(now()) @db.Timestamptz(3)
+  markedSharedById   String?              @db.Uuid
+  markedSharedAt     DateTime?            @db.Timestamptz(3)
+
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  quotation      Quotation        @relation(fields: [quotationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  version        QuotationVersion @relation(fields: [versionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee         @relation("QuotationShareCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  markedSharedBy Employee?        @relation("QuotationShareMarkedSharedBy", fields: [markedSharedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, quotationId])
+  @@index([organizationId, createdById])
 }

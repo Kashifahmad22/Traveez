@@ -210,6 +210,7 @@ export function detailOf(args: {
   audience: "SALES" | "COSTING";
   allowedActions: QuotationDetail["allowedActions"];
   version: number;
+  sharing: QuotationDetail["sharing"];
 }): QuotationDetail {
   const summary = summaryOf(args.q, args.newest);
   return {
@@ -226,6 +227,7 @@ export function detailOf(args: {
       finalizedAt: iso(v.finalizedAt),
     })),
     current: versionOf(args.audience, args.newest),
+    sharing: args.sharing,
   };
 }
 
