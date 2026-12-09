@@ -74,5 +74,15 @@ export default defineConfig({
         ...(chromeChannel ? { channel: chromeChannel } : {}),
       },
     },
+    {
+      // ENG-2 itinerary builder on the enquiry. After `catalog`, so the owner's authenticator steps never overlap.
+      name: "itineraries",
+      testMatch: /itineraries\.spec\.ts$/,
+      dependencies: ["catalog"],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromeChannel ? { channel: chromeChannel } : {}),
+      },
+    },
   ],
 });
