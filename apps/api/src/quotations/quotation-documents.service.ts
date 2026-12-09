@@ -8,6 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { enquiryClosed, lockEnquiryState } from "../itineraries/itinerary-lock";
 import {
   isQuotationExpired,
   maskPhone,
@@ -137,6 +138,7 @@ export class QuotationDocumentsService {
     meta: CrmMeta,
   ): Promise<GeneratedPdf> {
     const q = await this.access.loadScoped(p, "quotations.view", id);
+    await this.visibleCustomer(p, q);
     const v = await this.approvedVersion(p, q.id, versionNo);
     const existing = await this.prisma.quotationPdf.findUnique({
       where: pdfKey(v.id),
@@ -199,6 +201,7 @@ export class QuotationDocumentsService {
     meta: CrmMeta,
   ): Promise<PdfDownload> {
     const q = await this.access.loadScoped(p, "quotations.view", id);
+    await this.visibleCustomer(p, q);
     const v = await this.prisma.quotationVersion.findFirst({
       where: { quotationId: q.id, organizationId: p.organizationId, versionNo },
       select: { id: true },
@@ -231,14 +234,16 @@ export class QuotationDocumentsService {
     meta: CrmMeta,
   ): Promise<WhatsappShareResult> {
     const q = await this.access.loadScoped(p, "quotations.edit", id);
-    const customer = await this.prisma.customer.findFirst({
-      where: { id: q.customerId, organizationId: p.organizationId },
-      include: { phones: true },
-    });
-    if (!customer || !(await this.customers.canAccess(p, "customers.view", customer))) {
-      throw new NotFoundException();
-    }
+    const customer = await this.visibleCustomer(p, q);
     return this.prisma.$transaction(async (tx) => {
+      // Same lock order and archive guard as every other quotation change (D-076).
+      const enq = await lockEnquiryState(tx, p.organizationId, q.enquiryId, false);
+      if (enquiryClosed(enq)) {
+        throw quotationRule(
+          "enquiry_archived",
+          "Restore the enquiry and its customer before sharing its quotation",
+        );
+      }
       await lockQuotation(tx, p.organizationId, id);
       const v = await this.approvedVersionIn(tx, p.organizationId, q.id, versionNo);
       const newest = await tx.quotationVersion.findFirstOrThrow({
@@ -391,6 +396,8 @@ export class QuotationDocumentsService {
       canShare:
         this.access.canAccess(p, "quotations.edit", q) &&
         seesCustomer &&
+        q.enquiry.archivedAt === null &&
+        q.customer.archivedAt === null &&
         !expired &&
         pdfRow !== null,
     };
@@ -422,6 +429,21 @@ export class QuotationDocumentsService {
       throw quotationRule("version_not_approved", "Only an approved version has a PDF or a share");
     }
     return v;
+  }
+
+  /**
+   * The quotation's customer, which the caller must see under customers.view (404 otherwise): the
+   * PDF prints the customer's number and a share messages it.
+   */
+  private async visibleCustomer(p: Principal, q: QuotationCoreRow) {
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: q.customerId, organizationId: p.organizationId },
+      include: { phones: true },
+    });
+    if (!customer || !(await this.customers.canAccess(p, "customers.view", customer))) {
+      throw new NotFoundException();
+    }
+    return customer;
   }
 
   /** The number to message: the requested one (must be the customer's), else the primary. */

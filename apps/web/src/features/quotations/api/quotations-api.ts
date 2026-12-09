@@ -99,11 +99,13 @@ export function createQuotationsApi(client: ApiClient) {
     approve(
       quotationId: string,
       expectedVersion: number,
-      comment: string,
+      comment: string | undefined,
     ): Promise<QuotationDetail> {
       return client.post(
         `${one(quotationId)}/approve`,
-        approveQuotationRequestSchema.parse({ expectedVersion, comment }),
+        approveQuotationRequestSchema.parse(
+          comment === undefined ? { expectedVersion } : { expectedVersion, comment },
+        ),
         quotationDetailSchema,
       );
     },

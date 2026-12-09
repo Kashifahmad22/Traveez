@@ -888,6 +888,35 @@ describe("access: other organisations, scope and permission keys", () => {
     ).toBe(404);
   });
 
+  it("without customers.view on the customer the PDF (it prints the customer's number) is 404", async () => {
+    expect((await call(noCustomers, "post", `${Q}/${A.id}/versions/1/pdf`)).status).toBe(404);
+    expect((await download(noCustomers, `${Q}/${A.id}/versions/1/pdf`)).status).toBe(404);
+  });
+
+  it("an archived enquiry blocks sharing (422 enquiry_archived); restoring it allows it again", async () => {
+    const enq = await ctx.prisma.quotation.findUniqueOrThrow({
+      where: { id: A.id },
+      select: { enquiryId: true },
+    });
+    await ctx.prisma.enquiry.update({
+      where: { id: enq.enquiryId },
+      data: { archivedAt: new Date() },
+    });
+    try {
+      const res = await call(sales, "post", `${Q}/${A.id}/versions/1/shares/whatsapp`, {});
+      expect(res.status).toBe(422);
+      expect(res.body.fieldErrors?.[0]?.code).toBe("enquiry_archived");
+    } finally {
+      await ctx.prisma.enquiry.update({
+        where: { id: enq.enquiryId },
+        data: { archivedAt: null },
+      });
+    }
+    expect((await call(sales, "post", `${Q}/${A.id}/versions/1/shares/whatsapp`, {})).status).toBe(
+      201,
+    );
+  });
+
   it("the sales user (no sensitive key) generates, downloads and shares", async () => {
     expect((await call(sales, "post", `${Q}/${A.id}/versions/1/pdf`)).status).toBe(200);
     expect((await download(sales, `${Q}/${A.id}/versions/1/pdf`)).status).toBe(200);

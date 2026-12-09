@@ -20,6 +20,13 @@ const commentSchema = z
   .min(COMMENT_MIN, `Enter at least ${COMMENT_MIN} characters.`)
   .max(1000, "Use at most 1,000 characters.");
 
+/** Approval comment: optional (contract); when given, the same length rules as a rejection reason. */
+const optionalCommentSchema = z
+  .string()
+  .trim()
+  .max(1000, "Use at most 1,000 characters.")
+  .refine((v) => v === "" || v.length >= COMMENT_MIN, `Enter at least ${COMMENT_MIN} characters.`);
+
 /**
  * Actions on the newest version. Each button appears only when the API lists its action in allowedActions
  * (cosmetic; the API checks every request). Price needs the COSTING audience. The forms and the reason
@@ -53,7 +60,8 @@ export function QuotationActions({
   );
   const approve = useQuotationWrite(
     id,
-    (comment: string) => quotationsApi.approve(id, quotation.version, comment),
+    (comment: string) =>
+      quotationsApi.approve(id, quotation.version, comment === "" ? undefined : comment),
     () => {
       setDialog(null);
       setNotice("Approved. The version can now be shared.");
@@ -189,9 +197,9 @@ export function QuotationActions({
           open
           onClose={() => setDialog(null)}
           title="Approve quotation"
-          description="Approving lets this version be shared. Add a short comment for the record."
+          description="Approving lets this version be shared. A comment for the record is optional."
           confirmLabel="Approve"
-          reasonSchema={commentSchema}
+          reasonSchema={optionalCommentSchema}
           errorMessage={quotationMutationMessage}
           onConfirm={async (comment) => {
             await approve.mutateAsync(comment);

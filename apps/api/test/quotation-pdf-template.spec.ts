@@ -312,6 +312,21 @@ describe("money formatting (en-IN, from integer-string paise)", () => {
     expect(() => formatPaise("1e3")).toThrow();
   });
 
+  it("prints line amounts before tax, so the lines add up to the subtotal (not the grand total)", () => {
+    const html = renderQuotationHtml(model());
+    expect(html).toContain("Amount before tax (INR)");
+    const pricing = html.slice(
+      html.indexOf("Amount before tax (INR)"),
+      html.indexOf("Subtotal before tax"),
+    );
+    expect(pricing).toContain("10,000.00");
+    expect(pricing).not.toContain("10,500.00");
+  });
+
+  it("counts days as nights + 1 (a 2-night trip is 3 days), whatever the number of planned day entries", () => {
+    expect(renderQuotationHtml(model())).toContain("2 night(s) / 3 day(s)");
+  });
+
   it("renders the grand total of the customer view in en-IN", () => {
     const html = renderQuotationHtml(model());
     expect(html).toContain("Grand total (INR)");

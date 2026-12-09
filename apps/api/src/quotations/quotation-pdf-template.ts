@@ -98,7 +98,7 @@ function pricingHtml(m: QuotationPdfModel): string {
   const lines = p.lines
     .map(
       (l) =>
-        `<tr><td>${t(l.description)}</td><td class="num">${t(l.quantity)}</td><td class="num">${t(formatPaise(l.totalPaise))}</td></tr>`,
+        `<tr><td>${t(l.description)}</td><td class="num">${t(l.quantity)}</td><td class="num">${t(formatPaise(l.sellExTaxPaise))}</td></tr>`,
     )
     .join("");
   const taxRows =
@@ -117,7 +117,7 @@ function pricingHtml(m: QuotationPdfModel): string {
     ? `<p class="notice">TCS applies to this booking${p.tcs.rateBps === null ? "" : ` at ${t(formatBps(p.tcs.rateBps))}`} and is collected on receipt of payment.</p>`
     : "";
   return `<section class="block avoid-break"><h2>Pricing</h2>
-<table class="grid"><thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Amount (INR)</th></tr></thead><tbody>${lines}</tbody></table>
+<table class="grid"><thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Amount before tax (INR)</th></tr></thead><tbody>${lines}</tbody></table>
 <table class="totals"><tbody>
 <tr><th>Subtotal before tax (INR)</th><td class="num">${t(formatPaise(p.sellExTaxPaise))}</td></tr>
 <tr><th>Taxes (INR)</th><td class="num">${t(formatPaise(p.customerTaxPaise))}</td></tr>
@@ -149,7 +149,11 @@ export function renderQuotationHtml(m: QuotationPdfModel): string {
         ? formatIsoDate(trip.travelStart)
         : "";
   const nightsDays =
-    trip.nights > 0 || m.days.length > 0 ? `${trip.nights} night(s) / ${m.days.length} day(s)` : "";
+    trip.nights > 0
+      ? `${trip.nights} night(s) / ${trip.nights + 1} day(s)`
+      : m.days.length > 0
+        ? `${m.days.length} day(s)`
+        : "";
   const destinations = trip.destinations.join(", ");
   const phoneRow = m.customerPhone ? `<div>Phone: ${t(m.customerPhone)}</div>` : "";
   return `<!doctype html>
@@ -174,7 +178,7 @@ header.brand { display: flex; justify-content: space-between; border-bottom: 2px
 table { border-collapse: collapse; width: 100%; }
 table.grid th, table.grid td { border-bottom: 1px solid #d9dee5; padding: 5px 6px; text-align: left; vertical-align: top; }
 table.grid thead th { background: #eef2f7; font-weight: bold; }
-td.num, th.num { text-align: right; white-space: nowrap; }
+td.num, th.num, table.grid td.num, table.grid th.num { text-align: right; white-space: nowrap; }
 table.totals { width: 45%; margin-left: auto; margin-top: 8px; }
 table.totals th, table.totals td { padding: 3px 6px; text-align: left; }
 table.totals td { text-align: right; }

@@ -225,6 +225,17 @@ describe("decisions", () => {
     );
   });
 
+  it("approves without a comment (the contract makes it optional): no comment key is sent", async () => {
+    const user = userEvent.setup();
+    serveQuotation(draftDetail(["approve", "reject"]));
+    const bodies = recordBody("post", ACTION("approve"));
+    await openQuotation();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = screen.getByRole("dialog", { name: "Approve quotation" });
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(bodies).toEqual([{ expectedVersion: 3 }]));
+  });
+
   it("rejects with a required reason", async () => {
     const user = userEvent.setup();
     serveQuotation(draftDetail(["reject"]));

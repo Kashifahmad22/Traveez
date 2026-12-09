@@ -50,8 +50,8 @@ export interface PdfDay {
 export interface PdfPricingLine {
   description: string;
   quantity: number;
-  /** Customer amount of the line, tax included (integer-string paise). */
-  totalPaise: string;
+  /** Customer amount of the line before tax (integer-string paise); lines add up to the subtotal. */
+  sellExTaxPaise: string;
 }
 
 export interface PdfTaxRow {
@@ -179,7 +179,7 @@ export function buildQuotationPdfModel(
       lines: view.pricing.lines.map((l) => ({
         description: l.description,
         quantity: l.quantity,
-        totalPaise: l.totalPaise,
+        sellExTaxPaise: l.sellExTaxPaise,
       })),
       taxSummary: view.pricing.taxSummary.map((t) => ({
         component: t.component,
