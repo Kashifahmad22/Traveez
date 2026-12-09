@@ -22,7 +22,7 @@ require_free_port() {
   local port="$1" name="$2"
   if port_in_use "$port"; then
     echo "ERROR: port ${port} (${name}) is already in use. Another process is listening there," >&2
-    echo "       possibly a stale server from an earlier run. Stop it (e.g. 'ss -ltnp | grep :${port}')" >&2
+    echo "       possibly a stale server from an earlier run. Find it (e.g. 'lsof -i :${port}' or 'ss -ltnp'), stop it" >&2
     echo "       and run again; this script will not use or kill a process it did not start." >&2
     return 1
   fi
