@@ -337,20 +337,22 @@ export class ItinerariesService {
     p: Principal,
     id: string,
     expectedVersion: number,
+    reason: string,
     meta: CrmMeta,
   ): Promise<ItineraryDetail> {
     const cur = await this.access.loadScoped(p, "itineraries.delete", id);
-    return this.setArchived(p, cur, true, expectedVersion, meta);
+    return this.setArchived(p, cur, true, expectedVersion, reason, meta);
   }
 
   async restore(
     p: Principal,
     id: string,
     expectedVersion: number,
+    reason: string,
     meta: CrmMeta,
   ): Promise<ItineraryDetail> {
     const cur = await this.access.loadScoped(p, "itineraries.delete", id);
-    return this.setArchived(p, cur, false, expectedVersion, meta);
+    return this.setArchived(p, cur, false, expectedVersion, reason, meta);
   }
 
   private async setArchived(
@@ -358,6 +360,7 @@ export class ItinerariesService {
     cur: ItineraryDetailRow,
     archive: boolean,
     expectedVersion: number,
+    reason: string,
     meta: CrmMeta,
   ): Promise<ItineraryDetail> {
     const row = await this.prisma.$transaction(async (tx) => {
@@ -391,6 +394,7 @@ export class ItinerariesService {
         entityId: cur.id,
         before: { archived: !archive } as Prisma.InputJsonObject,
         after: { archived: archive } as Prisma.InputJsonObject,
+        reason,
       });
       return this.loadInTx(tx, p.organizationId, cur.id);
     });

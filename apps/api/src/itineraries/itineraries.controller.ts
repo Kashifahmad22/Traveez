@@ -118,7 +118,7 @@ export class ItinerariesController {
     @Req() req: Request,
   ) {
     return itineraryDetailSchema.parse(
-      await this.svc.archive(a.principal, id, b.expectedVersion, requestMeta(req)),
+      await this.svc.archive(a.principal, id, b.expectedVersion, b.reason, requestMeta(req)),
     );
   }
 
@@ -133,7 +133,7 @@ export class ItinerariesController {
     @Req() req: Request,
   ) {
     return itineraryDetailSchema.parse(
-      await this.svc.restore(a.principal, id, b.expectedVersion, requestMeta(req)),
+      await this.svc.restore(a.principal, id, b.expectedVersion, b.reason, requestMeta(req)),
     );
   }
 }

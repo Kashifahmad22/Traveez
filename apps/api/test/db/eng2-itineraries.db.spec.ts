@@ -892,6 +892,9 @@ describe("audit: one row per mutation, same transaction, no free text", () => {
       itemCount: 1,
       changedFields: ["days"],
     });
+    // Archive and restore keep the stated reason, as the other modules do.
+    expect(rows.find((r) => r.action === "ITINERARY_ARCHIVED")?.reason).toBe(REASON);
+    expect(rows.find((r) => r.action === "ITINERARY_RESTORED")?.reason).toBe(REASON);
     const dupAudit = await auditOf((dup.body as ItineraryDetail).id);
     expect(dupAudit.map((r) => r.action)).toEqual(["ITINERARY_CREATED"]);
     // No titles, summaries or notes reach the audit trail.
