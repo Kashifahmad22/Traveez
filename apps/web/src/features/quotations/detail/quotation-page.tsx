@@ -24,6 +24,7 @@ import { formatPaiseInr } from "../money";
 import { PdfControls } from "../share/pdf-controls";
 import { ShareHistory } from "../share/share-history";
 import { SharePanel } from "../share/share-panel";
+import { ConversionPanel } from "@/features/bookings/conversion/conversion-panel";
 import { QuotationActions } from "./quotation-actions";
 import { StateBadge, VersionView } from "./version-view";
 import { VersionHistory } from "./version-history";
@@ -157,6 +158,8 @@ function QuotationView({ quotation }: { quotation: QuotationDetail }) {
       )}
 
       <SharePanel quotation={quotation} />
+
+      <ConversionPanel quotation={quotation} />
 
       <section aria-labelledby="share-history-heading" className="space-y-3">
         <h2 id="share-history-heading" className="text-lg font-semibold text-foreground">
