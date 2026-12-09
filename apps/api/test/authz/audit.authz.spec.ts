@@ -1078,6 +1078,84 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(text).not.toContain("Audit cab one");
   });
 
+  it("QUO-002: PDF, download, share link and confirmation, one audit row each, no phone or message", async () => {
+    const o = () => w.ownerA;
+    const itinerary = await send(o(), "post", "/api/v1/itineraries", {
+      enquiryId: w.A.enquiry,
+      title: "Audit quote four",
+      destinations: ["Goa"],
+      nights: 0,
+      adults: 2,
+    });
+    expect(itinerary.status).toBe(201);
+    const created = await send(o(), "post", "/api/v1/quotations", {
+      itineraryId: itinerary.body.id,
+    });
+    expect(created.status).toBe(201);
+    const q4 = created.body.id as string;
+    const priced = await send(o(), "put", `/api/v1/quotations/${q4}/draft/pricing`, {
+      expectedVersion: 1,
+      lines: [
+        {
+          category: "TRANSPORT",
+          description: "Audit cab four",
+          quantity: 1,
+          unitCost: { currency: "INR", amountMinor: "100000" },
+          supplierTaxRuleCode: null,
+          supplierPriceIncludesTax: false,
+          markup: { kind: "bps", bps: 1000 },
+        },
+      ],
+    });
+    expect(priced.status).toBe(200);
+    const fin = await send(o(), "post", `/api/v1/quotations/${q4}/finalize`, {
+      expectedVersion: 2,
+    });
+    expect(fin.status).toBe(200);
+    if (fin.body.state === "PENDING_APPROVAL") {
+      const ok = await send(o(), "post", `/api/v1/quotations/${q4}/approve`, {
+        expectedVersion: 3,
+      });
+      expect(ok.status).toBe(200);
+    }
+    const pdf = await audited(
+      "POST /quotations/:id/versions/:versionNo/pdf",
+      () => send(o(), "post", `/api/v1/quotations/${q4}/versions/1/pdf`),
+      [{ action: "QUOTATION_PDF_GENERATED", entityId: q4 }],
+    );
+    expect(pdf.body.created).toBe(true);
+    await audited(
+      "GET /quotations/:id/versions/:versionNo/pdf",
+      () => send(o(), "get", `/api/v1/quotations/${q4}/versions/1/pdf`),
+      [{ action: "QUOTATION_PDF_DOWNLOADED", entityId: q4 }],
+    );
+    const share = await audited(
+      "POST /quotations/:id/versions/:versionNo/shares/whatsapp",
+      () => send(o(), "post", `/api/v1/quotations/${q4}/versions/1/shares/whatsapp`, {}),
+      [{ action: "QUOTATION_SHARE_LINK_CREATED", entityId: q4 }],
+    );
+    await audited(
+      "POST /quotations/:id/shares/:shareId/mark-shared",
+      () =>
+        send(o(), "post", `/api/v1/quotations/${q4}/shares/${share.body.share.id}/mark-shared`, {}),
+      [{ action: "QUOTATION_SHARE_MARKED_SHARED", entityId: q4 }],
+    );
+    const phone = (
+      await w.prisma.customerPhone.findFirstOrThrow({
+        where: { customerId: w.A.customer, isPrimary: true },
+        select: { phoneE164: true },
+      })
+    ).phoneE164;
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityType: "Quotation", entityId: q4, action: { startsWith: "QUOTATION_" } },
+    });
+    const text = JSON.stringify(rows.map((r) => r.after));
+    expect(text).not.toContain(phone);
+    expect(text).not.toContain(phone.slice(1));
+    expect(text).not.toContain("Grand total");
+    expect(text).not.toContain("Audit cab four");
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -252,6 +252,27 @@ add "M50 quotation list record-scope filter removed (organisation and enquiry on
   '    return scopeWhere(p, "quotations.view") as Prisma.QuotationWhereInput;' \
   '    return { organizationId: p.organizationId } as Prisma.QuotationWhereInput;'
 
+add "M51 POST pdf accepts non-APPROVED versions (the state check is skipped; the render then fails)" \
+  src/quotations/quotation-documents.service.ts \
+  '    const v = await this.approvedVersion(p, q.id, versionNo);
+    const existing' \
+  '    const v = await this.prisma.quotationVersion.findFirstOrThrow({ where: { quotationId: q.id, organizationId: p.organizationId, versionNo }, include: { lines: { orderBy: { sortOrder: "asc" } } } });
+    const existing'
+add "M52 share skips the latest-approved check (an older approved version can be shared)" \
+  src/quotations/quotation-documents.service.ts \
+  '      if (newest.versionNo !== v.versionNo) {' \
+  '      if (false && newest.versionNo !== v.versionNo) {'
+add "M53 share list returns the unmasked phone number" \
+  src/quotations/quotation-documents.service.ts \
+  '    recipientPhoneMasked: maskPhone(r.recipientPhoneE164),' \
+  '    recipientPhoneMasked: r.recipientPhoneE164,'
+add "M54 GET pdf skips record scope (any employee of the organisation downloads any PDF)" \
+  src/quotations/quotation-documents.service.ts \
+  '  ): Promise<PdfDownload> {
+    const q = await this.access.loadScoped(p, "quotations.view", id);' \
+  '  ): Promise<PdfDownload> {
+    const q = await this.prisma.quotation.findFirstOrThrow({ where: { id, organizationId: p.organizationId }, select: { id: true, number: true } });'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -269,7 +290,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

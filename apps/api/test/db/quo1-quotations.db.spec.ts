@@ -656,8 +656,12 @@ describe("approval reasons, decisions and the customer view", () => {
     expect(draft.status).toBe(422);
     const revised = await call(sales, "post", `${Q}/${fin}/revise`, { expectedVersion: 4 });
     expect(revised.status).toBe(200);
+    // QUO-002 (D-077): a DRAFT is not approved, so it has no customer view (422); a missing version is 404.
     const none = await call(sales, "get", `${Q}/${fin}/versions/2/customer-view`);
-    expect(none.status).toBe(404);
+    expect(none.status).toBe(422);
+    expect(none.body.fieldErrors?.[0]?.code).toBe("version_not_approved");
+    const missing = await call(sales, "get", `${Q}/${fin}/versions/9/customer-view`);
+    expect(missing.status).toBe(404);
   });
 
   it("finalised views do not change when the tax settings change (stored snapshot, not re-priced)", async () => {

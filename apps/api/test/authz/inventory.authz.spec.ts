@@ -23,7 +23,7 @@ const describeGuard = (g: { kind: string; permission?: string } | undefined) =>
   g === undefined ? "UNGUARDED" : g.kind === "permission" ? `permission:${g.permission}` : g.kind;
 
 describe("route inventory × matrix", () => {
-  it("the application registers exactly the reviewed 159 routes, with the reviewed guards", () => {
+  it("the application registers exactly the reviewed 164 routes, with the reviewed guards", () => {
     const actual = listInventory(app)
       .map(
         (r) =>
@@ -34,7 +34,7 @@ describe("route inventory × matrix", () => {
       (r) => `${routeKey(r)} ${describeGuard(r.guard)}${r.allowPending ? " +pending" : ""}`,
     ).sort();
     expect(actual).toEqual(expected);
-    expect(actual).toHaveLength(159);
+    expect(actual).toHaveLength(164);
   });
 
   it("the matrix itself is well-formed", () => {

@@ -17,21 +17,28 @@ import {
   Put,
   Query,
   Req,
+  Res,
+  StreamableFile,
 } from "@nestjs/common";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import {
   approveQuotationRequestSchema,
   createQuotationRequestSchema,
+  createWhatsappShareRequestSchema,
   finalizeQuotationRequestSchema,
+  generateQuotationPdfResultSchema,
   quotationCustomerViewSchema,
   quotationDetailSchema,
   quotationListQuerySchema,
   quotationListResultSchema,
+  quotationShareListSchema,
+  quotationShareSchema,
   quotationVersionSchema,
   rejectQuotationRequestSchema,
   replaceDraftPricingRequestSchema,
   reviseQuotationRequestSchema,
   updateDraftContentRequestSchema,
+  whatsappShareResultSchema,
 } from "@ghar/contracts";
 import type { z } from "zod";
 import { Requires } from "../access/decorators";
@@ -40,11 +47,15 @@ import { Auth } from "../access/request-auth.decorator";
 import { requestMeta } from "../common/request-meta";
 import { uuidParam } from "../common/uuid.pipe";
 import { ZodPipe } from "../common/zod.pipe";
+import { QuotationDocumentsService } from "./quotation-documents.service";
 import { QuotationsService } from "./quotations.service";
 
 @Controller("quotations")
 export class QuotationsController {
-  constructor(@Inject(QuotationsService) private readonly svc: QuotationsService) {}
+  constructor(
+    @Inject(QuotationsService) private readonly svc: QuotationsService,
+    @Inject(QuotationDocumentsService) private readonly docs: QuotationDocumentsService,
+  ) {}
 
   @Get()
   @Requires("quotations.view")
@@ -178,6 +189,85 @@ export class QuotationsController {
   ) {
     return quotationDetailSchema.parse(
       await this.svc.revise(a.principal, id, b.expectedVersion, requestMeta(req)),
+    );
+  }
+
+  // ---- QUO-002 (D-077): PDF and manual WhatsApp sharing ----------------------------------------
+
+  /** Stored PDF of an APPROVED version: rendered once, then returned as stored (created:false). */
+  @Post(":id/versions/:versionNo/pdf")
+  @HttpCode(200)
+  @Requires("quotations.view")
+  async generatePdf(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Param("versionNo", ParseIntPipe) versionNo: number,
+    @Req() req: Request,
+  ) {
+    return generateQuotationPdfResultSchema.parse(
+      await this.docs.generatePdf(a.principal, id, versionNo, requestMeta(req)),
+    );
+  }
+
+  /** The stored PDF bytes (application/pdf, attachment); 404 until generated. Audited. */
+  @Get(":id/versions/:versionNo/pdf")
+  @Requires("quotations.view")
+  async downloadPdf(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Param("versionNo", ParseIntPipe) versionNo: number,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.docs.downloadPdf(a.principal, id, versionNo, requestMeta(req));
+    res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    return new StreamableFile(file.content, {
+      type: "application/pdf",
+      disposition: `attachment; filename="${file.filename}"`,
+      length: file.content.length,
+    });
+  }
+
+  @Get(":id/shares")
+  @Requires("quotations.view")
+  async listShares(@Auth() a: RequestAuth, @Param("id", uuidParam) id: string) {
+    return quotationShareListSchema.parse(await this.docs.listShares(a.principal, id));
+  }
+
+  /** Builds the wa.me link with the customer-safe message and records LINK_GENERATED. */
+  @Post(":id/versions/:versionNo/shares/whatsapp")
+  @Requires("quotations.edit")
+  async createWhatsappShare(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Param("versionNo", ParseIntPipe) versionNo: number,
+    @Body(ZodPipe(createWhatsappShareRequestSchema))
+    b: z.output<typeof createWhatsappShareRequestSchema>,
+    @Req() req: Request,
+  ) {
+    return whatsappShareResultSchema.parse(
+      await this.docs.createWhatsappShare(
+        a.principal,
+        id,
+        versionNo,
+        b.phoneE164,
+        requestMeta(req),
+      ),
+    );
+  }
+
+  /** The employee confirms they sent the PDF: LINK_GENERATED → MARKED_SHARED, once. */
+  @Post(":id/shares/:shareId/mark-shared")
+  @HttpCode(200)
+  @Requires("quotations.edit")
+  async markShared(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Param("shareId", uuidParam) shareId: string,
+    @Req() req: Request,
+  ) {
+    return quotationShareSchema.parse(
+      await this.docs.markShared(a.principal, id, shareId, requestMeta(req)),
     );
   }
 }

@@ -74,7 +74,8 @@ export interface RouteSpec {
   idKind?: IdKind;
   /**
    * Status a fully privileged caller gets on the sample records, when it is not 200 (default: 200, or 403
-   * for owner routes). The QUO-001 customer view of the sample quotation (a DRAFT) is 404.
+   * for owner routes). The sample quotation is a DRAFT: its customer view, PDF and share answer 422
+   * (version_not_approved), its PDF is not generated (404) and the sample has no share (404).
    */
   okStatus?: number;
   noGrant: NoGrantOutcome;
@@ -587,7 +588,7 @@ export const ROUTES: readonly RouteSpec[] = [
   }),
   route("GET", "/quotations/:id/versions/:versionNo/customer-view", P("quotations.view"), {
     idKind: "quotation",
-    okStatus: 404,
+    okStatus: 422,
   }),
   route("PUT", "/quotations/:id/draft/pricing", P("quotations.edit"), {
     idKind: "quotation",
@@ -625,6 +626,25 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/quotations/:id/revise", P("quotations.edit"), {
     idKind: "quotation",
     body: () => ({ expectedVersion: 1 }),
+  }),
+  // ---- QUO-002-BE: quotation PDF and manual WhatsApp sharing (D-077) ----
+  route("POST", "/quotations/:id/versions/:versionNo/pdf", P("quotations.view"), {
+    idKind: "quotation",
+    okStatus: 422,
+  }),
+  route("GET", "/quotations/:id/versions/:versionNo/pdf", P("quotations.view"), {
+    idKind: "quotation",
+    okStatus: 404,
+  }),
+  route("GET", "/quotations/:id/shares", P("quotations.view"), { idKind: "quotation" }),
+  route("POST", "/quotations/:id/versions/:versionNo/shares/whatsapp", P("quotations.edit"), {
+    idKind: "quotation",
+    okStatus: 422,
+    body: () => ({}),
+  }),
+  route("POST", "/quotations/:id/shares/:shareId/mark-shared", P("quotations.edit"), {
+    idKind: "quotation",
+    okStatus: 404,
   }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
