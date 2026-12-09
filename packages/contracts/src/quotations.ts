@@ -91,6 +91,7 @@ export const QUOTATION_BUSINESS_RULE_CODES = [
   "pdf_required",
   "phone_not_on_customer",
   "no_customer_phone",
+  "share_already_marked",
 ] as const;
 export const MAX_QUOTATION_LINES = 200;
 
