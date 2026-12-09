@@ -354,6 +354,15 @@ export const AUDIT_ACTIONS = {
   SUPPLIER_RESTORED: { category: "suppliers", module: "suppliers" },
   SUPPLIER_GST_VERIFIED: { category: "suppliers", module: "suppliers" },
   SUPPLIER_GST_UNVERIFIED: { category: "suppliers", module: "suppliers" },
+  // ENG-1 (D-074): hotel properties and vehicles, audited under the suppliers (catalogue) category.
+  HOTEL_CREATED: { category: "suppliers", module: "hotels" },
+  HOTEL_UPDATED: { category: "suppliers", module: "hotels" },
+  HOTEL_ARCHIVED: { category: "suppliers", module: "hotels" },
+  HOTEL_RESTORED: { category: "suppliers", module: "hotels" },
+  VEHICLE_CREATED: { category: "suppliers", module: "transport" },
+  VEHICLE_UPDATED: { category: "suppliers", module: "transport" },
+  VEHICLE_ARCHIVED: { category: "suppliers", module: "transport" },
+  VEHICLE_RESTORED: { category: "suppliers", module: "transport" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,
