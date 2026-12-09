@@ -163,6 +163,20 @@ Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and 
   - The stored payloads (`CRM_ACTIVITY_PAYLOADS`) hold ids and fixed codes only. The traveller name, interaction summary, note excerpt and visibility in the timeline view are read from the record's current state.
   - A note event is visible only if the note, as it is now, is visible to the viewer. Changing a note from RECORD to PRIVATE therefore hides its earlier events.
 
+## BOOK-001 booking conversion (contracts 0.16.0, D-078)
+
+Source: `packages/contracts/src/bookings.ts` (`BOOKING_ROUTES`, 5 routes) and `booking-status.ts`. Scoped record (owner = quotation owner, created by = converter, department = quotation department, assignees = BOOKING assignments); every route also needs the enquiry under `enquiries.view`; 404 for missing, foreign or out-of-scope.
+
+| Route | Key | Notes |
+|---|---|---|
+| `GET /bookings` | `bookings.view` | Paged, newest first; `?status=&enquiryId=&quotationId=` → `bookingListResultSchema` |
+| `POST /bookings` | `bookings.create` | `{quotationId, versionNo, acceptance:{customerConfirmed:true, acceptedAt, channel, note?}}`. Quotation under `quotations.view`, customer under `customers.view`. Latest APPROVED, unexpired version; acceptance not in the future nor before approval; one booking per version, one live booking per quotation. Stores the version's customer view and grand total (no re-pricing); enquiry → WON, PROSPECT customer → ACTIVE. 201 → `bookingDetailSchema` |
+| `GET /bookings/:id` | `bookings.view` | Detail: acceptance, `accepted` (frozen customer view), operational fields, `allowedTransitions`, `canEdit`, history |
+| `PATCH /bookings/:id` | `bookings.edit` | `expectedVersion` + any of `arrivalDetails`, `departureDetails`, `operationalNotes` (null clears); 422 `booking_closed` when COMPLETED/CANCELLED |
+| `POST /bookings/:id/status` | `bookings.edit` | `{expectedVersion, to, reason?}` along `BOOKING_TRANSITIONS`; reason required for CANCELLED only; 422 `invalid_transition` |
+
+Errors: 400 schema; 403 missing key; 404 scope; 409 stale `expectedVersion`; 422 `BOOKING_BUSINESS_RULE_CODES`. `QuotationDetail.conversion` = `{canConvert, booking}`. Audit: `BOOKING_CREATED`, `BOOKING_UPDATED`, `BOOKING_STATUS_CHANGED` (ids, codes and field names only). No cost, supplier, margin or payment field in any booking view.
+
 ## QUO-002 quotation PDF and manual WhatsApp sharing (contracts 0.15.0, D-077)
 
 Source: `packages/contracts/src/quotations.ts` (5 more `QUOTATION_ROUTES`, 16 in total). Same scope rules as QUO-001 (404 for missing, foreign or out-of-scope).

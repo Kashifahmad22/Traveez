@@ -49,7 +49,7 @@ Legend: V view · C create · E edit · D delete · Ap approve · X export · As
 | suppliers | — | — | — | — | V/* | V/* |
 | itineraries | V C E/a | V C E As/d | — | — | V/a | — |
 | quotations | V C E/a | V C E Ap As X/d | — | — | V/a | V/* |
-| bookings | V/a | V C As/d | V/a | V/a | V C E As/a | V Ap X/* |
+| bookings | V/a, C/o | V C As/d | V/a | V/a | V C E As/a | V Ap X/* |
 | operations | — | V/d | V E/a | V E/a | V C E As/d | — |
 | finance | — | — | — | — | — | V C E Ap X/* |
 | gst | — | — | — | — | — | V X/* |
@@ -62,6 +62,8 @@ Legend: V view · C create · E edit · D delete · Ap approve · X export · As
 The Owner/Admin has no template and holds everything implicitly. "Operations V/* (no rates)" means module view without the sensitive rate key: ops can see which hotel or vendor is booked and its contacts, but not rates.
 
 Hotel/transport "assigned hotels / vendors" use `ResourceAssignment`; managers get `assigned` scope, so each sees only the hotels or vendors the admin assigned to them unless widened.
+
+Bookings (D-078): the Sales Executive converts an accepted quotation into a booking (`bookings.create`, own; owner-approved). Status moves and operational edits need `bookings.edit` (Operations on assigned bookings and the owner by default). Operations sees a booking once it is assigned to them through a BOOKING assignment.
 
 ## Test generation
 `apps/api/test/authz/matrix.spec.ts` (scaffolded in ORC-003 (d), completed in ORC-004) loads the route inventory (route → required key) and the fixture employees from EMPLOYEE_ACCESS §11, and asserts allow or deny for every (fixture, route) pair. A route missing from the inventory fails the test.
