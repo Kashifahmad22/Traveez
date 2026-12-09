@@ -167,6 +167,9 @@ model Organization {
   suppliers            Supplier[]
   hotels               Hotel[]
   vehicles             Vehicle[]
+  itineraries          Itinerary[]
+  itineraryDays        ItineraryDay[]
+  itineraryItems       ItineraryItem[]
 }
 
 // ---------------------------------------------------------------------------
@@ -291,6 +294,7 @@ model Department {
   suppliers        Supplier[]
   hotels           Hotel[]
   vehicles         Vehicle[]
+  itineraries      Itinerary[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code])
@@ -343,6 +347,8 @@ model Employee {
   hotelsCreated         Hotel[]                       @relation("HotelCreatedBy")
   vehiclesOwned         Vehicle[]                     @relation("VehicleOwner")
   vehiclesCreated       Vehicle[]                     @relation("VehicleCreatedBy")
+  itinerariesOwned      Itinerary[]                   @relation("ItineraryOwner")
+  itinerariesCreated    Itinerary[]                   @relation("ItineraryCreatedBy")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -1090,41 +1096,43 @@ enum TripType {
 /// One travel opportunity of an existing customer. Changes are versioned (409 on a stale
 /// expectedVersion). Archived enquiries refuse changes except restore.
 model Enquiry {
-  id             String             @id @default(uuid(7)) @db.Uuid
-  organizationId String             @db.Uuid
-  customerId     String             @db.Uuid
-  status         EnquiryStatus      @default(NEW)
-  priority       EnquiryPriority    @default(NORMAL)
+  id                    String             @id @default(uuid(7)) @db.Uuid
+  organizationId        String             @db.Uuid
+  customerId            String             @db.Uuid
+  status                EnquiryStatus      @default(NEW)
+  priority              EnquiryPriority    @default(NORMAL)
   /// Set while status is LOST, NULL otherwise (CHECK-enforced).
-  lostReason     EnquiryLostReason?
+  lostReason            EnquiryLostReason?
   /// 1 to 10 destinations (checked by the API and the database).
-  destinations   String[]
-  tripType       TripType           @default(DOMESTIC)
-  startingCity   String?
-  travelStart    DateTime?          @db.Date
-  travelEnd      DateTime?          @db.Date
-  flexibleDates  Boolean            @default(false)
+  destinations          String[]
+  tripType              TripType           @default(DOMESTIC)
+  startingCity          String?
+  travelStart           DateTime?          @db.Date
+  travelEnd             DateTime?          @db.Date
+  flexibleDates         Boolean            @default(false)
   /// 1 to 90; equals the days between the dates when both are set (CHECK-enforced).
-  nights         Int?
-  adults         Int
+  nights                Int?
+  adults                Int
   /// Ages 0 to 17, at most 50 entries (CHECK-enforced).
-  childAges      Int[]              @default([])
-  infants        Int                @default(0)
-  requirements   String?
+  childAges             Int[]              @default([])
+  infants               Int                @default(0)
+  requirements          String?
   /// The customer's own stated budget in paise (integer; never a float).
-  budgetPaise    BigInt?
-  source         CustomerSource?
+  budgetPaise           BigInt?
+  source                CustomerSource?
   /// Internal remarks.
-  remarks        String?
-  ownerId        String             @db.Uuid
-  createdById    String             @db.Uuid
+  remarks               String?
+  ownerId               String             @db.Uuid
+  createdById           String             @db.Uuid
   /// The owner's primary department (follows the owner on transfer, as customers do).
-  departmentId   String?            @db.Uuid
-  archivedAt     DateTime?          @db.Timestamptz(3)
+  departmentId          String?            @db.Uuid
+  archivedAt            DateTime?          @db.Timestamptz(3)
   /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
-  version        Int                @default(1)
-  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+  version               Int                @default(1)
+  /// Highest itinerary optionNo ever given out; allocated under the row lock, never reused (ENG-2, D-075).
+  lastItineraryOptionNo Int                @default(0)
+  createdAt             DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime           @updatedAt @db.Timestamptz(3)
 
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   customer       Customer        @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
@@ -1133,6 +1141,7 @@ model Enquiry {
   department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   notes          Note[]
   activityEvents ActivityEvent[]
+  itineraries    Itinerary[]
 
   @@unique([id, organizationId])
   @@unique([id, customerId, organizationId])
@@ -1275,11 +1284,12 @@ model Hotel {
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  supplier     Supplier     @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  owner        Employee     @relation("HotelOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  createdBy    Employee     @relation("HotelCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
-  department   Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplier       Supplier        @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner          Employee        @relation("HotelOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee        @relation("HotelCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  itineraryItems ItineraryItem[]
 
   @@unique([id, organizationId])
   @@index([organizationId, name])
@@ -1318,11 +1328,12 @@ model Vehicle {
   createdAt          DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  supplier     Supplier     @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  owner        Employee     @relation("VehicleOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  createdBy    Employee     @relation("VehicleCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
-  department   Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplier       Supplier        @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner          Employee        @relation("VehicleOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee        @relation("VehicleCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  itineraryItems ItineraryItem[]
 
   @@unique([id, organizationId])
   @@index([organizationId, name])
@@ -1331,4 +1342,121 @@ model Vehicle {
   @@index([organizationId, ownerId])
   @@index([organizationId, createdById])
   @@index([organizationId, departmentId])
+}
+
+// ---------------------------------------------------------------------------
+// Itineraries (ENG-2-BE, D-075). One option per row; an enquiry can hold several (A, B, C …). Holds
+// no prices, costs, taxes or quotation data (those are later tasks). Hotels and vehicles are referenced
+// by id only and shown through the cost-free selection projection.
+// ---------------------------------------------------------------------------
+
+enum ItineraryStatus {
+  DRAFT
+}
+
+enum ItineraryItemKind {
+  HOTEL_STAY
+  VEHICLE
+  ACTIVITY
+  NOTE
+}
+
+/// One option of an enquiry. Changes are versioned (409 on a stale expectedVersion). Archived
+/// itineraries refuse changes except restore.
+model Itinerary {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @db.Uuid
+  enquiryId      String          @db.Uuid
+  /// 1, 2, 3 … per enquiry; never reused (allocated from Enquiry.lastItineraryOptionNo).
+  optionNo       Int
+  title          String
+  status         ItineraryStatus @default(DRAFT)
+  /// 1 to 10 destinations (checked by the API and the database).
+  destinations   String[]
+  travelStart    DateTime?       @db.Date
+  travelEnd      DateTime?       @db.Date
+  /// 0 to 59; equals the days between the dates when both are set (CHECK-enforced).
+  nights         Int
+  adults         Int
+  /// Ages 0 to 17, at most 50 entries (CHECK-enforced).
+  childAges      Int[]           @default([])
+  infants        Int             @default(0)
+  summary        String?
+  inclusions     String[]        @default([])
+  exclusions     String[]        @default([])
+  ownerId        String          @db.Uuid
+  createdById    String          @db.Uuid
+  /// The owner's primary department at creation (same pattern as Enquiry).
+  departmentId   String?         @db.Uuid
+  archivedAt     DateTime?       @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int             @default(1)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  enquiry      Enquiry        @relation(fields: [enquiryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner        Employee       @relation("ItineraryOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee       @relation("ItineraryCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department   Department?    @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  days         ItineraryDay[]
+
+  @@unique([id, organizationId])
+  @@unique([enquiryId, optionNo])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, createdById])
+  @@index([organizationId, departmentId])
+}
+
+/// One day of an itinerary. The calendar date is computed from the itinerary's travelStart, not stored.
+model ItineraryDay {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  organizationId String  @db.Uuid
+  itineraryId    String  @db.Uuid
+  /// 1-based position within the itinerary.
+  dayNo          Int
+  title          String
+  description    String?
+  overnightCity  String?
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  itinerary    Itinerary       @relation(fields: [itineraryId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  items        ItineraryItem[]
+
+  @@unique([id, organizationId])
+  @@unique([itineraryId, dayNo])
+}
+
+/// One line of a day. Which columns are set depends on `kind` (CHECK-enforced). No price or cost columns.
+model ItineraryItem {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  organizationId  String            @db.Uuid
+  dayId           String            @db.Uuid
+  /// 0-based position within the day.
+  sortOrder       Int
+  kind            ItineraryItemKind
+  hotelId         String?           @db.Uuid
+  vehicleId       String?           @db.Uuid
+  /// HOTEL_STAY only.
+  nights          Int?
+  /// HOTEL_STAY only.
+  rooms           Int?
+  /// HOTEL_STAY only.
+  mealPlan        MealPlan?
+  /// HOTEL_STAY only.
+  roomDescription String?
+  /// ACTIVITY only.
+  title           String?
+  /// VEHICLE (optional), ACTIVITY (optional), NOTE (required).
+  description     String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  day          ItineraryDay @relation(fields: [dayId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  hotel        Hotel?       @relation(fields: [hotelId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  vehicle      Vehicle?     @relation(fields: [vehicleId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([dayId, sortOrder])
+  @@index([organizationId, hotelId])
+  @@index([organizationId, vehicleId])
 }

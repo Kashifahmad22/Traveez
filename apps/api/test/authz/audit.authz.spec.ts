@@ -897,6 +897,65 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(text).not.toContain("RJ14ZZ0001");
   });
 
+  it("ENG-2: itinerary options, days, duplicate, archive and restore, one audit row per change", async () => {
+    const o = () => w.ownerA;
+    const enquiry = w.A.enquiry;
+    const first = await audited(
+      "POST /itineraries",
+      () =>
+        send(o(), "post", "/api/v1/itineraries", {
+          enquiryId: enquiry,
+          title: "Audit option",
+          destinations: ["Goa"],
+          nights: 0,
+          adults: 2,
+          summary: "Audit option summary",
+        }),
+      [{ action: "ITINERARY_CREATED" }],
+    );
+    const I1 = first.body.id as string;
+    await audited(
+      "PATCH /itineraries/:id",
+      () =>
+        send(o(), "patch", `/api/v1/itineraries/${I1}`, {
+          expectedVersion: 1,
+          title: "Audit option renamed",
+        }),
+      [{ action: "ITINERARY_UPDATED", entityId: I1 }],
+    );
+    await audited(
+      "PUT /itineraries/:id/days",
+      () =>
+        send(o(), "put", `/api/v1/itineraries/${I1}/days`, {
+          expectedVersion: 2,
+          days: [{ title: "Audit day", items: [{ kind: "NOTE", description: "Audit note text" }] }],
+        }),
+      [{ action: "ITINERARY_DAYS_UPDATED", entityId: I1 }],
+    );
+    await audited(
+      "POST /itineraries/:id/duplicate",
+      () => send(o(), "post", `/api/v1/itineraries/${I1}/duplicate`, {}),
+      [{ action: "ITINERARY_CREATED" }],
+    );
+    await audited(
+      "POST /itineraries/:id/archive",
+      () => send(o(), "post", `/api/v1/itineraries/${I1}/archive`, { expectedVersion: 3, reason }),
+      [{ action: "ITINERARY_ARCHIVED", entityId: I1 }],
+    );
+    await audited(
+      "POST /itineraries/:id/restore",
+      () => send(o(), "post", `/api/v1/itineraries/${I1}/restore`, { expectedVersion: 4, reason }),
+      [{ action: "ITINERARY_RESTORED", entityId: I1 }],
+    );
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityType: "Itinerary", organizationId: w.A.organizationId },
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    const text = JSON.stringify(rows);
+    expect(text).not.toContain("Audit option summary");
+    expect(text).not.toContain("Audit note text");
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

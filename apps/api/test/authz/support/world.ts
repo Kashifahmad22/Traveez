@@ -73,6 +73,8 @@ export interface OrgRecords {
   note: string;
   /** An enquiry of `customer` owned by the owner, through POST /enquiries (CRM-4-BE). */
   enquiry: string;
+  /** An itinerary option of `enquiry` owned by the owner, through POST /itineraries (ENG-2-BE). */
+  itinerary: string;
   /** A HOTEL supplier created by the owner, through POST /hotel-suppliers (SUP-1-BE). */
   hotelSupplier: string;
   /** A TRANSPORT supplier created by the owner, through POST /transport/vendors (SUP-1-BE). */
@@ -312,6 +314,15 @@ async function buildRecords(
   });
   if (enq.status !== 201)
     throw new Error(`enquiry create failed: ${enq.status} ${JSON.stringify(enq.body)}`);
+  const itin = await owner.post("/api/v1/itineraries", {
+    enquiryId: enq.body.id as string,
+    title: `Matrix option ${tag}`,
+    destinations: ["Goa"],
+    nights: 0,
+    adults: 2,
+  });
+  if (itin.status !== 201)
+    throw new Error(`itinerary create failed: ${itin.status} ${JSON.stringify(itin.body)}`);
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -342,6 +353,7 @@ async function buildRecords(
     traveller: trv.body.id as string,
     note: nte.body.id as string,
     enquiry: enq.body.id as string,
+    itinerary: itin.body.id as string,
     hotelSupplier: hotelSup.body.id as string,
     vendor: vendorSup.body.id as string,
     supplier: otherSup.body.id as string,
@@ -403,6 +415,7 @@ export async function buildWorld(): Promise<World> {
       template: A.template,
       resourceId: RESOURCE_A2,
       customer: A.customer,
+      enquiry: A.enquiry,
       hotelSupplier: A.hotelSupplier,
       vendor: A.vendor,
     },

@@ -3,6 +3,7 @@ import { enquiryDetail, enquiryPage } from "../enquiry-fixtures";
 import { cursorPage } from "../crm-fixtures";
 import { customerPage, ownerCandidate } from "../customer-fixtures";
 import { API } from "./customer-handlers";
+import { itineraryDefaultHandlers } from "./itinerary-handlers";
 
 /**
  * Empty CRM-4 backend for component tests: no enquiries, no activity, no notes, no candidates. The
@@ -23,5 +24,7 @@ export function enquiryDefaultHandlers() {
     ),
     http.get(`${API}/enquiries/:enquiryId/notes`, () => HttpResponse.json(cursorPage([]))),
     http.get(`${API}/enquiries/:enquiryId`, () => HttpResponse.json(enquiryDetail())),
+    // ENG-2 options on the enquiry page (empty by default).
+    ...itineraryDefaultHandlers(),
   ];
 }
