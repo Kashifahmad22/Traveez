@@ -34,7 +34,8 @@ export type IdKind =
   | "vendor"
   | "supplier"
   | "hotel"
-  | "vehicle";
+  | "vehicle"
+  | "itinerary";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -46,6 +47,8 @@ export interface SampleRefs {
   resourceId: string;
   /** A customer of the caller's organisation (the enquiry sample customer). */
   customer: string;
+  /** An enquiry of the caller's organisation (the itinerary sample enquiry). */
+  enquiry: string;
   /** A HOTEL supplier of the caller's organisation (hotel sample requests). */
   hotelSupplier: string;
   /** A TRANSPORT supplier of the caller's organisation (vehicle sample requests). */
@@ -527,6 +530,41 @@ export const ROUTES: readonly RouteSpec[] = [
   route("GET", "/catalog/selection/hotels/:id", P("itineraries.create"), { idKind: "hotel" }),
   route("GET", "/catalog/selection/vehicles", P("itineraries.create")),
   route("GET", "/catalog/selection/vehicles/:id", P("itineraries.create"), { idKind: "vehicle" }),
+
+  // ---- ENG-2-BE: itinerary builder, alternatives per enquiry (D-075) ----
+  route("GET", "/itineraries", P("itineraries.view"), {
+    query: (r) => `?enquiryId=${r.enquiry}`,
+  }),
+  route("POST", "/itineraries", P("itineraries.create"), {
+    body: (r) => ({
+      enquiryId: r.enquiry,
+      title: "Matrix option",
+      destinations: ["Goa"],
+      nights: 0,
+      adults: 2,
+    }),
+  }),
+  route("GET", "/itineraries/:id", P("itineraries.view"), { idKind: "itinerary" }),
+  route("PATCH", "/itineraries/:id", P("itineraries.edit"), {
+    idKind: "itinerary",
+    body: () => ({ expectedVersion: 1, title: "Matrix option edit" }),
+  }),
+  route("PUT", "/itineraries/:id/days", P("itineraries.edit"), {
+    idKind: "itinerary",
+    body: () => ({ expectedVersion: 1, days: [] }),
+  }),
+  route("POST", "/itineraries/:id/duplicate", P("itineraries.create"), {
+    idKind: "itinerary",
+    body: () => ({}),
+  }),
+  route("POST", "/itineraries/:id/archive", P("itineraries.delete"), {
+    idKind: "itinerary",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  route("POST", "/itineraries/:id/restore", P("itineraries.delete"), {
+    idKind: "itinerary",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
   route("GET", "/tax-rules", P("gst.view")),

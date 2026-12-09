@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -208,6 +208,23 @@ add "M42 hotel list record-scope filter removed (organisation only)" \
   '    const scope = this.access.listWhere<Prisma.HotelWhereInput>(p, catalogKey("hotel", "view"));' \
   '    const scope: Prisma.HotelWhereInput = { organizationId: p.organizationId };'
 
+add "M43 itinerary enquiry visibility check removed (an option of an invisible enquiry is served)" \
+  src/itineraries/itinerary-access.service.ts \
+  '    if (!(await this.enquiries.inScope(p, "enquiries.view", row.enquiryId))) {' \
+  '    if (false && !(await this.enquiries.inScope(p, "enquiries.view", row.enquiryId))) {'
+add "M44 itinerary catalogue availability check removed (archived or foreign hotels and vehicles saved)" \
+  src/itineraries/itinerary-plan.ts \
+  '  if (newHotels.size === 0 && newVehicles.size === 0) return;' \
+  '  if (true || newHotels.size === 0 && newVehicles.size === 0) return;'
+add "M45 PUT days deletes the days of every itinerary in the organisation, not only this one (the other option is lost)" \
+  src/itineraries/itineraries.service.ts \
+  '    await tx.itineraryDay.deleteMany({ where: { itineraryId, organizationId } });' \
+  '    await tx.itineraryDay.deleteMany({ where: { organizationId } });'
+add "M46 itinerary list record-scope filter removed (organisation and enquiry only)" \
+  src/itineraries/itineraries.service.ts \
+  '      await this.access.listWhere(p, "itineraries.view"),' \
+  '      { organizationId: p.organizationId },'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -225,7 +242,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
