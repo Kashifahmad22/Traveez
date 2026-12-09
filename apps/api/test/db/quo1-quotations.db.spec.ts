@@ -538,6 +538,18 @@ describe("content, finalise, locks and revision", () => {
     expect(v1After).toBe(v1Before);
   });
 
+  it("the database refuses moving a line of a finalised version onto the DRAFT", async () => {
+    await expect(
+      ctx.prisma.$executeRawUnsafe(
+        `UPDATE "QuotationLine" SET "sortOrder" = 9999,
+           "versionId" = (SELECT "id" FROM "QuotationVersion" WHERE "quotationId" = $1::uuid AND "versionNo" = 2)
+         WHERE "id" = (SELECT l."id" FROM "QuotationLine" l JOIN "QuotationVersion" v ON v."id" = l."versionId"
+                       WHERE v."quotationId" = $1::uuid AND v."versionNo" = 1 ORDER BY l."sortOrder" LIMIT 1)`,
+        A,
+      ),
+    ).rejects.toThrow(/final/);
+  });
+
   it("the revised DRAFT can be re-priced and finalised; v1 is still untouched", async () => {
     const put = await call(
       costs,

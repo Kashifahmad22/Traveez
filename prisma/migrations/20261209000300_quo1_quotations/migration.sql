@@ -182,6 +182,13 @@ BEGIN
   IF FOUND AND v_state <> 'DRAFT' THEN
     RAISE EXCEPTION 'lines of a final quotation version can not be changed' USING ERRCODE = 'check_violation';
   END IF;
+  -- An UPDATE must not move a line out of a final version either (OLD is checked as well as NEW).
+  IF TG_OP = 'UPDATE' AND OLD."versionId" <> NEW."versionId" THEN
+    SELECT "state" INTO v_state FROM "QuotationVersion" WHERE "id" = OLD."versionId";
+    IF FOUND AND v_state <> 'DRAFT' THEN
+      RAISE EXCEPTION 'lines of a final quotation version can not be changed' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
   IF TG_OP = 'DELETE' THEN
     RETURN OLD;
   END IF;
