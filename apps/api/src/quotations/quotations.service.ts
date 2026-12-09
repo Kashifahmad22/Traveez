@@ -19,7 +19,7 @@ import {
   type updateDraftContentRequestSchema,
 } from "@ghar/contracts";
 import type { z } from "zod";
-import type { Principal } from "../access/access-core";
+import { can, type Principal } from "../access/access-core";
 import {
   InvalidInputException,
   PermissionDeniedException,
@@ -748,6 +748,7 @@ export class QuotationsService {
    * Booking conversion of the quotation (BOOK-001, D-078): the live booking, else the newest cancelled one.
    * canConvert needs the latest APPROVED version to be unexpired and not yet booked, no live booking, an
    * unarchived enquiry and customer, bookings.create record scope and the customer visible to the caller.
+   * The booking reference is shown only to callers holding bookings.view (any scope).
    */
   private async conversionOf(
     p: Principal,
@@ -784,8 +785,9 @@ export class QuotationsService {
     }
     return {
       canConvert,
+      // The booking's number and status are booking data: only for callers holding bookings.view.
       booking:
-        shown === null
+        shown === null || !can(p, "bookings.view")
           ? null
           : {
               id: shown.id,

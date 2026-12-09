@@ -1073,6 +1073,13 @@ describe("isolation, scope and permissions", () => {
       (await call(ctx.browsers.QOUT as Browser, "get", `${Q}/${quotationOfSales}`)).status,
     ).toBe(404);
   });
+
+  it("the booking reference is hidden from a caller who sees the quotation but holds no bookings.view", async () => {
+    const detail = await call(approver, "get", `${Q}/${quotationOfSales}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.conversion).toEqual({ canConvert: false, booking: null });
+    expect(JSON.stringify(detail.body)).not.toContain(ownBooking);
+  });
 });
 
 describe("no cost exposure and audit", () => {

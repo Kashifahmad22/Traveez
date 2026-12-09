@@ -175,7 +175,7 @@ Source: `packages/contracts/src/bookings.ts` (`BOOKING_ROUTES`, 5 routes) and `b
 | `PATCH /bookings/:id` | `bookings.edit` | `expectedVersion` + any of `arrivalDetails`, `departureDetails`, `operationalNotes` (null clears); 422 `booking_closed` when COMPLETED/CANCELLED |
 | `POST /bookings/:id/status` | `bookings.edit` | `{expectedVersion, to, reason?}` along `BOOKING_TRANSITIONS`; reason required for CANCELLED only; 422 `invalid_transition` |
 
-Errors: 400 schema; 403 missing key; 404 scope; 409 stale `expectedVersion`; 422 `BOOKING_BUSINESS_RULE_CODES`. `QuotationDetail.conversion` = `{canConvert, booking}`. Audit: `BOOKING_CREATED`, `BOOKING_UPDATED`, `BOOKING_STATUS_CHANGED` (ids, codes and field names only). No cost, supplier, margin or payment field in any booking view.
+Errors: 400 schema; 403 missing key; 404 scope; 409 stale `expectedVersion`; 422 `BOOKING_BUSINESS_RULE_CODES`. `QuotationDetail.conversion` = `{canConvert, booking}`; `booking` is null for callers without bookings.view. Audit: `BOOKING_CREATED`, `BOOKING_UPDATED`, `BOOKING_STATUS_CHANGED` (ids, codes and field names only). No cost, supplier, margin or payment field in any booking view.
 
 ## QUO-002 quotation PDF and manual WhatsApp sharing (contracts 0.15.0, D-077)
 

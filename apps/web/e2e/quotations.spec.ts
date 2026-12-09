@@ -195,7 +195,7 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
     { module: "quotations", action: "create", scope: "all" },
     { module: "quotations", action: "edit", scope: "all" },
     { module: "bookings", action: "view", scope: "own" },
-    { module: "bookings", action: "create", scope: "own" },
+    { module: "bookings", action: "create", scope: "all" },
   ]);
   await grant(ownerPage, other.employeeId as string, [
     { module: "enquiries", action: "view", scope: "own" },
