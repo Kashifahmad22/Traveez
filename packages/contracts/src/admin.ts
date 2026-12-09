@@ -368,6 +368,13 @@ export const AUDIT_ACTIONS = {
   ITINERARY_DAYS_UPDATED: { category: "customers", module: "itineraries" },
   ITINERARY_ARCHIVED: { category: "customers", module: "itineraries" },
   ITINERARY_RESTORED: { category: "customers", module: "itineraries" },
+  QUOTATION_CREATED: { category: "customers", module: "quotations" },
+  QUOTATION_PRICED: { category: "customers", module: "quotations" },
+  QUOTATION_CONTENT_UPDATED: { category: "customers", module: "quotations" },
+  QUOTATION_FINALIZED: { category: "customers", module: "quotations" },
+  QUOTATION_APPROVED: { category: "customers", module: "quotations" },
+  QUOTATION_REJECTED: { category: "customers", module: "quotations" },
+  QUOTATION_REVISED: { category: "customers", module: "quotations" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,
