@@ -297,6 +297,10 @@ export const whatsappShareResultSchema = z.strictObject({
   message: z.string(),
   attachmentNotice: z.string(),
 });
+export type WhatsappShareResult = z.infer<typeof whatsappShareResultSchema>;
+
+/** POST .../shares/:shareId/mark-shared answers with the updated share. */
+export const markShareSharedResultSchema = quotationShareSchema;
 
 /**
  * Sharing state of the quotation: the latest APPROVED version (only it may be shared, D-077), its
