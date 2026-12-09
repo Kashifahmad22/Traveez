@@ -48,6 +48,7 @@
  * and is flagged `estimate` until CA-approved; production invoicing stays off.
  */
 import { z } from "zod";
+import { bookingNumberSchema, bookingStatusSchema } from "./booking-status.js";
 import { calendarDateSchema, idSchema, instantSchema } from "./common.js";
 import type { CrmRoute } from "./crm.js";
 import { employeeRefSchema, phoneE164Schema } from "./customers.js";
@@ -361,6 +362,23 @@ export function maskPhone(phoneE164: string): string {
   return `+${cc}******${digits.slice(-4)}`;
 }
 
+/**
+ * BOOK-001 (D-078): the booking made from this quotation (the live one, else the newest cancelled one)
+ * and whether the caller may record the customer's acceptance of the latest approved version and convert
+ * it now (`sharing.versionNo`). The booking itself still needs bookings.view scope to open.
+ */
+export const quotationConversionSchema = z.strictObject({
+  canConvert: z.boolean(),
+  booking: z
+    .strictObject({
+      id: idSchema,
+      number: bookingNumberSchema,
+      status: bookingStatusSchema,
+      versionNo: z.number().int().min(1),
+    })
+    .nullable(),
+});
+
 export const quotationDetailSchema = quotationSummarySchema.extend({
   customerId: idSchema,
   owner: employeeRefSchema,
@@ -370,6 +388,7 @@ export const quotationDetailSchema = quotationSummarySchema.extend({
   versions: z.array(quotationVersionRefSchema),
   current: quotationVersionSchema,
   sharing: quotationSharingSchema.nullable(),
+  conversion: quotationConversionSchema,
 });
 export type QuotationDetail = z.infer<typeof quotationDetailSchema>;
 

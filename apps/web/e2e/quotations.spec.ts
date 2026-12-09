@@ -24,6 +24,10 @@ import { timeStep } from "./support/totp";
  *  2 sales opens it: no cost or margin text, generates and downloads the PDF, shares on WhatsApp (click-to-chat
  *    only), marks it sent; every /quotations response is free of sales-forbidden keys
  *  3 another sales employee with own scope gets 404 for the PDF and the not-found view
+ *  4 (BOOK-001) sales records the customer's acceptance on the approved version and creates the booking: the
+ *    booking shows PENDING_CONFIRMATION, the accepted total equals the quotation total, no cost text, and the
+ *    quotation no longer offers a second conversion
+ *  5 the owner confirms the booking, starts the trip and edits the operational notes; the history shows them
  */
 
 test.describe.configure({ mode: "serial" });
@@ -67,6 +71,7 @@ let enquiryId = "";
 let hotelId = "";
 let vehicleId = "";
 let quotationId = "";
+let bookingId = "";
 /** Every /quotations JSON body the sales employee received, checked in step 2. */
 const salesQuotationBodies: unknown[] = [];
 const pendingBodies: Promise<void>[] = [];
@@ -189,6 +194,8 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
     { module: "quotations", action: "view", scope: "all" },
     { module: "quotations", action: "create", scope: "all" },
     { module: "quotations", action: "edit", scope: "all" },
+    { module: "bookings", action: "view", scope: "own" },
+    { module: "bookings", action: "create", scope: "all" },
   ]);
   await grant(ownerPage, other.employeeId as string, [
     { module: "enquiries", action: "view", scope: "own" },
@@ -400,4 +407,82 @@ test("3. another sales employee with own scope gets 404 for the PDF and the not-
 
   await page.goto(`/trips/quotations/${quotationId}`);
   await expect(page.getByRole("alert")).toContainText(NOT_FOUND);
+});
+
+test("4. sales records the customer's acceptance and creates the booking; the quotation offers no second conversion", async () => {
+  const page = sales.page as Page;
+  await page.goto(`/trips/quotations/${quotationId}`);
+  await expect(page.getByRole("heading", { level: 1, name: /^Quotation Q-/ })).toBeVisible();
+  await page.getByRole("button", { name: "Record acceptance and create booking" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Record acceptance and create booking" });
+  const submit = dialog.getByRole("button", { name: "Record acceptance and create booking" });
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel("How did the customer accept?").selectOption("WHATSAPP");
+  await dialog
+    .getByRole("checkbox", { name: "The customer has confirmed they accept this version" })
+    .check();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^Booking B-\d{4}-\d{4,}$/ }),
+  ).toBeVisible();
+  const match = /\/trips\/bookings\/([0-9a-f-]{36})$/.exec(page.url());
+  if (!match?.[1]) throw new Error(`Unexpected booking URL ${page.url()}`);
+  bookingId = match[1];
+  await expect(page.getByText("Pending confirmation").first()).toBeVisible();
+
+  const quotation = (await (await api(page, "GET", `/quotations/${quotationId}`)).json()) as {
+    grandTotalPaise: string;
+  };
+  const booking = (await (await api(page, "GET", `/bookings/${bookingId}`)).json()) as {
+    status: string;
+    totalPaise: string;
+  };
+  expect(booking.status).toBe("PENDING_CONFIRMATION");
+  expect(booking.totalPaise).toBe(quotation.grandTotalPaise);
+  await expect(page.getByRole("region", { name: "Accepted quotation" })).not.toContainText(
+    /\b(cost|costs|markup|margin|landed|supplier)\b/i,
+  );
+
+  await page.goto(`/trips/quotations/${quotationId}`);
+  await expect(page.getByText(/Converted to booking B-/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Record acceptance and create booking" }),
+  ).toHaveCount(0);
+});
+
+test("5. the owner confirms and starts the trip, edits the operational notes, and the history shows them", async () => {
+  await ownerPage.goto(`/trips/bookings/${bookingId}`);
+  await expect(ownerPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
+
+  const status = ownerPage.getByRole("region", { name: "Status" });
+  await status.getByRole("button", { name: "Confirm booking" }).click();
+  await ownerPage
+    .getByRole("dialog")
+    .getByRole("button", { name: "Confirm booking", exact: true })
+    .click();
+  await expect(status).toContainText("Confirmed");
+
+  await status.getByRole("button", { name: "Start trip" }).click();
+  await ownerPage
+    .getByRole("dialog")
+    .getByRole("button", { name: "Start trip", exact: true })
+    .click();
+  await expect(status).toContainText("In progress");
+
+  const notes = "Pick up from Udaipur airport at 10:00";
+  await ownerPage.getByLabel("Operational notes").fill(notes);
+  await ownerPage.getByRole("button", { name: "Save operational details" }).click();
+  const history = ownerPage.getByRole("region", { name: "History" });
+  await expect(history.getByText("Changed: Operational notes")).toBeVisible();
+  await ownerPage.reload();
+  await expect(ownerPage.getByLabel("Operational notes")).toHaveValue(notes);
+
+  await expect(
+    history.getByText("Status changed · Pending confirmation to Confirmed"),
+  ).toBeVisible();
+  await expect(history.getByText("Status changed · Confirmed to In progress")).toBeVisible();
+  await expect(history).not.toContainText(notes);
 });

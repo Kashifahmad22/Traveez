@@ -19,13 +19,14 @@ import {
   type updateDraftContentRequestSchema,
 } from "@ghar/contracts";
 import type { z } from "zod";
-import type { Principal } from "../access/access-core";
+import { can, type Principal } from "../access/access-core";
 import {
   InvalidInputException,
   PermissionDeniedException,
   VersionConflictException,
 } from "../access/exceptions";
 import { AuditService } from "../audit/audit.service";
+import { CustomerAccessService } from "../customers/customer-access.service";
 import type { CrmMeta } from "../crm/crm-common";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
@@ -101,6 +102,7 @@ export class QuotationsService {
     @Inject(PricingDataResolver) private readonly resolver: PricingDataResolver,
     @Inject(FinancialSettingsService) private readonly settings: FinancialSettingsService,
     @Inject(QuotationDocumentsService) private readonly documents: QuotationDocumentsService,
+    @Inject(CustomerAccessService) private readonly customers: CustomerAccessService,
   ) {}
 
   /** The quotations of one enquiry the caller may see (quotations.view record scope). */
@@ -729,6 +731,7 @@ export class QuotationsService {
       include: { lines: { orderBy: QUOTATION_LINES_ORDER } },
     });
     const allowed = await this.allowedActions(p, q, newest.state);
+    const sharing = await this.documents.sharingOf(p, q);
     return detailOf({
       q,
       versions,
@@ -736,8 +739,63 @@ export class QuotationsService {
       audience: isCostingAudience(p) ? "COSTING" : "SALES",
       allowedActions: allowed,
       version: q.version,
-      sharing: await this.documents.sharingOf(p, q),
+      sharing,
+      conversion: await this.conversionOf(p, q, sharing),
     });
+  }
+
+  /**
+   * Booking conversion of the quotation (BOOK-001, D-078): the live booking, else the newest cancelled one.
+   * canConvert needs the latest APPROVED version to be unexpired and not yet booked, no live booking, an
+   * unarchived enquiry and customer, bookings.create record scope and the customer visible to the caller.
+   * The booking reference is shown only to callers holding bookings.view (any scope).
+   */
+  private async conversionOf(
+    p: Principal,
+    q: QuotationCoreRow,
+    sharing: QuotationDetail["sharing"],
+  ): Promise<QuotationDetail["conversion"]> {
+    const rows = await this.prisma.booking.findMany({
+      where: { quotationId: q.id, organizationId: p.organizationId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        quotationVersion: { select: { versionNo: true } },
+      },
+    });
+    const live = rows.find((r) => r.status !== "CANCELLED") ?? null;
+    const shown = live ?? rows[0] ?? null;
+    let canConvert = false;
+    if (
+      sharing !== null &&
+      !sharing.expired &&
+      live === null &&
+      !rows.some((r) => r.quotationVersion.versionNo === sharing.versionNo) &&
+      q.enquiry.archivedAt === null &&
+      q.customer.archivedAt === null &&
+      this.access.canAccess(p, "bookings.create", q)
+    ) {
+      const customer = await this.prisma.customer.findFirst({
+        where: { id: q.customerId, organizationId: p.organizationId },
+      });
+      canConvert =
+        customer !== null && (await this.customers.canAccess(p, "customers.view", customer));
+    }
+    return {
+      canConvert,
+      // The booking's number and status are booking data: only for callers holding bookings.view.
+      booking:
+        shown === null || !can(p, "bookings.view")
+          ? null
+          : {
+              id: shown.id,
+              number: shown.number,
+              status: shown.status,
+              versionNo: shown.quotationVersion.versionNo,
+            },
+    };
   }
 
   /** Actions the caller may take now, mirroring the checks the endpoints apply. */

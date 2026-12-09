@@ -132,6 +132,8 @@ model Organization {
   ownerUserId       String?           @unique @db.Uuid
   /// Highest quotation sequence number ever given out; allocated under the row lock, never reused (QUO-001).
   lastQuotationSeq  Int               @default(0)
+  /// Highest booking sequence ever given out (BOOK-001, D-078); allocated under the row lock, never reused.
+  lastBookingSeq    Int               @default(0)
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
 
@@ -177,6 +179,8 @@ model Organization {
   quotationLines       QuotationLine[]
   quotationPdfs        QuotationPdf[]
   quotationShares      QuotationShare[]
+  bookings             Booking[]
+  bookingEvents        BookingEvent[]
 }
 
 // ---------------------------------------------------------------------------
@@ -307,6 +311,7 @@ model Department {
   @@unique([id, organizationId])
   @@unique([organizationId, code])
   @@unique([organizationId, name])
+  bookings       Booking[]
 }
 
 model Employee {
@@ -370,6 +375,10 @@ model Employee {
   @@unique([userId, organizationId])
   @@unique([organizationId, employeeCode])
   @@index([organizationId, primaryDepartmentId])
+  bookingsOwned                Booking[]                     @relation("BookingOwner")
+  bookingsCreated              Booking[]                     @relation("BookingCreatedBy")
+  bookingsAcceptanceRecorded   Booking[]                     @relation("BookingAcceptanceRecordedBy")
+  bookingEventsActed           BookingEvent[]                @relation("BookingEventActor")
 }
 
 /// Department membership; the primary department also has a row (isPrimary = true).
@@ -764,6 +773,7 @@ model Customer {
   @@index([organizationId, departmentId])
   @@index([organizationId, updatedAt(sort: Desc)])
   @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Customer_displayName_trgm_idx")
+  bookings       Booking[]
 }
 
 /// Every number of a customer (one primary, up to 5 alternates). The deduplication key (D-061):
@@ -1170,6 +1180,7 @@ model Enquiry {
   @@index([organizationId, status])
   @@index([organizationId, travelStart])
   @@index([customerId])
+  bookings       Booking[]
 }
 
 // ---------------------------------------------------------------------------
@@ -1526,6 +1537,7 @@ model Quotation {
   @@index([organizationId, enquiryId])
   @@index([organizationId, ownerId])
   @@index([organizationId, createdById])
+  bookings       Booking[]
 }
 
 /// Immutable once finalised: a DB trigger refuses UPDATE/DELETE of any non-DRAFT version except the
@@ -1576,6 +1588,7 @@ model QuotationVersion {
   @@unique([id, organizationId])
   @@unique([quotationId, versionNo])
   @@index([organizationId, createdById])
+  bookings       Booking[]
 }
 
 /// A line of one version. Lines are pre-filled unpriced from the itinerary; the pricing inputs are
@@ -1661,4 +1674,113 @@ model QuotationShare {
   @@unique([id, organizationId])
   @@index([organizationId, quotationId])
   @@index([organizationId, createdById])
+}
+
+// ---------------------------------------------------------------------------
+// Bookings (BOOK-001, D-078). A booking is the conversion of one APPROVED quotation version after the
+// customer's acceptance (recorded in the same request). Its snapshot columns never change; a database
+// trigger (migration 20261209000500_book1_bookings) enforces that and the status moves of
+// BOOKING_TRANSITIONS. A partial unique index (one live booking per quotation) exists in the migration only.
+// ---------------------------------------------------------------------------
+
+enum BookingStatus {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum BookingAcceptanceChannel {
+  WHATSAPP
+  PHONE_CALL
+  EMAIL
+  IN_PERSON
+  OTHER
+}
+
+enum BookingEventKind {
+  CREATED
+  STATUS_CHANGED
+  DETAILS_UPDATED
+}
+
+/// One converted quotation version. Numbered per organisation: B-<year>-<seq>.
+model Booking {
+  id                   String                   @id @default(uuid(7)) @db.Uuid
+  organizationId       String                   @db.Uuid
+  number               String
+  status               BookingStatus            @default(PENDING_CONFIRMATION)
+  customerId           String                   @db.Uuid
+  enquiryId            String                   @db.Uuid
+  quotationId          String                   @db.Uuid
+  /// One booking per version (unique); a version is APPROVED and belongs to the quotation (trigger).
+  quotationVersionId   String                   @db.Uuid
+  ownerId              String                   @db.Uuid
+  createdById          String                   @db.Uuid
+  departmentId         String?                  @db.Uuid
+  travelStart          DateTime?                @db.Date
+  travelEnd            DateTime?                @db.Date
+  adults               Int
+  children             Int
+  infants              Int
+  /// Selling grand total of the accepted version (integer paise).
+  totalPaise           BigInt
+  /// Customer view of the accepted version, frozen at conversion (never re-priced).
+  acceptedView         Json
+  acceptedAt           DateTime                 @db.Timestamptz(3)
+  acceptanceChannel    BookingAcceptanceChannel
+  acceptanceNote       String?
+  acceptanceRecordedById String                 @db.Uuid
+  acceptanceRecordedAt DateTime                 @db.Timestamptz(3)
+  arrivalDetails       String?
+  departureDetails     String?
+  operationalNotes     String?
+  /// Set iff status is CANCELLED (CHECK-enforced).
+  cancellationReason   String?
+  /// Optimistic concurrency (409 VERSION_CONFLICT) for operational edits and status moves.
+  version              Int                      @default(1)
+  createdAt            DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                 @updatedAt @db.Timestamptz(3)
+
+  organization         Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer             Customer                 @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  enquiry              Enquiry                  @relation(fields: [enquiryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  quotation            Quotation                @relation(fields: [quotationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  quotationVersion     QuotationVersion         @relation(fields: [quotationVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner                Employee                 @relation("BookingOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy            Employee                 @relation("BookingCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  acceptanceRecordedBy Employee                 @relation("BookingAcceptanceRecordedBy", fields: [acceptanceRecordedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department           Department?              @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  events               BookingEvent[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, number])
+  @@unique([quotationVersionId])
+  @@index([organizationId, ownerId, createdAt(sort: Desc)])
+  @@index([organizationId, createdById])
+  @@index([organizationId, enquiryId])
+  @@index([organizationId, status, createdAt])
+  @@index([quotationId])
+}
+
+/// Append-only history of one booking (triggers refuse UPDATE and DELETE). Changed field names only.
+model BookingEvent {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  organizationId String           @db.Uuid
+  bookingId      String           @db.Uuid
+  kind           BookingEventKind
+  fromStatus     BookingStatus?
+  toStatus       BookingStatus?
+  reason         String?
+  changedFields  String[]         @default([])
+  actorId        String           @db.Uuid
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  booking      Booking      @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  actor        Employee     @relation("BookingEventActor", fields: [actorId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, bookingId, createdAt])
 }

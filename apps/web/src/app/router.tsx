@@ -2,6 +2,7 @@ import { createBrowserRouter, Outlet, type RouteObject } from "react-router";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { ActivatePage } from "@/features/activation/activate-page";
 import { ADMIN_ROUTES } from "@/features/admin/routes";
+import { BOOKING_FEATURE_ROUTES } from "@/features/bookings/routes";
 import { CATALOG_FEATURE_ROUTES, CATALOG_STANDALONE_ROUTES } from "@/features/catalog/routes";
 import { CUSTOMER_ROUTES, CUSTOMER_STANDALONE_ROUTES } from "@/features/customers/routes";
 import { ENQUIRY_ROUTES, ENQUIRY_STANDALONE_ROUTES } from "@/features/enquiries/routes";
@@ -32,6 +33,7 @@ const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   ...CATALOG_FEATURE_ROUTES,
   ...ITINERARY_FEATURE_ROUTES,
   ...QUOTATION_FEATURE_ROUTES,
+  ...BOOKING_FEATURE_ROUTES,
 };
 
 export function appRoutes(): RouteObject[] {

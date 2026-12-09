@@ -10,6 +10,9 @@
 #   DATABASE_URL=postgresql://... bash scripts/e2e-real-backend.sh
 # Optional: E2E_SKIP_MIGRATE=1 (schema already applied), PLAYWRIGHT_CHROME_CHANNEL=chrome (use an
 # installed Chrome instead of Playwright's Chromium), API_PORT (default 3000), WEB_PORT is fixed at 5173.
+# Both ports must be free: the script stops with an error if anything already listens there, and on exit or
+# interruption it stops only the servers it started (scripts/lib/e2e-process.sh, tested by
+# scripts/e2e-process.test.sh).
 set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL must point at an empty disposable database}"
@@ -32,13 +35,18 @@ export API_PROXY_TARGET="http://localhost:${API_PORT}"
 
 LOG_DIR="${E2E_LOG_DIR:-$ROOT/apps/web/test-results/e2e-logs}"
 mkdir -p "$LOG_DIR"
-PIDS=()
-cleanup() {
-  for pid in "${PIDS[@]:-}"; do
-    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
-  done
-}
-trap cleanup EXIT
+WEB_PORT=5173
+# shellcheck source=lib/e2e-process.sh
+source "$ROOT/scripts/lib/e2e-process.sh"
+
+# Cleanup stops only the API and web servers this run started (their own process groups), on normal
+# exit, on failure and on interruption (INT/TERM end the script through `exit`, which runs the EXIT trap).
+remove_e2e_state() { rm -rf "$ROOT/apps/web/e2e/.state"; }
+install_cleanup_traps remove_e2e_state
+
+# Fail fast, before building, if a stale or unrelated server holds a port this run needs.
+require_free_port "$API_PORT" "API"
+require_free_port "$WEB_PORT" "web"
 
 wait_for() {
   local url="$1" name="$2"
@@ -71,21 +79,34 @@ fi
 export E2E_OWNER_ACTIVATION_URL E2E_OWNER_EMAIL="$SEED_OWNER_EMAIL" E2E_OWNER_NAME="$SEED_OWNER_NAME"
 
 echo "== start API on :$API_PORT"
-node apps/api/dist/main.js >"$LOG_DIR/api.log" 2>&1 &
-PIDS+=("$!")
+require_free_port "$API_PORT" "API"
+start_owned "API" "$LOG_DIR/api.log" node apps/api/dist/main.js
+API_PID="$LAST_OWNED_PID"
 wait_for "http://localhost:${API_PORT}/api/v1/health" "API"
+# The health answer must come from the API this run started, not from something that took the port.
+if ! kill -0 "$API_PID" 2>/dev/null; then
+  echo "ERROR: the API started by this run exited (see $LOG_DIR/api.log); refusing to test another process" >&2
+  exit 1
+fi
 
-echo "== start web (vite preview) on :5173"
-pnpm --filter @ghar/web exec vite preview --port 5173 --strictPort >"$LOG_DIR/web.log" 2>&1 &
-PIDS+=("$!")
+echo "== start web (vite preview) on :$WEB_PORT"
+require_free_port "$WEB_PORT" "web"
+start_owned "web" "$LOG_DIR/web.log" pnpm --filter @ghar/web exec vite preview --port "$WEB_PORT" --strictPort
 wait_for "http://localhost:5173/" "web"
 # Same-origin proxy check: the API must answer through the web origin.
 wait_for "http://localhost:5173/api/v1/health" "web -> API proxy"
 
-# Throwaway owner credentials handed from the auth project to the admin project; never kept.
+# Throwaway owner credentials handed from the auth project to the admin project; never kept (cleanup).
 rm -rf "$ROOT/apps/web/e2e/.state"
-trap 'cleanup; rm -rf "$ROOT/apps/web/e2e/.state"' EXIT
 
 echo "== run Playwright"
 export E2E_BASE_URL="http://localhost:5173"
-pnpm --filter @ghar/web exec playwright test
+# In its own owned group and awaited, so an INT/TERM is handled at once and cleanup stops Playwright too
+# (a plain background job would ignore SIGINT and outlive the script).
+start_owned "Playwright" - pnpm --filter @ghar/web exec playwright test
+PLAYWRIGHT_PID="$LAST_OWNED_PID"
+set +e
+wait "$PLAYWRIGHT_PID"
+STATUS=$?
+set -e
+exit "$STATUS"

@@ -269,6 +269,7 @@ export function quotationDetail(overrides: Partial<QuotationDetail> = {}): Quota
     ],
     current,
     sharing: null,
+    conversion: { canConvert: false, booking: null },
     ...overrides,
   };
 }
