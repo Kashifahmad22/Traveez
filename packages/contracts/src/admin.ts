@@ -379,6 +379,10 @@ export const AUDIT_ACTIONS = {
   QUOTATION_PDF_DOWNLOADED: { category: "customers", module: "quotations" },
   QUOTATION_SHARE_LINK_CREATED: { category: "customers", module: "quotations" },
   QUOTATION_SHARE_MARKED_SHARED: { category: "customers", module: "quotations" },
+  // BOOK-001 (D-078)
+  BOOKING_CREATED: { category: "customers", module: "bookings" },
+  BOOKING_UPDATED: { category: "customers", module: "bookings" },
+  BOOKING_STATUS_CHANGED: { category: "customers", module: "bookings" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

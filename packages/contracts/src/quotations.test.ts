@@ -80,6 +80,7 @@ const salesDetail = {
     { versionNo: 2, state: "PENDING_APPROVAL", createdAt: AT, finalizedAt: AT },
   ],
   sharing: null,
+  conversion: { canConvert: false, booking: null },
   current: {
     audience: "SALES",
     ...meta,
