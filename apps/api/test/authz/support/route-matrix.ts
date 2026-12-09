@@ -29,7 +29,10 @@ export type IdKind =
   | "accessRequest"
   | "traveller"
   | "note"
-  | "enquiry";
+  | "enquiry"
+  | "hotelSupplier"
+  | "vendor"
+  | "supplier";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -406,6 +409,71 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/enquiries/:id/notes", P("crm.create"), {
     idKind: "enquiry",
     body: () => ({ body: "Matrix enquiry note", visibility: "RECORD" }),
+  }),
+
+  // ---- SUP-1-BE: supplier directory, three families (D-027, D-056, D-073) ----
+  route("GET", "/hotel-suppliers", P("hotels.view")),
+  route("POST", "/hotel-suppliers", P("hotels.create"), {
+    body: () => ({ category: "HOTEL", name: "Matrix hotel" }),
+  }),
+  route("GET", "/hotel-suppliers/:id", P("hotels.view"), { idKind: "hotelSupplier" }),
+  route("PATCH", "/hotel-suppliers/:id", P("hotels.edit"), {
+    idKind: "hotelSupplier",
+    body: () => ({ expectedVersion: 1, name: "Matrix hotel edit" }),
+  }),
+  route("POST", "/hotel-suppliers/:id/archive", P("hotels.delete"), {
+    idKind: "hotelSupplier",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/hotel-suppliers/:id/restore", P("hotels.delete"), {
+    idKind: "hotelSupplier",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/hotel-suppliers/:id/gst-verification", P("hotels.approve"), {
+    idKind: "hotelSupplier",
+    body: () => ({ expectedVersion: 1, verified: false, reason }),
+  }),
+  route("GET", "/transport/vendors", P("transport.view")),
+  route("POST", "/transport/vendors", P("transport.create"), {
+    body: () => ({ category: "TRANSPORT", name: "Matrix vendor" }),
+  }),
+  route("GET", "/transport/vendors/:id", P("transport.view"), { idKind: "vendor" }),
+  route("PATCH", "/transport/vendors/:id", P("transport.edit"), {
+    idKind: "vendor",
+    body: () => ({ expectedVersion: 1, name: "Matrix vendor edit" }),
+  }),
+  route("POST", "/transport/vendors/:id/archive", P("transport.delete"), {
+    idKind: "vendor",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/transport/vendors/:id/restore", P("transport.delete"), {
+    idKind: "vendor",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/transport/vendors/:id/gst-verification", P("transport.approve"), {
+    idKind: "vendor",
+    body: () => ({ expectedVersion: 1, verified: false, reason }),
+  }),
+  route("GET", "/suppliers", P("suppliers.view")),
+  route("POST", "/suppliers", P("suppliers.create"), {
+    body: () => ({ category: "ACTIVITY", name: "Matrix activity" }),
+  }),
+  route("GET", "/suppliers/:id", P("suppliers.view"), { idKind: "supplier" }),
+  route("PATCH", "/suppliers/:id", P("suppliers.edit"), {
+    idKind: "supplier",
+    body: () => ({ expectedVersion: 1, name: "Matrix activity edit" }),
+  }),
+  route("POST", "/suppliers/:id/archive", P("suppliers.delete"), {
+    idKind: "supplier",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/suppliers/:id/restore", P("suppliers.delete"), {
+    idKind: "supplier",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/suppliers/:id/gst-verification", P("suppliers.approve"), {
+    idKind: "supplier",
+    body: () => ({ expectedVersion: 1, verified: false, reason }),
   }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----

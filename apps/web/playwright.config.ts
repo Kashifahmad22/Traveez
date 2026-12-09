@@ -54,5 +54,15 @@ export default defineConfig({
         ...(chromeChannel ? { channel: chromeChannel } : {}),
       },
     },
+    {
+      // SUP-1 supplier directory. After `enquiries`, so the owner's authenticator steps never overlap.
+      name: "suppliers",
+      testMatch: /suppliers\.spec\.ts$/,
+      dependencies: ["enquiries"],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromeChannel ? { channel: chromeChannel } : {}),
+      },
+    },
   ],
 });

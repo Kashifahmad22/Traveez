@@ -1,6 +1,9 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.9 (SUP-1, supplier directory)
+- Hotel suppliers, transport vendors and other suppliers are implemented as described in "Suppliers (SUP-1)" below (`apps/web/src/features/suppliers`). One feature serves the three families; each screen calls only its family's base.
 
 ## Changed in v0.8 (CRM-4, enquiries)
 - Enquiry screens are implemented as described in "Enquiries (CRM-4)" below (`apps/web/src/features/enquiries`). They call only the `ENQUIRY_ROUTES` endpoints and `GET /customers?q=`.
@@ -181,6 +184,15 @@ Screens: `/sales/enquiries` (list, nav item Enquiries, `enquiries.view`), `/sale
 - **Activity.** `enquiry.created`, `enquiry.updated`, `enquiry.status_changed` and `enquiry.owner_changed` are described in words, with status and lost-reason labels and owner names. No values are shown beyond those.
 - **Errors.** 409 `VERSION_CONFLICT`: "This enquiry was changed by someone else. Reload the latest version and try again." 422 `customer_archived` (shared copy above), `enquiry_archived`, `invalid_transition` and `already_archived` / `not_archived` have their own copy. A 404 is "Not found or no access." The UI never shows the server's text for these codes.
 - **Permissions.** Buttons follow `hasPermission` and `allowedActions`. This is cosmetic; the API decides.
+
+## Suppliers (SUP-1)
+Screens: `/catalog/hotels` (Hotel suppliers, `hotels.view`), `/catalog/transport` (Transport vendors, `transport.view`), `/catalog/suppliers` (Other suppliers, `suppliers.view`). Each has `/new` (`<module>.create`), `/:id` (detail) and `/:id/edit` (`<module>.edit`). The other-suppliers list covers activity, DMC, guide, visa, insurance and other.
+
+- **List.** Search (debounced), category (other suppliers only), GST verification, include archived, sort (name or recently updated), pagination; the URL holds the state. The count is the server's `total`. Loading, empty, filtered-empty, error with Retry, and the permission-denied view for 403. "New supplier" only with the family's create key.
+- **Create and edit.** Sections: basics (category fixed for hotels and transport), contact, location ("Location is not used for GST"), GST registration, notes. GSTIN and registered state show only for a Registered status; the registered state is pre-filled from the GSTIN's first two digits. Edit sends only the changed fields with the version it loaded at; clearing a field sends null. Changing the GST status, GSTIN or registered state shows that verification will be reset.
+- **Detail.** Basics, contact, location, GST and notes. The GST badge is "Verified", or "Unverified (entered, not checked)" for a registered supplier that no employee has checked. The registered state (GST) and the location state are shown separately. Actions follow `allowedActions`: Edit, Archive or Restore (reason dialog), and Verify GST or Withdraw verification (reason dialog, `approve` key; Verify needs a Registered status).
+- **Errors.** 409 `VERSION_CONFLICT`: "This supplier was changed by someone else while you were editing. Reload the latest version and try again." 422 `supplier_archived`, `gst_not_registered`, `already_archived` and `not_archived` have their own copy. 400 `category_not_in_family` reads "Choose a category from this list." A 404 is "Not found or no access."
+- **Money.** The directory has no rates, costs, margins or bank data, and the screens render none.
 
 ## Access and error handling (UX rules)
 - Nav groups and feature buttons follow `GET /me` grants and entity `allowedActions`. Client checks are cosmetic; the API enforces.

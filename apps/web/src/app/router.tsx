@@ -4,6 +4,7 @@ import { ActivatePage } from "@/features/activation/activate-page";
 import { ADMIN_ROUTES } from "@/features/admin/routes";
 import { CUSTOMER_ROUTES, CUSTOMER_STANDALONE_ROUTES } from "@/features/customers/routes";
 import { ENQUIRY_ROUTES, ENQUIRY_STANDALONE_ROUTES } from "@/features/enquiries/routes";
+import { SUPPLIER_ROUTES, SUPPLIER_STANDALONE_ROUTES } from "@/features/suppliers/routes";
 import { LoginPage } from "@/features/auth/login-page";
 import { TotpEnrollPage } from "@/features/auth/totp-enroll-page";
 import { TotpVerifyPage } from "@/features/auth/totp-verify-page";
@@ -24,6 +25,7 @@ const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   ...ADMIN_ROUTES,
   ...CUSTOMER_ROUTES,
   ...ENQUIRY_ROUTES,
+  ...SUPPLIER_ROUTES,
 };
 
 export function appRoutes(): RouteObject[] {
@@ -74,6 +76,7 @@ export function appRoutes(): RouteObject[] {
             { index: true, element: <HomePage /> },
             ...CUSTOMER_STANDALONE_ROUTES,
             ...ENQUIRY_STANDALONE_ROUTES,
+            ...SUPPLIER_STANDALONE_ROUTES,
             ...allNavItems().map((item) => {
               const featureChildren = FEATURE_ROUTES[item.to];
               return {
