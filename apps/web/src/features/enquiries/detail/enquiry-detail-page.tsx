@@ -18,6 +18,7 @@ import { EnquiryOverview } from "./enquiry-overview";
 import { LifecycleControl, PriorityControl, StatusControl } from "./enquiry-controls";
 import { ReassignEnquiryDialog } from "./reassign-enquiry-dialog";
 import { EnquiryItinerariesSection } from "@/features/itineraries/enquiry/enquiry-itineraries-section";
+import { EnquiryQuotationsSection } from "@/features/quotations/enquiry/enquiry-quotations-section";
 
 /**
  * One enquiry. A missing, out-of-scope or malformed id shows the same not-found state (the API answers 404
@@ -94,6 +95,8 @@ function EnquiryView({ enquiry }: { enquiry: EnquiryDetail }) {
       <EnquiryOverview enquiry={enquiry} />
 
       <EnquiryItinerariesSection enquiry={enquiry} />
+
+      <EnquiryQuotationsSection enquiry={enquiry} />
 
       {canCrm ? <NotesSection source={enquiryNotesSource(enquiry.id)} /> : null}
 

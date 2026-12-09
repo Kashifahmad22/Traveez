@@ -6,6 +6,7 @@ import { CATALOG_FEATURE_ROUTES, CATALOG_STANDALONE_ROUTES } from "@/features/ca
 import { CUSTOMER_ROUTES, CUSTOMER_STANDALONE_ROUTES } from "@/features/customers/routes";
 import { ENQUIRY_ROUTES, ENQUIRY_STANDALONE_ROUTES } from "@/features/enquiries/routes";
 import { ITINERARY_FEATURE_ROUTES } from "@/features/itineraries/routes";
+import { QUOTATION_FEATURE_ROUTES } from "@/features/quotations/routes";
 import { SUPPLIER_ROUTES, SUPPLIER_STANDALONE_ROUTES } from "@/features/suppliers/routes";
 import { LoginPage } from "@/features/auth/login-page";
 import { TotpEnrollPage } from "@/features/auth/totp-enroll-page";
@@ -30,6 +31,7 @@ const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   ...SUPPLIER_ROUTES,
   ...CATALOG_FEATURE_ROUTES,
   ...ITINERARY_FEATURE_ROUTES,
+  ...QUOTATION_FEATURE_ROUTES,
 };
 
 export function appRoutes(): RouteObject[] {

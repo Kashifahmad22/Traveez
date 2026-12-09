@@ -1,0 +1,389 @@
+import { randomBytes, randomInt } from "node:crypto";
+import { QUOTATION_SALES_FORBIDDEN_KEY, QUOTATION_WHATSAPP_ATTACH_NOTICE } from "@ghar/contracts";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import {
+  activate,
+  api,
+  loadOwnerState,
+  signIn,
+  signInWithTotp,
+  type OwnerState,
+} from "./support/session";
+import { timeStep } from "./support/totp";
+
+/**
+ * QUO-001/QUO-002 quotations, PDF and manual WhatsApp sharing, against the real API and PostgreSQL (no mocks).
+ * Runs after the `itineraries` project so the owner's authenticator steps never overlap. Setup goes through the
+ * API as the other journeys do; the quotation steps are driven in the UI.
+ *
+ * Scenarios (each numbered step is a test, in order):
+ *  0 the owner provisions staff and seeds the catalogue; sales creates the customer, the enquiry and an itinerary
+ *    with a hotel stay and a vehicle
+ *  1 the owner creates the quotation from the enquiry, prices it, sets validity and payment terms, finalises:
+ *    the version is APPROVED
+ *  2 sales opens it: no cost or margin text, generates and downloads the PDF, shares on WhatsApp (click-to-chat
+ *    only), marks it sent; every /quotations response is free of sales-forbidden keys
+ *  3 another sales employee with own scope gets 404 for the PDF and the not-found view
+ */
+
+test.describe.configure({ mode: "serial" });
+
+const NOT_FOUND = "Quotation not found or not available to you";
+const RUN = Date.now();
+const CUSTOMER_NAME = `E2E Quo Customer ${RUN}`;
+const SUPPLIER_NAME = `E2E Quo Hotels ${RUN}`;
+const HOTEL_NAME = `E2E Quo Palace ${RUN}`;
+const TRANSPORT_NAME = `E2E Quo Cabs ${RUN}`;
+const VEHICLE_NAME = `E2E Quo Innova ${RUN}`;
+const CUSTOMER_NATIONAL = `9${randomInt(100_000_000, 1_000_000_000)}`;
+const CUSTOMER_PHONE = `+91${CUSTOMER_NATIONAL}`;
+
+interface Person {
+  name: string;
+  email: string;
+  password: string;
+  employeeId?: string;
+  context?: BrowserContext;
+  page?: Page;
+}
+
+const sales: Person = {
+  name: "E2E Quotation Sales",
+  email: `e2e-quo-sales-${RUN}@example.test`,
+  password: randomPassword(),
+};
+const other: Person = {
+  name: "E2E Quotation Other",
+  email: `e2e-quo-other-${RUN}@example.test`,
+  password: randomPassword(),
+};
+const staff = [sales, other];
+
+let owner: OwnerState;
+let ownerStep: number | undefined;
+let ownerContext: BrowserContext;
+let ownerPage: Page;
+let enquiryId = "";
+let hotelId = "";
+let vehicleId = "";
+let quotationId = "";
+/** Every /quotations JSON body the sales employee received, checked in step 2. */
+const salesQuotationBodies: unknown[] = [];
+const pendingBodies: Promise<void>[] = [];
+
+function randomPassword(): string {
+  return randomBytes(18).toString("base64url");
+}
+
+async function openSession(browser: Browser, person: Person): Promise<void> {
+  person.context = await browser.newContext();
+  person.page = await person.context.newPage();
+}
+
+async function firstDepartmentId(page: Page): Promise<string> {
+  const res = await api(page, "GET", "/departments?includeArchived=false");
+  expect(res.ok()).toBeTruthy();
+  const departments = (await res.json()) as { id: string; archived: boolean }[];
+  const active = departments.find((d) => !d.archived);
+  if (!active) throw new Error("No active department to invite into");
+  return active.id;
+}
+
+/** Replaces the employee's grants through the API (owner only), with the version the server reports. */
+async function grant(
+  page: Page,
+  employeeId: string,
+  grants: { module: string; action: string; scope: string }[],
+) {
+  const current = (await (await api(page, "GET", `/employees/${employeeId}/access`)).json()) as {
+    permissionsVersion: number;
+  };
+  const res = await api(page, "PUT", `/employees/${employeeId}/access`, {
+    grants,
+    sensitive: [],
+    maxDiscountBps: 0,
+    expectedPermissionsVersion: current.permissionsVersion,
+    reason: "E2E quotation grant",
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+/** Every key, at any depth, of a JSON value. */
+function keysOf(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(keysOf);
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]);
+}
+
+/** Records the JSON body of every quotation response on this page. PDF bytes are not JSON and are skipped. */
+function recordQuotationResponses(page: Page): void {
+  page.on("response", (response) => {
+    if (!new URL(response.url()).pathname.startsWith("/api/v1/quotations")) return;
+    if (!(response.headers()["content-type"] ?? "").includes("application/json")) return;
+    pendingBodies.push(
+      response
+        .json()
+        .then((body: unknown) => {
+          salesQuotationBodies.push(body);
+        })
+        .catch(() => undefined),
+    );
+  });
+}
+
+/** The quotation id from the page URL (/trips/quotations/<uuid>). */
+function idFromQuotationUrl(page: Page): string {
+  const match = /\/trips\/quotations\/([0-9a-f-]{36})$/.exec(page.url());
+  if (!match?.[1]) throw new Error(`Unexpected quotation URL ${page.url()}`);
+  return match[1];
+}
+
+test.beforeAll(async ({ browser }) => {
+  owner = loadOwnerState();
+  // The itineraries project signed the owner in last without saving its step: wait for the next one.
+  ownerStep = timeStep();
+  ownerContext = await browser.newContext();
+  ownerPage = await ownerContext.newPage();
+  for (const person of staff) await openSession(browser, person);
+});
+
+test.afterAll(async () => {
+  await ownerContext.close();
+  for (const person of staff) await person.context?.close();
+});
+
+test("0. the owner provisions staff and the catalogue; sales creates the customer, enquiry and itinerary", async () => {
+  ownerStep = await signInWithTotp(
+    ownerPage,
+    owner.email,
+    owner.password,
+    owner.totpSecret,
+    ownerStep,
+  );
+  await expect(ownerPage.getByRole("heading", { name: `Welcome, ${owner.name}` })).toBeVisible();
+
+  const departmentId = await firstDepartmentId(ownerPage);
+  for (const person of staff) {
+    const res = await api(ownerPage, "POST", "/employees/invite", {
+      name: person.name,
+      email: person.email,
+      primaryDepartmentId: departmentId,
+    });
+    expect(res.ok()).toBeTruthy();
+    const invite = (await res.json()) as { employeeId: string; activationUrl: string };
+    person.employeeId = invite.employeeId;
+    await activate(person.page as Page, invite.activationUrl, person.password);
+  }
+
+  // Sales owns its customer, enquiry and itinerary. Quotations are visible to all sales records (scope all), so
+  // the owner-created quotation is shared with sales; the other employee keeps own scope.
+  await grant(ownerPage, sales.employeeId as string, [
+    { module: "customers", action: "view", scope: "own" },
+    { module: "customers", action: "create", scope: "own" },
+    { module: "enquiries", action: "view", scope: "own" },
+    { module: "enquiries", action: "create", scope: "own" },
+    { module: "enquiries", action: "edit", scope: "own" },
+    { module: "itineraries", action: "view", scope: "own" },
+    { module: "itineraries", action: "create", scope: "own" },
+    { module: "itineraries", action: "edit", scope: "own" },
+    { module: "quotations", action: "view", scope: "all" },
+    { module: "quotations", action: "create", scope: "all" },
+    { module: "quotations", action: "edit", scope: "all" },
+  ]);
+  await grant(ownerPage, other.employeeId as string, [
+    { module: "enquiries", action: "view", scope: "own" },
+    { module: "quotations", action: "view", scope: "own" },
+  ]);
+
+  // Catalogue (owner, through the API): a hotel and a vehicle.
+  const hotelSupplier = await api(ownerPage, "POST", "/hotel-suppliers", {
+    category: "HOTEL",
+    name: SUPPLIER_NAME,
+  });
+  expect(hotelSupplier.status()).toBe(201);
+  const supplierId = ((await hotelSupplier.json()) as { id: string }).id;
+  const hotel = await api(ownerPage, "POST", "/hotels", {
+    supplierId,
+    name: HOTEL_NAME,
+    city: "Udaipur",
+    mealPlans: ["CP"],
+  });
+  expect(hotel.status()).toBe(201);
+  hotelId = ((await hotel.json()) as { id: string }).id;
+
+  const transportVendor = await api(ownerPage, "POST", "/transport/vendors", {
+    category: "TRANSPORT",
+    name: TRANSPORT_NAME,
+  });
+  expect(transportVendor.status()).toBe(201);
+  const vendorId = ((await transportVendor.json()) as { id: string }).id;
+  const vehicle = await api(ownerPage, "POST", "/transport/vehicles", {
+    supplierId: vendorId,
+    name: VEHICLE_NAME,
+    vehicleType: "MUV",
+    seats: 7,
+    baseCity: "Jaipur",
+  });
+  expect(vehicle.status()).toBe(201);
+  vehicleId = ((await vehicle.json()) as { id: string }).id;
+
+  // Sales: customer with a phone, enquiry, and one itinerary option with a hotel stay and a vehicle.
+  const salesPage = sales.page as Page;
+  await signIn(salesPage, sales.email, sales.password);
+  await expect(salesPage.getByRole("heading", { name: `Welcome, ${sales.name}` })).toBeVisible();
+  const customer = await api(salesPage, "POST", "/customers", {
+    type: "INDIVIDUAL",
+    displayName: CUSTOMER_NAME,
+    phone: CUSTOMER_PHONE,
+  });
+  expect(customer.status()).toBe(201);
+  const customerId = ((await customer.json()) as { id: string }).id;
+  const enquiry = await api(salesPage, "POST", "/enquiries", {
+    customerId,
+    destinations: ["Goa"],
+    travelStart: "2027-03-10",
+    travelEnd: "2027-03-14",
+    nights: 4,
+    adults: 2,
+    childAges: [7],
+    infants: 0,
+  });
+  expect(enquiry.status()).toBe(201);
+  enquiryId = ((await enquiry.json()) as { id: string }).id;
+
+  const itinerary = await api(salesPage, "POST", "/itineraries", {
+    enquiryId,
+    title: "Goa",
+    destinations: ["Goa"],
+    travelStart: "2027-03-10",
+    travelEnd: "2027-03-14",
+    nights: 4,
+    adults: 2,
+    childAges: [7],
+    infants: 0,
+  });
+  expect(itinerary.status()).toBe(201);
+  const option = (await itinerary.json()) as { id: string; version: number };
+  const days = await api(salesPage, "PUT", `/itineraries/${option.id}/days`, {
+    expectedVersion: option.version,
+    days: [
+      {
+        title: "Arrival and beach",
+        items: [{ kind: "HOTEL_STAY", hotelId, nights: 4, rooms: 1, mealPlan: "CP" }],
+      },
+      { title: "Local sightseeing", items: [{ kind: "VEHICLE", vehicleId }] },
+    ],
+  });
+  expect(days.status()).toBe(200);
+});
+
+test("1. the owner creates the quotation, prices it, sets validity and payment terms, and finalises it", async () => {
+  await ownerPage.goto(`/sales/enquiries/${enquiryId}`);
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: `Enquiry for ${CUSTOMER_NAME}` }),
+  ).toBeVisible();
+
+  await ownerPage.getByRole("button", { name: /^Create quotation for Option A/ }).click();
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: /^Quotation Q-\d{4}-\d{4,}$/ }),
+  ).toBeVisible();
+  quotationId = idFromQuotationUrl(ownerPage);
+
+  await ownerPage.getByRole("button", { name: "Price" }).click();
+  const pricing = ownerPage.getByRole("form", { name: "Price quotation" });
+  const costs = pricing.getByLabel("Unit cost amount");
+  const markups = pricing.getByLabel("Markup value");
+  await costs.nth(0).fill("2,500");
+  await markups.nth(0).fill("20");
+  await costs.nth(1).fill("1,000.50");
+  await markups.nth(1).fill("10");
+  await pricing.getByRole("button", { name: "Save and price" }).click();
+  await expect(ownerPage.getByRole("status").filter({ hasText: "Pricing saved." })).toBeVisible();
+
+  await ownerPage.getByRole("button", { name: "Edit content" }).click();
+  const content = ownerPage.getByRole("form", { name: "Edit quotation content" });
+  await content.getByLabel("Valid until").fill("2027-01-31");
+  await content.getByLabel("Payment terms").fill("30% advance, balance 7 days before travel.");
+  await content.getByRole("button", { name: "Save content" }).click();
+  await expect(ownerPage.getByRole("status").filter({ hasText: "Content saved." })).toBeVisible();
+
+  await ownerPage.getByRole("button", { name: "Finalise" }).click();
+  await expect(
+    ownerPage.getByRole("status").filter({ hasText: "Finalised and approved." }),
+  ).toBeVisible();
+  await expect(ownerPage.getByRole("heading", { name: "Share", exact: true })).toBeVisible();
+});
+
+test("2. sales sees no cost text, generates and downloads the PDF, shares on WhatsApp and marks it sent", async () => {
+  const page = sales.page as Page;
+  recordQuotationResponses(page);
+  // Stub window.open so the click-to-chat link can be read without leaving the test.
+  await page.addInitScript(() => {
+    const opened: string[] = [];
+    Object.defineProperty(window, "__openedUrls", { value: opened });
+    window.open = (url?: string | URL) => {
+      opened.push(String(url));
+      return null;
+    };
+  });
+  await page.goto(`/trips/quotations/${quotationId}`);
+  await expect(page.getByRole("heading", { level: 1, name: /^Quotation Q-/ })).toBeVisible();
+
+  const version = page.getByRole("region", { name: "Version 1", exact: true });
+  await expect(version.getByText("Hotel stay", { exact: false }).first()).toBeVisible();
+  await expect(version).not.toContainText(/\b(cost|costs|markup|margin|landed|supplier)\b/i);
+
+  const share = page.getByRole("region", { name: "Share", exact: true });
+  await share.getByRole("button", { name: "Generate PDF" }).click();
+  await expect(share.getByRole("button", { name: "Download PDF" })).toBeVisible();
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    share.getByRole("button", { name: "Download PDF" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^Q-\d{4}-\d{4,}-v1\.pdf$/);
+
+  const id = quotationId;
+  const pdf = await api(page, "GET", `/quotations/${id}/versions/1/pdf`);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toContain("application/pdf");
+  expect((await pdf.body()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+
+  await share.getByRole("button", { name: "Share on WhatsApp" }).click();
+  const dialog = page.getByRole("dialog", { name: "Share on WhatsApp" });
+  await dialog.getByRole("button", { name: "Prepare WhatsApp message" }).click();
+  await expect(dialog.getByText(QUOTATION_WHATSAPP_ATTACH_NOTICE)).toBeVisible();
+  await dialog.getByRole("button", { name: "Open WhatsApp" }).click();
+  const opened = await page.evaluate(
+    () => (window as unknown as { __openedUrls: string[] }).__openedUrls,
+  );
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/^https:\/\/wa\.me\/\d{6,15}\?text=/);
+
+  await dialog.getByRole("button", { name: "I've sent it in WhatsApp" }).click();
+  await expect(dialog.getByRole("status")).toContainText("not a delivery receipt");
+  await page.keyboard.press("Escape");
+
+  const history = page.getByRole("list", { name: "Share history" });
+  await expect(history.getByText(/Marked as sent by .* \(not a delivery receipt\)/)).toBeVisible();
+  await expect(history).not.toContainText(/delivered/i);
+
+  await Promise.all(pendingBodies);
+  expect(salesQuotationBodies.length).toBeGreaterThan(0);
+  for (const body of salesQuotationBodies) {
+    const leaked = keysOf(body).filter((key) => QUOTATION_SALES_FORBIDDEN_KEY.test(key));
+    expect(leaked).toEqual([]);
+  }
+});
+
+test("3. another sales employee with own scope gets 404 for the PDF and the not-found view", async () => {
+  const page = other.page as Page;
+  await signIn(page, other.email, other.password);
+  await expect(page.getByRole("heading", { name: `Welcome, ${other.name}` })).toBeVisible();
+
+  const res = await api(page, "GET", `/quotations/${quotationId}/versions/1/pdf`);
+  expect(res.status()).toBe(404);
+
+  await page.goto(`/trips/quotations/${quotationId}`);
+  await expect(page.getByRole("alert")).toContainText(NOT_FOUND);
+});
