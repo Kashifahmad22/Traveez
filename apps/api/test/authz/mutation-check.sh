@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -177,6 +177,37 @@ add "M38 supplier list record-scope filter removed (organisation only)" \
   'scopeWhere(p, key) as Prisma.SupplierWhereInput,' \
   '{ organizationId: p.organizationId } as Prisma.SupplierWhereInput,'
 
+add "M39 catalogue selection detail maps the management record (leaks supplier and internal notes)" \
+  src/catalog/catalog-selection.service.ts \
+  '      select: HOTEL_SELECTION_SELECT,
+    });
+    if (!row) throw new NotFoundException();
+    return hotelSelectionOf(row);' \
+  '      include: { supplier: true, owner: true },
+    });
+    if (!row) throw new NotFoundException();
+    return { ...hotelSelectionOf(row), supplier: row.supplier, owner: row.owner, internalNotes: row.internalNotes } as HotelSelection;'
+add "M40 selection drops the archived filter (archived hotels listed and served)" \
+  src/catalog/catalog-selection.ts \
+  'export function selectableHotels(organizationId: string): Prisma.HotelWhereInput {
+  return { organizationId, archivedAt: null, supplier: { archivedAt: null } };' \
+  'export function selectableHotels(organizationId: string): Prisma.HotelWhereInput {
+  return { organizationId, supplier: { archivedAt: null } };'
+add "M41a hotel supplier-family check removed in the API (the database trigger still rejects the row)" \
+  src/catalog/catalog-access.service.ts \
+  '    if (!allowed.includes(s.category)) return false;' \
+  '    if (kind === "vehicle" && !allowed.includes(s.category)) return false;'
+add "M41b hotel supplier-family trigger disabled in the database (the API check still refuses)" \
+  ../../prisma/migrations/20261209000100_eng1_hotels_vehicles/migration.sql \
+  '  BEFORE INSERT OR UPDATE OF "supplierId", "organizationId" ON "Hotel"
+  FOR EACH ROW EXECUTE FUNCTION "catalog_supplier_category"('"'"'HOTEL'"'"');' \
+  '  BEFORE INSERT OR UPDATE OF "supplierId", "organizationId" ON "Hotel"
+  FOR EACH ROW WHEN (false) EXECUTE FUNCTION "catalog_supplier_category"('"'"'HOTEL'"'"');'
+add "M42 hotel list record-scope filter removed (organisation only)" \
+  src/catalog/hotels.service.ts \
+  '    const scope = this.access.listWhere<Prisma.HotelWhereInput>(p, catalogKey("hotel", "view"));' \
+  '    const scope: Prisma.HotelWhereInput = { organizationId: p.organizationId };'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -194,7 +225,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

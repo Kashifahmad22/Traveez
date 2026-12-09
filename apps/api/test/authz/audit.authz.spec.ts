@@ -807,6 +807,96 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(JSON.stringify(supplierRows)).not.toContain("Audit supplier note text");
   });
 
+  it("ENG-1: hotels and vehicles, one audit row per change, no contact, registration or notes text", async () => {
+    const o = () => w.ownerA;
+    const hotelSup = (
+      await send(o(), "post", "/api/v1/hotel-suppliers", {
+        category: "HOTEL",
+        name: "Audit hotel supplier",
+      })
+    ).body.id as string;
+    const vendorSup = (
+      await send(o(), "post", "/api/v1/transport/vendors", {
+        category: "TRANSPORT",
+        name: "Audit vendor supplier",
+      })
+    ).body.id as string;
+
+    const hotel = await audited(
+      "POST /hotels",
+      () =>
+        send(o(), "post", "/api/v1/hotels", {
+          supplierId: hotelSup,
+          name: "Audit hotel",
+          city: "Jaipur",
+          contactPhone: randomMobile(),
+          internalNotes: "Audit hotel note text",
+        }),
+      [{ action: "HOTEL_CREATED" }],
+    );
+    const H = hotel.body.id as string;
+    await audited(
+      "PATCH /hotels/:id",
+      () =>
+        send(o(), "patch", `/api/v1/hotels/${H}`, { expectedVersion: 1, name: "Audit renamed" }),
+      [{ action: "HOTEL_UPDATED", entityId: H }],
+    );
+    await audited(
+      "POST /hotels/:id/archive",
+      () => send(o(), "post", `/api/v1/hotels/${H}/archive`, { reason }),
+      [{ action: "HOTEL_ARCHIVED", entityId: H }],
+    );
+    await audited(
+      "POST /hotels/:id/restore",
+      () => send(o(), "post", `/api/v1/hotels/${H}/restore`, { reason }),
+      [{ action: "HOTEL_RESTORED", entityId: H }],
+    );
+
+    const vehicle = await audited(
+      "POST /transport/vehicles",
+      () =>
+        send(o(), "post", "/api/v1/transport/vehicles", {
+          supplierId: vendorSup,
+          name: "Audit vehicle",
+          vehicleType: "SUV",
+          seats: 5,
+          baseCity: "Jaipur",
+          registrationNumber: "RJ14ZZ0001",
+          internalNotes: "Audit vehicle note text",
+        }),
+      [{ action: "VEHICLE_CREATED" }],
+    );
+    const V = vehicle.body.id as string;
+    await audited(
+      "PATCH /transport/vehicles/:id",
+      () =>
+        send(o(), "patch", `/api/v1/transport/vehicles/${V}`, {
+          expectedVersion: 1,
+          name: "Audit van renamed",
+        }),
+      [{ action: "VEHICLE_UPDATED", entityId: V }],
+    );
+    await audited(
+      "POST /transport/vehicles/:id/archive",
+      () => send(o(), "post", `/api/v1/transport/vehicles/${V}/archive`, { reason }),
+      [{ action: "VEHICLE_ARCHIVED", entityId: V }],
+    );
+    await audited(
+      "POST /transport/vehicles/:id/restore",
+      () => send(o(), "post", `/api/v1/transport/vehicles/${V}/restore`, { reason }),
+      [{ action: "VEHICLE_RESTORED", entityId: V }],
+    );
+
+    const catalogRows = await w.prisma.auditLog.findMany({
+      where: { entityType: { in: ["Hotel", "Vehicle"] }, organizationId: w.A.organizationId },
+    });
+    expect(catalogRows.length).toBeGreaterThan(0);
+    const text = JSON.stringify(catalogRows);
+    expect(text).not.toContain("Audit hotel note text");
+    expect(text).not.toContain("Audit vehicle note text");
+    expect(text).not.toContain("RJ14ZZ0001");
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

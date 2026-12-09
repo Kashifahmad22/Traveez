@@ -165,6 +165,8 @@ model Organization {
   notes                Note[]
   enquiries            Enquiry[]
   suppliers            Supplier[]
+  hotels               Hotel[]
+  vehicles             Vehicle[]
 }
 
 // ---------------------------------------------------------------------------
@@ -287,6 +289,8 @@ model Department {
   customers        Customer[]
   enquiries        Enquiry[]
   suppliers        Supplier[]
+  hotels           Hotel[]
+  vehicles         Vehicle[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code])
@@ -335,6 +339,10 @@ model Employee {
   suppliersOwned        Supplier[]                    @relation("SupplierOwner")
   suppliersCreated      Supplier[]                    @relation("SupplierCreatedBy")
   suppliersVerified     Supplier[]                    @relation("SupplierGstVerifiedBy")
+  hotelsOwned           Hotel[]                       @relation("HotelOwner")
+  hotelsCreated         Hotel[]                       @relation("HotelCreatedBy")
+  vehiclesOwned         Vehicle[]                     @relation("VehicleOwner")
+  vehiclesCreated       Vehicle[]                     @relation("VehicleCreatedBy")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -1154,6 +1162,17 @@ enum SupplierCategory {
   OTHER
 }
 
+/// Vehicle kinds offered by the catalogue (ENG-1, D-074). Contract: VEHICLE_TYPES.
+enum VehicleType {
+  SEDAN
+  SUV
+  MUV
+  TEMPO_TRAVELLER
+  MINI_BUS
+  BUS
+  OTHER
+}
+
 enum SupplierGstStatus {
   REGISTERED
   UNREGISTERED
@@ -1207,6 +1226,8 @@ model Supplier {
   createdBy     Employee     @relation("SupplierCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
   gstVerifiedBy Employee?    @relation("SupplierGstVerifiedBy", fields: [gstVerifiedById, organizationId], references: [id, organizationId], onDelete: Restrict)
   department    Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  hotels        Hotel[]
+  vehicles      Vehicle[]
 
   @@unique([id, organizationId])
   @@index([organizationId, category, name])
@@ -1214,4 +1235,100 @@ model Supplier {
   @@index([organizationId, createdById])
   @@index([organizationId, departmentId])
   @@index([organizationId, updatedAt(sort: Desc)])
+}
+
+// ---- ENG-1: hotel and vehicle catalogue (D-074) ---------------------------------------------------
+// Property master data only: no rates, costs, prices or room inventory (sensitive.hotel_rates and
+// sensitive.transport_costs land in later tasks). The supplier must be HOTEL (hotel) or TRANSPORT
+// (vehicle); a trigger enforces it for every writer.
+
+model Hotel {
+  id               String         @id @default(uuid(7)) @db.Uuid
+  organizationId   String         @db.Uuid
+  supplierId       String         @db.Uuid
+  name             String
+  starCategory     HotelCategory?
+  addressLine      String?
+  city             String
+  /// 2-digit GST state code of the location (never used for tax).
+  stateCode        String?        @db.Char(2)
+  /// ISO 3166-1 alpha-2.
+  country          String         @default("IN") @db.Char(2)
+  contactPhoneE164 String?
+  contactEmail     String?
+  /// Local time, HH:MM (text, CHECK-enforced).
+  checkInTime      String?
+  checkOutTime     String?
+  /// Customer-facing description (selection projection).
+  description      String?
+  amenities        String[]       @default([])
+  mealPlans        MealPlan[]     @default([])
+  /// Management only; never part of the selection projection.
+  internalNotes    String?
+  ownerId          String         @db.Uuid
+  createdById      String         @db.Uuid
+  /// The owner's primary department at creation (same pattern as Supplier).
+  departmentId     String?        @db.Uuid
+  archivedAt       DateTime?      @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version          Int            @default(1)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplier     Supplier     @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner        Employee     @relation("HotelOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee     @relation("HotelCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, name])
+  @@index([organizationId, city])
+  @@index([organizationId, supplierId])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, createdById])
+  @@index([organizationId, departmentId])
+}
+
+model Vehicle {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  organizationId     String      @db.Uuid
+  supplierId         String      @db.Uuid
+  /// E.g. "Toyota Innova Crysta".
+  name               String
+  vehicleType        VehicleType
+  seats              Int
+  luggageCapacity    Int?
+  airConditioned     Boolean     @default(true)
+  baseCity           String
+  operatingCities    String[]    @default([])
+  /// Operational identifier; management only, never part of the selection projection.
+  registrationNumber String?
+  /// Customer-facing description (selection projection).
+  description        String?
+  /// Management only; never part of the selection projection.
+  internalNotes      String?
+  ownerId            String      @db.Uuid
+  createdById        String      @db.Uuid
+  /// The owner's primary department at creation (same pattern as Supplier).
+  departmentId       String?     @db.Uuid
+  archivedAt         DateTime?   @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version            Int         @default(1)
+  createdAt          DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplier     Supplier     @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner        Employee     @relation("VehicleOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee     @relation("VehicleCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, name])
+  @@index([organizationId, baseCity])
+  @@index([organizationId, supplierId])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, createdById])
+  @@index([organizationId, departmentId])
 }
