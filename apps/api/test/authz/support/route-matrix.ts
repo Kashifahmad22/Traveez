@@ -36,7 +36,8 @@ export type IdKind =
   | "hotel"
   | "vehicle"
   | "itinerary"
-  | "quotation";
+  | "quotation"
+  | "booking";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -52,6 +53,8 @@ export interface SampleRefs {
   enquiry: string;
   /** An itinerary option of the caller's organisation (the quotation sample; it already has one). */
   itinerary: string;
+  /** A DRAFT quotation of the caller's organisation (booking requests: 422 version_not_approved). */
+  quotation: string;
   /** A HOTEL supplier of the caller's organisation (hotel sample requests). */
   hotelSupplier: string;
   /** A TRANSPORT supplier of the caller's organisation (vehicle sample requests). */
@@ -645,6 +648,33 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/quotations/:id/shares/:shareId/mark-shared", P("quotations.edit"), {
     idKind: "quotation",
     okStatus: 404,
+  }),
+
+  // ---- BOOK-001-BE: bookings (D-078). The sample booking is a real conversion (APPROVED version). The
+  // privileged PATCH and status calls use a version that never matches (409), so the sample never changes.
+  route("GET", "/bookings", P("bookings.view")),
+  route("POST", "/bookings", P("bookings.create"), {
+    okStatus: 422,
+    body: (r) => ({
+      quotationId: r.quotation,
+      versionNo: 1,
+      acceptance: {
+        customerConfirmed: true,
+        acceptedAt: "2026-12-01T10:00:00.000Z",
+        channel: "WHATSAPP",
+      },
+    }),
+  }),
+  route("GET", "/bookings/:id", P("bookings.view"), { idKind: "booking" }),
+  route("PATCH", "/bookings/:id", P("bookings.edit"), {
+    idKind: "booking",
+    okStatus: 409,
+    body: () => ({ expectedVersion: 99, arrivalDetails: "Matrix arrival" }),
+  }),
+  route("POST", "/bookings/:id/status", P("bookings.edit"), {
+    idKind: "booking",
+    okStatus: 409,
+    body: () => ({ expectedVersion: 99, to: "CONFIRMED" }),
   }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -273,6 +273,24 @@ add "M54 GET pdf skips record scope (any employee of the organisation downloads 
   '  ): Promise<PdfDownload> {
     const q = await this.prisma.quotation.findFirstOrThrow({ where: { id, organizationId: p.organizationId }, select: { id: true, number: true } });'
 
+add "M55 booking conversion skips the APPROVED check (the database trigger then refuses the insert)" \
+  src/bookings/bookings.service.ts \
+  'if (v.state !== "APPROVED") {' \
+  'if (false && v.state !== "APPROVED") {'
+add "M56 booking conversion skips the duplicate checks and the unique-index race backstop (duplicates would be stored or answered 500)" \
+  src/bookings/bookings.service.ts \
+  'if (existing) throw bookingRule("already_converted", "This version is already converted");@@AND@@if (live)
+      throw bookingRule("quotation_has_booking", "The quotation already has a live booking");@@AND@@        if (isBookingUniqueViolation(e)) {' \
+  'void existing;@@AND@@void live;@@AND@@        if (false) {'
+add "M57 booking GET skips record scope (any employee of the organisation reads any booking)" \
+  src/bookings/bookings.service.ts \
+  'const row = await this.access.loadScoped(p, "bookings.view", id);' \
+  'const row = await this.prisma.booking.findFirstOrThrow({ where: { id, organizationId: p.organizationId }, include: BOOKING_INCLUDE });'
+add "M58 booking status route skips canTransitionBooking (COMPLETED and CANCELLED moves are accepted by the service)" \
+  src/bookings/bookings.service.ts \
+  'if (!canTransitionBooking(lock.status, b.to)) {' \
+  'if (false) {'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -285,12 +303,18 @@ for i in "${!NAMES[@]}"; do
 import sys
 path, old, new = sys.argv[1:4]
 s = open(path).read()
-if s.count(old) != 1:
-    sys.exit(f"pattern found {s.count(old)} times in {path}")
-open(path, "w").write(s.replace(old, new))
+olds = old.split("@@AND@@")
+news = new.split("@@AND@@")
+if len(olds) != len(news):
+    sys.exit("mismatched mutation pieces")
+for o, n in zip(olds, news):
+    if s.count(o) != 1:
+        sys.exit(f"pattern found {s.count(o)} times in {path}")
+    s = s.replace(o, n)
+open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

@@ -48,6 +48,7 @@ export const DEFAULT_TEMPLATES: TemplateSeed[] = [
       ...g("itineraries", ["view", "create", "edit"], "assigned"),
       ...g("quotations", ["view", "create", "edit"], "assigned"),
       ...g("bookings", ["view"], "assigned"),
+      ...g("bookings", ["create"], "own"),
       ...g("reports", ["view"], "own"),
     ],
     sensitive: [],

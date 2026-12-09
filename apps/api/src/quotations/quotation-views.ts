@@ -211,6 +211,7 @@ export function detailOf(args: {
   allowedActions: QuotationDetail["allowedActions"];
   version: number;
   sharing: QuotationDetail["sharing"];
+  conversion: QuotationDetail["conversion"];
 }): QuotationDetail {
   const summary = summaryOf(args.q, args.newest);
   return {
@@ -228,6 +229,7 @@ export function detailOf(args: {
     })),
     current: versionOf(args.audience, args.newest),
     sharing: args.sharing,
+    conversion: args.conversion,
   };
 }
 
