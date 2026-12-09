@@ -162,7 +162,7 @@ describe("AC-19: grants revoked mid-session", () => {
     // Positive control: with the grants, every module GET succeeds.
     for (const r of nonPublic.filter((x) => x.method === "GET" && x.noGrant === "denied")) {
       const res = await call(b, r);
-      const expected = r.guard.kind === "owner" ? 403 : 200;
+      const expected = r.okStatus ?? (r.guard.kind === "owner" ? 403 : 200);
       expect(res.status, `before revoke ${routeKey(r)}`).toBe(expected);
     }
     // Revoke in the database only: the session stays live, nothing is cached.

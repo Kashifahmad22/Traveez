@@ -130,6 +130,8 @@ model Organization {
   /// The single primary administrator (D-031). Unique: an organisation has at most one owner,
   /// and a user can own at most one organisation.
   ownerUserId       String?           @unique @db.Uuid
+  /// Highest quotation sequence number ever given out; allocated under the row lock, never reused (QUO-001).
+  lastQuotationSeq  Int               @default(0)
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
 
@@ -170,6 +172,9 @@ model Organization {
   itineraries          Itinerary[]
   itineraryDays        ItineraryDay[]
   itineraryItems       ItineraryItem[]
+  quotations           Quotation[]
+  quotationVersions    QuotationVersion[]
+  quotationLines       QuotationLine[]
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +300,7 @@ model Department {
   hotels           Hotel[]
   vehicles         Vehicle[]
   itineraries      Itinerary[]
+  quotations       Quotation[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code])
@@ -349,6 +355,11 @@ model Employee {
   vehiclesCreated       Vehicle[]                     @relation("VehicleCreatedBy")
   itinerariesOwned      Itinerary[]                   @relation("ItineraryOwner")
   itinerariesCreated    Itinerary[]                   @relation("ItineraryCreatedBy")
+  quotationsOwned            Quotation[]                   @relation("QuotationOwner")
+  quotationsCreated          Quotation[]                   @relation("QuotationCreatedBy")
+  quotationVersionsCreated   QuotationVersion[]            @relation("QuotationVersionCreatedBy")
+  quotationVersionsFinalized QuotationVersion[]            @relation("QuotationVersionFinalizedBy")
+  quotationVersionsDecided   QuotationVersion[]            @relation("QuotationVersionDecidedBy")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -733,6 +744,7 @@ model Customer {
   createdBy      Employee                @relation("CustomerCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
   department     Department?             @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   phones         CustomerPhone[]
+  quotations     Quotation[]
   accessRequests CustomerAccessRequest[]
   activityEvents ActivityEvent[]
   travellers     Traveller[]
@@ -1142,6 +1154,7 @@ model Enquiry {
   notes          Note[]
   activityEvents ActivityEvent[]
   itineraries    Itinerary[]
+  quotations     Quotation[]
 
   @@unique([id, organizationId])
   @@unique([id, customerId, organizationId])
@@ -1400,6 +1413,7 @@ model Itinerary {
   createdBy    Employee       @relation("ItineraryCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
   department   Department?    @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   days         ItineraryDay[]
+  quotation    Quotation?
 
   @@unique([id, organizationId])
   @@unique([enquiryId, optionNo])
@@ -1459,4 +1473,126 @@ model ItineraryItem {
   @@unique([dayId, sortOrder])
   @@index([organizationId, hotelId])
   @@index([organizationId, vehicleId])
+}
+
+enum QuotationState {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum QuotationApprovalReason {
+  DISCOUNT_ABOVE_LIMIT
+  BELOW_MARGIN_FLOOR
+}
+
+/// One quotation per itinerary option (D-024, D-076). Numbered per organisation: Q-<year>-<seq>.
+model Quotation {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  enquiryId      String   @db.Uuid
+  /// One quotation per itinerary option (database-enforced).
+  itineraryId    String   @db.Uuid
+  customerId     String   @db.Uuid
+  number         String
+  ownerId        String   @db.Uuid
+  createdById    String   @db.Uuid
+  /// The owner's primary department at creation (same pattern as Itinerary).
+  departmentId   String?  @db.Uuid
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  enquiry      Enquiry             @relation(fields: [enquiryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  itinerary    Itinerary           @relation(fields: [itineraryId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  customer     Customer            @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner        Employee            @relation("QuotationOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee            @relation("QuotationCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department   Department?         @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  versions     QuotationVersion[]
+
+  @@unique([id, organizationId])
+  @@unique([itineraryId, organizationId])
+  @@unique([organizationId, number])
+  @@index([organizationId, enquiryId])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, createdById])
+}
+
+/// Immutable once finalised: a DB trigger refuses UPDATE/DELETE of any non-DRAFT version except the
+/// PENDING_APPROVAL → APPROVED/REJECTED decision columns (QUO-001, D-076).
+model QuotationVersion {
+  id                    String                    @id @default(uuid(7)) @db.Uuid
+  organizationId        String                    @db.Uuid
+  quotationId           String                    @db.Uuid
+  versionNo             Int
+  state                 QuotationState            @default(DRAFT)
+  /// Set when priced (DRAFT) and when finalised; the date the engine ran.
+  quoteDate             DateTime?                 @db.Date
+  validUntil            DateTime?                 @db.Date
+  inclusions            String[]                  @default([])
+  exclusions            String[]                  @default([])
+  termsText             String?
+  paymentTermsText      String?
+  notesToCustomer       String?
+  supplyModel           SupplyModel?
+  isOverseasPackage     Boolean                   @default(false)
+  /// Request-side discount (JSON of the discount contract: kind + string amount or bps).
+  quoteDiscount         Json?
+  targetGrandTotalPaise BigInt?
+  /// Stored engine output (result, TCS notice, estimate flag, snapshot). Rebuilds every view without re-pricing.
+  engineResult          Json?
+  /// Cost-free itinerary detail taken at finalisation.
+  itinerarySnapshot     Json?
+  /// Customer display name taken at finalisation (customer view is built from snapshots only).
+  customerName          String?
+  approvalReasons       QuotationApprovalReason[] @default([])
+  decisionComment       String?
+  finalizedById         String?                   @db.Uuid
+  finalizedAt           DateTime?                 @db.Timestamptz(3)
+  decidedById           String?                   @db.Uuid
+  decidedAt             DateTime?                 @db.Timestamptz(3)
+  createdById           String                    @db.Uuid
+  createdAt             DateTime                  @default(now()) @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  quotation    Quotation           @relation(fields: [quotationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee            @relation("QuotationVersionCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  finalizedBy  Employee?           @relation("QuotationVersionFinalizedBy", fields: [finalizedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  decidedBy    Employee?           @relation("QuotationVersionDecidedBy", fields: [decidedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  lines        QuotationLine[]
+
+  @@unique([id, organizationId])
+  @@unique([quotationId, versionNo])
+  @@index([organizationId, createdById])
+}
+
+/// A line of one version. Lines are pre-filled unpriced from the itinerary; the pricing inputs are
+/// all NULL until priced (CHECK-enforced all-or-none). Itinerary item ids are never referenced (D-075).
+model QuotationLine {
+  id                       String                @id @default(uuid(7)) @db.Uuid
+  organizationId           String                @db.Uuid
+  versionId                String                @db.Uuid
+  sortOrder                Int
+  category                 PricingLineCategory
+  description              String
+  /// Units of the line (rooms × nights for hotel stays, 1 otherwise).
+  quantity                 Int
+  costCurrency             String?
+  unitCostMinor            BigInt?
+  supplierTaxRuleCode      String?
+  supplierPriceIncludesTax Boolean?
+  markup                   Json?
+  discount                 Json?
+  unitDays                 Int?
+  propertyStateCode        String?               @db.Char(2)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  version      QuotationVersion @relation(fields: [versionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([id, organizationId])
+  @@unique([versionId, sortOrder])
 }

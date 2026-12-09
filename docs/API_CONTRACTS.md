@@ -163,6 +163,24 @@ Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and 
   - The stored payloads (`CRM_ACTIVITY_PAYLOADS`) hold ids and fixed codes only. The traveller name, interaction summary, note excerpt and visibility in the timeline view are read from the record's current state.
   - A note event is visible only if the note, as it is now, is visible to the viewer. Changing a note from RECORD to PRIVATE therefore hides its earlier events.
 
+## QUO-001 quotation engine contract (contracts 0.14.0, D-076)
+
+Source: `packages/contracts/src/quotations.ts` (`QUOTATION_ROUTES`, 11 routes).
+
+| Route | Key | Notes |
+|---|---|---|
+| `GET /quotations?enquiryId=` | `quotations.view` | Quotations of one visible enquiry |
+| `POST /quotations` | `quotations.create` | `{itineraryId}`; one per itinerary; version 1 DRAFT with unpriced lines from the itinerary |
+| `GET /quotations/:id`, `/versions/:versionNo` | `quotations.view` | SALES or COSTING audience by sensitive keys |
+| `GET /quotations/:id/versions/:versionNo/customer-view` | `quotations.view` | Finalized versions only; customer model for the PDF |
+| `PUT /quotations/:id/draft/pricing` | `quotations.edit` + all cost keys and margins | Replace DRAFT lines and price them |
+| `PATCH /quotations/:id/draft/content` | `quotations.edit` | Validity, inclusions, exclusions, terms, payment terms, notes |
+| `POST /quotations/:id/finalize` | `quotations.edit` | Re-price, snapshot, lock; APPROVED or PENDING_APPROVAL |
+| `POST /quotations/:id/approve`, `/reject` | `quotations.approve` | PENDING_APPROVAL only |
+| `POST /quotations/:id/revise` | `quotations.edit` | New DRAFT from the newest finalized version |
+
+Errors: 404 (missing, foreign, out of scope); 403 pricing without the COSTING keys; 409 stale `expectedVersion`; 400 engine field errors (`PRICING_ERROR_CODES`); 422 `enquiry_archived`, `itinerary_archived`, `quotation_exists`, `version_locked`, `pricing_incomplete`, `draft_exists`, `not_pending_approval`. Audit: `QUOTATION_CREATED`, `_PRICED`, `_CONTENT_UPDATED`, `_FINALIZED`, `_APPROVED`, `_REJECTED`, `_REVISED`. `QUOTATION_SALES_FORBIDDEN_KEY` is scanned on SALES and customer responses.
+
 ## ENG-2 itinerary builder contract (contracts 0.13.0, D-075)
 
 Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).

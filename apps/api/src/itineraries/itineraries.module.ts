@@ -12,6 +12,7 @@ import { ItinerariesService } from "./itineraries.service";
   imports: [EnquiriesCoreModule],
   controllers: [ItinerariesController],
   providers: [ItineraryAccessService, ItinerariesService],
+  exports: [ItineraryAccessService],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Nest module, decorated class
 export class ItinerariesModule {}

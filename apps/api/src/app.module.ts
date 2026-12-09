@@ -16,6 +16,7 @@ import { AuditLogsModule } from "./audit-logs/audit-logs.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { PricingModule } from "./pricing/pricing.module";
 import { PricingDataModule } from "./pricing-data/pricing-data.module";
+import { QuotationsModule } from "./quotations/quotations.module";
 import { SuppliersModule } from "./suppliers/suppliers.module";
 import { CatalogModule } from "./catalog/catalog.module";
 import { DatabaseModule } from "./db/database.module";
@@ -69,6 +70,7 @@ export class AppModule {
         DashboardModule,
         PricingDataModule,
         PricingModule,
+        QuotationsModule,
       ],
       providers: [
         // The single global guard: session, second factor, CSRF, permission (EMPLOYEE_ACCESS §8).
