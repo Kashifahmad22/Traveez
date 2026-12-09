@@ -35,7 +35,8 @@ export type IdKind =
   | "supplier"
   | "hotel"
   | "vehicle"
-  | "itinerary";
+  | "itinerary"
+  | "quotation";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -49,6 +50,8 @@ export interface SampleRefs {
   customer: string;
   /** An enquiry of the caller's organisation (the itinerary sample enquiry). */
   enquiry: string;
+  /** An itinerary option of the caller's organisation (the quotation sample; it already has one). */
+  itinerary: string;
   /** A HOTEL supplier of the caller's organisation (hotel sample requests). */
   hotelSupplier: string;
   /** A TRANSPORT supplier of the caller's organisation (vehicle sample requests). */
@@ -69,6 +72,11 @@ export interface RouteSpec {
   /** Accepts a password-only (TOTP pending) session. */
   allowPending: boolean;
   idKind?: IdKind;
+  /**
+   * Status a fully privileged caller gets on the sample records, when it is not 200 (default: 200, or 403
+   * for owner routes). The QUO-001 customer view of the sample quotation (a DRAFT) is 404.
+   */
+  okStatus?: number;
   noGrant: NoGrantOutcome;
   /** Permission the service demands for `authenticated` routes guarded in code. */
   serviceRequires?: string;
@@ -566,6 +574,59 @@ export const ROUTES: readonly RouteSpec[] = [
     body: () => ({ expectedVersion: 1, reason }),
   }),
 
+  // ---- QUO-001-BE: quotation engine, one per itinerary option, numbered versions (D-076) ----
+  route("GET", "/quotations", P("quotations.view"), {
+    query: (r) => `?enquiryId=${r.enquiry}`,
+  }),
+  route("POST", "/quotations", P("quotations.create"), {
+    body: (r) => ({ itineraryId: r.itinerary }),
+  }),
+  route("GET", "/quotations/:id", P("quotations.view"), { idKind: "quotation" }),
+  route("GET", "/quotations/:id/versions/:versionNo", P("quotations.view"), {
+    idKind: "quotation",
+  }),
+  route("GET", "/quotations/:id/versions/:versionNo/customer-view", P("quotations.view"), {
+    idKind: "quotation",
+    okStatus: 404,
+  }),
+  route("PUT", "/quotations/:id/draft/pricing", P("quotations.edit"), {
+    idKind: "quotation",
+    body: () => ({
+      expectedVersion: 1,
+      lines: [
+        {
+          category: "ACTIVITY",
+          description: "Matrix line",
+          quantity: 1,
+          unitCost: { currency: "INR", amountMinor: "100000" },
+          supplierTaxRuleCode: null,
+          supplierPriceIncludesTax: false,
+          markup: { kind: "bps", bps: 1000 },
+        },
+      ],
+    }),
+  }),
+  route("PATCH", "/quotations/:id/draft/content", P("quotations.edit"), {
+    idKind: "quotation",
+    body: () => ({ expectedVersion: 1, termsText: "Matrix terms" }),
+  }),
+  route("POST", "/quotations/:id/finalize", P("quotations.edit"), {
+    idKind: "quotation",
+    body: () => ({ expectedVersion: 1 }),
+  }),
+  route("POST", "/quotations/:id/approve", P("quotations.approve"), {
+    idKind: "quotation",
+    body: () => ({ expectedVersion: 1 }),
+  }),
+  route("POST", "/quotations/:id/reject", P("quotations.approve"), {
+    idKind: "quotation",
+    body: () => ({ expectedVersion: 1, comment: "Matrix rejection" }),
+  }),
+  route("POST", "/quotations/:id/revise", P("quotations.edit"), {
+    idKind: "quotation",
+    body: () => ({ expectedVersion: 1 }),
+  }),
+
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
   route("GET", "/tax-rules", P("gst.view")),
   route("POST", "/tax-rules", P("gst.edit"), { body: () => sampleTaxRule() }),
@@ -644,7 +705,10 @@ export const isUnsafe = (r: RouteSpec): boolean => r.method !== "GET";
 /** Builds the concrete URL (with `/api/v1` prefix) for a route, an `:id` value and sample refs. */
 export function urlFor(r: RouteSpec, refs: SampleRefs, id?: string): string {
   if (r.idKind && id === undefined) throw new Error(`${routeKey(r)} needs an id`);
-  const path = id === undefined ? r.path : r.path.replace(":id", encodeURIComponent(id));
+  const path =
+    id === undefined
+      ? r.path
+      : r.path.replace(":id", encodeURIComponent(id)).replace(":versionNo", "1");
   return `/api/v1${path}${r.query ? r.query(refs) : ""}`;
 }
 

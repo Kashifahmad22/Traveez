@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -225,6 +225,33 @@ add "M46 itinerary list record-scope filter removed (organisation and enquiry on
   '      await this.access.listWhere(p, "itineraries.view"),' \
   '      { organizationId: p.organizationId },'
 
+add "M47 quotation SALES audience returns the costing view (cost keys ignored on every read)" \
+  src/quotations/quotation-views.ts \
+  'export function isCostingAudience(p: Principal): boolean {
+  return missingCostingKey(p) === null;' \
+  'export function isCostingAudience(p: Principal): boolean {
+  return true || missingCostingKey(p) === null;'
+add "M48 quotation PUT pricing skips the COSTING key check (a sales user writes costs)" \
+  src/quotations/quotations.service.ts \
+  '    if (missing !== null) throw new PermissionDeniedException(missing);' \
+  '    if (false && missing !== null) throw new PermissionDeniedException(missing);'
+add "M49 quotation finalised versions writable through the API (state check off in content edits)" \
+  src/quotations/quotations.service.ts \
+  '      if (newest.state !== "DRAFT") {
+        throw quotationRule("version_locked", "A finalised version can not be edited; revise it");' \
+  '      if (false && newest.state !== "DRAFT") {
+        throw quotationRule("version_locked", "A finalised version can not be edited; revise it");'
+add "M49b quotation immutability trigger off (a direct SQL UPDATE of a finalised version succeeds)" \
+  ../../prisma/migrations/20261209000300_quo1_quotations/migration.sql \
+  '  BEFORE UPDATE OR DELETE ON "QuotationVersion"
+  FOR EACH ROW EXECUTE FUNCTION "quotation_version_guard"();' \
+  '  BEFORE UPDATE OR DELETE ON "QuotationVersion"
+  FOR EACH ROW WHEN (false) EXECUTE FUNCTION "quotation_version_guard"();'
+add "M50 quotation list record-scope filter removed (organisation and enquiry only)" \
+  src/quotations/quotation-access.service.ts \
+  '    return scopeWhere(p, "quotations.view") as Prisma.QuotationWhereInput;' \
+  '    return { organizationId: p.organizationId } as Prisma.QuotationWhereInput;'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -242,7 +269,7 @@ if s.count(old) != 1:
 open(path, "w").write(s.replace(old, new))
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

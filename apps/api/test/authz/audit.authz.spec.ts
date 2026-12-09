@@ -956,6 +956,128 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(text).not.toContain("Audit note text");
   });
 
+  it("QUO-001: quotation creation, pricing, content, finalise, decisions and revision, one audit row per change", async () => {
+    const o = () => w.ownerA;
+    // Pricing runs on the world's default GST registration (state 07) and the seeded tax rules.
+    const option = async (title: string) => {
+      const res = await send(o(), "post", "/api/v1/itineraries", {
+        enquiryId: w.A.enquiry,
+        title,
+        destinations: ["Goa"],
+        nights: 0,
+        adults: 2,
+      });
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    };
+    const line = (description: string) => [
+      {
+        category: "TRANSPORT",
+        description,
+        quantity: 1,
+        unitCost: { currency: "INR", amountMinor: "100000" },
+        supplierTaxRuleCode: null,
+        supplierPriceIncludesTax: false,
+        markup: { kind: "bps", bps: 1000 },
+      },
+    ];
+    // Quotation 1: discount above the owner's limit (0), so it needs a decision, which is a rejection.
+    const i1 = await option("Audit quote one");
+    const q1 = (
+      await audited(
+        "POST /quotations",
+        () => send(o(), "post", "/api/v1/quotations", { itineraryId: i1 }),
+        [{ action: "QUOTATION_CREATED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "PATCH /quotations/:id/draft/content",
+      () =>
+        send(o(), "patch", `/api/v1/quotations/${q1}/draft/content`, {
+          expectedVersion: 1,
+          termsText: "Audit terms text",
+        }),
+      [{ action: "QUOTATION_CONTENT_UPDATED", entityId: q1 }],
+    );
+    await audited(
+      "PUT /quotations/:id/draft/pricing",
+      () =>
+        send(o(), "put", `/api/v1/quotations/${q1}/draft/pricing`, {
+          expectedVersion: 2,
+          supplyModel: "TOUR_PACKAGE_NO_ITC",
+          isOverseasPackage: false,
+          lines: line("Audit cab one"),
+          quoteDiscount: { kind: "bps", bps: 500 },
+        }),
+      [{ action: "QUOTATION_PRICED", entityId: q1 }],
+    );
+    await audited(
+      "POST /quotations/:id/finalize",
+      () => send(o(), "post", `/api/v1/quotations/${q1}/finalize`, { expectedVersion: 3 }),
+      [{ action: "QUOTATION_FINALIZED", entityId: q1 }],
+    );
+    await audited(
+      "POST /quotations/:id/reject",
+      () =>
+        send(o(), "post", `/api/v1/quotations/${q1}/reject`, {
+          expectedVersion: 4,
+          comment: "Audit rejection comment",
+        }),
+      [{ action: "QUOTATION_REJECTED", entityId: q1 }],
+    );
+    // Quotation 2: the same discount, approved.
+    const i2 = await option("Audit quote two");
+    const q2 = (
+      await audited(
+        "POST /quotations",
+        () => send(o(), "post", "/api/v1/quotations", { itineraryId: i2 }),
+        [{ action: "QUOTATION_CREATED" }],
+      )
+    ).body.id as string;
+    await send(o(), "put", `/api/v1/quotations/${q2}/draft/pricing`, {
+      expectedVersion: 1,
+      supplyModel: "TOUR_PACKAGE_NO_ITC",
+      isOverseasPackage: false,
+      lines: line("Audit cab two"),
+      quoteDiscount: { kind: "bps", bps: 500 },
+    });
+    await send(o(), "post", `/api/v1/quotations/${q2}/finalize`, { expectedVersion: 2 });
+    await audited(
+      "POST /quotations/:id/approve",
+      () => send(o(), "post", `/api/v1/quotations/${q2}/approve`, { expectedVersion: 3 }),
+      [{ action: "QUOTATION_APPROVED", entityId: q2 }],
+    );
+    // Quotation 3: no discount, approved at finalise, then revised.
+    const i3 = await option("Audit quote three");
+    const q3 = (
+      await audited(
+        "POST /quotations",
+        () => send(o(), "post", "/api/v1/quotations", { itineraryId: i3 }),
+        [{ action: "QUOTATION_CREATED" }],
+      )
+    ).body.id as string;
+    await send(o(), "put", `/api/v1/quotations/${q3}/draft/pricing`, {
+      expectedVersion: 1,
+      supplyModel: "TOUR_PACKAGE_NO_ITC",
+      isOverseasPackage: false,
+      lines: line("Audit cab three"),
+    });
+    await send(o(), "post", `/api/v1/quotations/${q3}/finalize`, { expectedVersion: 2 });
+    await audited(
+      "POST /quotations/:id/revise",
+      () => send(o(), "post", `/api/v1/quotations/${q3}/revise`, { expectedVersion: 3 }),
+      [{ action: "QUOTATION_REVISED", entityId: q3 }],
+    );
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityType: "Quotation", organizationId: w.A.organizationId },
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    const text = JSON.stringify(rows);
+    expect(text).not.toContain("Audit terms text");
+    expect(text).not.toContain("Audit rejection comment");
+    expect(text).not.toContain("Audit cab one");
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),
@@ -973,7 +1095,10 @@ describe("response scan: no authentication or session secrets in any response", 
       for (const r of ROUTES.filter((x) => x.method === "GET" && !x.path.startsWith("/auth/"))) {
         const id = r.idKind ? w.A[r.idKind] : undefined;
         const res = await send(b, verb(r) as Method, urlFor(r, w.refsA, id));
-        expect([200, 403], routeKey(r)).toContain(res.status);
+        expect(
+          [200, 403, ...(r.okStatus === undefined ? [] : [r.okStatus])],
+          routeKey(r),
+        ).toContain(res.status);
       }
     }
     expect(bodies.length).toBeGreaterThan(50);

@@ -75,6 +75,8 @@ export interface OrgRecords {
   enquiry: string;
   /** An itinerary option of `enquiry` owned by the owner, through POST /itineraries (ENG-2-BE). */
   itinerary: string;
+  /** A quotation of `itinerary`, created through POST /quotations (QUO-001-BE). */
+  quotation: string;
   /** A HOTEL supplier created by the owner, through POST /hotel-suppliers (SUP-1-BE). */
   hotelSupplier: string;
   /** A TRANSPORT supplier created by the owner, through POST /transport/vendors (SUP-1-BE). */
@@ -323,6 +325,9 @@ async function buildRecords(
   });
   if (itin.status !== 201)
     throw new Error(`itinerary create failed: ${itin.status} ${JSON.stringify(itin.body)}`);
+  const quo = await owner.post("/api/v1/quotations", { itineraryId: itin.body.id as string });
+  if (quo.status !== 201)
+    throw new Error(`quotation create failed: ${quo.status} ${JSON.stringify(quo.body)}`);
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -354,6 +359,7 @@ async function buildRecords(
     note: nte.body.id as string,
     enquiry: enq.body.id as string,
     itinerary: itin.body.id as string,
+    quotation: quo.body.id as string,
     hotelSupplier: hotelSup.body.id as string,
     vendor: vendorSup.body.id as string,
     supplier: otherSup.body.id as string,
@@ -416,6 +422,7 @@ export async function buildWorld(): Promise<World> {
       resourceId: RESOURCE_A2,
       customer: A.customer,
       enquiry: A.enquiry,
+      itinerary: A.itinerary,
       hotelSupplier: A.hotelSupplier,
       vendor: A.vendor,
     },
