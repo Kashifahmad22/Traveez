@@ -64,5 +64,15 @@ export default defineConfig({
         ...(chromeChannel ? { channel: chromeChannel } : {}),
       },
     },
+    {
+      // ENG-1 hotel and vehicle catalogue and the picker. After `suppliers`, so the owner's steps never overlap.
+      name: "catalog",
+      testMatch: /catalog\.spec\.ts$/,
+      dependencies: ["suppliers"],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromeChannel ? { channel: chromeChannel } : {}),
+      },
+    },
   ],
 });

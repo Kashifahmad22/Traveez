@@ -34,7 +34,7 @@ describe("navigation gates", () => {
   it("groups with no visible item are dropped", () => {
     const groups = visibleNav(makeGrantedUser(["hotels.view"]));
     expect(groups.map((g) => g.label)).toEqual(["Catalog"]);
-    expect(groups[0]?.items.map((i) => i.label)).toEqual(["Hotels"]);
+    expect(groups[0]?.items.map((i) => i.label)).toEqual(["Hotel suppliers", "Hotel properties"]);
   });
 
   it("sensitive keys are required in addition to the read key", () => {
