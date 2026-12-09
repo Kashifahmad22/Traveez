@@ -375,6 +375,10 @@ export const AUDIT_ACTIONS = {
   QUOTATION_APPROVED: { category: "customers", module: "quotations" },
   QUOTATION_REJECTED: { category: "customers", module: "quotations" },
   QUOTATION_REVISED: { category: "customers", module: "quotations" },
+  QUOTATION_PDF_GENERATED: { category: "customers", module: "quotations" },
+  QUOTATION_PDF_DOWNLOADED: { category: "customers", module: "quotations" },
+  QUOTATION_SHARE_LINK_CREATED: { category: "customers", module: "quotations" },
+  QUOTATION_SHARE_MARKED_SHARED: { category: "customers", module: "quotations" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

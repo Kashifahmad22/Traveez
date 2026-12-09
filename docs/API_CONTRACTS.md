@@ -163,6 +163,20 @@ Schemas in `packages/contracts/src/crm.ts`; `CRM_ROUTES` lists method, path and 
   - The stored payloads (`CRM_ACTIVITY_PAYLOADS`) hold ids and fixed codes only. The traveller name, interaction summary, note excerpt and visibility in the timeline view are read from the record's current state.
   - A note event is visible only if the note, as it is now, is visible to the viewer. Changing a note from RECORD to PRIVATE therefore hides its earlier events.
 
+## QUO-002 quotation PDF and manual WhatsApp sharing (contracts 0.15.0, D-077)
+
+Source: `packages/contracts/src/quotations.ts` (5 more `QUOTATION_ROUTES`, 16 in total). Same scope rules as QUO-001 (404 for missing, foreign or out-of-scope).
+
+| Route | Key | Notes |
+|---|---|---|
+| `POST /quotations/:id/versions/:versionNo/pdf` | `quotations.view` | APPROVED versions only (422 `version_not_approved`). Renders once from the stored customer model and keeps it; later calls return the stored PDF (`created: false`). → `generateQuotationPdfResultSchema` |
+| `GET /quotations/:id/versions/:versionNo/pdf` | `quotations.view` | `application/pdf`, `Content-Disposition: attachment`, `Cache-Control: no-store`; 404 until generated. Audited |
+| `GET /quotations/:id/shares` | `quotations.view` | Share history, newest first; recipient masked → `quotationShareListSchema` |
+| `POST /quotations/:id/versions/:versionNo/shares/whatsapp` | `quotations.edit` | `{phoneE164?}` (a number of the customer; default primary). Latest APPROVED version only (422 `not_latest_approved`), not expired (422 `quotation_expired`), PDF stored first (422 `pdf_required`); caller must see the customer under `customers.view`. Records LINK_GENERATED → `whatsappShareResultSchema` (`waLink`, `message`, `attachmentNotice`) |
+| `POST /quotations/:id/shares/:shareId/mark-shared` | `quotations.edit` | Employee confirms they sent it: LINK_GENERATED → MARKED_SHARED once (422 otherwise). Not a delivery status |
+
+`QuotationDetail.sharing` (nullable): the latest APPROVED version, its validity, `expired`, its stored PDF and `canShare`. Audit: `QUOTATION_PDF_GENERATED`, `QUOTATION_PDF_DOWNLOADED`, `QUOTATION_SHARE_LINK_CREATED`, `QUOTATION_SHARE_MARKED_SHARED` (ids and version numbers only). Helpers: `whatsappClickToChatLink`, `maskPhone`, `isQuotationExpired`, `QUOTATION_WHATSAPP_ATTACH_NOTICE`. Open item 2 (manual share confirmation) is resolved by `mark-shared`.
+
 ## QUO-001 quotation engine contract (contracts 0.14.0, D-076)
 
 Source: `packages/contracts/src/quotations.ts` (`QUOTATION_ROUTES`, 11 routes).
@@ -172,7 +186,7 @@ Source: `packages/contracts/src/quotations.ts` (`QUOTATION_ROUTES`, 11 routes).
 | `GET /quotations?enquiryId=` | `quotations.view` | Quotations of one visible enquiry |
 | `POST /quotations` | `quotations.create` | `{itineraryId}`; one per itinerary; version 1 DRAFT with unpriced lines from the itinerary |
 | `GET /quotations/:id`, `/versions/:versionNo` | `quotations.view` | SALES or COSTING audience by sensitive keys |
-| `GET /quotations/:id/versions/:versionNo/customer-view` | `quotations.view` | Finalized versions only; customer model for the PDF |
+| `GET /quotations/:id/versions/:versionNo/customer-view` | `quotations.view` | APPROVED versions only since QUO-002 (422 `version_not_approved`); customer model for the PDF |
 | `PUT /quotations/:id/draft/pricing` | `quotations.edit` + all cost keys and margins | Replace DRAFT lines and price them |
 | `PATCH /quotations/:id/draft/content` | `quotations.edit` | Validity, inclusions, exclusions, terms, payment terms, notes |
 | `POST /quotations/:id/finalize` | `quotations.edit` | Re-price, snapshot, lock; APPROVED or PENDING_APPROVAL |
@@ -264,7 +278,7 @@ Query parameters are flat (`?status=ACTIVE&page=2`) because Express' simple quer
 ## Open contract items (resolve in ORC-002 or at the start of the owning phase)
 Raised by the frontend agent while updating UI_UX_SPECIFICATION v0.2. None of these change the architecture; they are schema details.
 1. Payment summary/list schemas: field names and status enum, sourced from DATABASE_DESIGN §7 (Phase 5).
-2. Manual WhatsApp share confirmation: `POST /messages/{id}/confirm-shared` (Phase 4).
+2. ✅ Manual WhatsApp share confirmation: `POST /quotations/{id}/shares/{shareId}/mark-shared` (QUO-002, D-077).
 3. Approval reason codes → display text in `reference/enums` (Phase 4).
 4. `GET /quotations/{id}/versions` list endpoint (Phase 4).
 5. `GET /bookings/{id}/refund-requests`, `GET /bookings/{id}/adjustments` (Phase 5).
