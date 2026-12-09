@@ -195,6 +195,18 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
     { module: "quotations", action: "view", scope: "own" },
   ]);
 
+  // Tax setup (owner, through the API): the agency's default GST registration, which the pricing
+  // engine needs for the place of supply. No other spec creates one.
+  const gst = await api(ownerPage, "POST", "/gst-registrations", {
+    gstin: "07ABCDE1234F1Z5",
+    stateCode: "07",
+    registrationType: "REGULAR",
+    effectiveFrom: "2026-04-01",
+    isDefault: true,
+    reason: "E2E quotation pricing setup",
+  });
+  expect(gst.status()).toBe(201);
+
   // Catalogue (owner, through the API): a hotel and a vehicle.
   const hotelSupplier = await api(ownerPage, "POST", "/hotel-suppliers", {
     category: "HOTEL",
@@ -297,6 +309,8 @@ test("1. the owner creates the quotation, prices it, sets validity and payment t
   await markups.nth(0).fill("20");
   await costs.nth(1).fill("1,000.50");
   await markups.nth(1).fill("10");
+  // The organisation has no default supply model in this database, so the quotation names one.
+  await pricing.getByLabel("Supply model").selectOption("TOUR_PACKAGE_NO_ITC");
   await pricing.getByRole("button", { name: "Save and price" }).click();
   await expect(ownerPage.getByRole("status").filter({ hasText: "Pricing saved." })).toBeVisible();
 
@@ -330,7 +344,7 @@ test("2. sales sees no cost text, generates and downloads the PDF, shares on Wha
   await expect(page.getByRole("heading", { level: 1, name: /^Quotation Q-/ })).toBeVisible();
 
   const version = page.getByRole("region", { name: "Version 1", exact: true });
-  await expect(version.getByText("Hotel stay", { exact: false }).first()).toBeVisible();
+  await expect(version.getByText(HOTEL_NAME, { exact: false }).first()).toBeVisible();
   await expect(version).not.toContainText(/\b(cost|costs|markup|margin|landed|supplier)\b/i);
 
   const share = page.getByRole("region", { name: "Share", exact: true });

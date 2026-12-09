@@ -21,5 +21,11 @@
       "cache": false
     }
   },
-  "globalPassThroughEnv": ["PRISMA_SCHEMA_ENGINE_BINARY", "DATABASE_URL", "SHADOW_DATABASE_URL"]
+  "globalPassThroughEnv": [
+    "PRISMA_SCHEMA_ENGINE_BINARY",
+    "DATABASE_URL",
+    "SHADOW_DATABASE_URL",
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "PDF_CHROMIUM_EXECUTABLE"
+  ]
 }
