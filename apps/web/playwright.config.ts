@@ -84,5 +84,15 @@ export default defineConfig({
         ...(chromeChannel ? { channel: chromeChannel } : {}),
       },
     },
+    {
+      // QUO-001/QUO-002 quotations, PDF and manual WhatsApp sharing. After `itineraries`, so the owner's steps never overlap.
+      name: "quotations",
+      testMatch: /quotations\.spec\.ts$/,
+      dependencies: ["itineraries"],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromeChannel ? { channel: chromeChannel } : {}),
+      },
+    },
   ],
 });

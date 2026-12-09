@@ -158,3 +158,48 @@ describe("readCsrfCookie", () => {
     expect(readCsrfCookie("")).toBeUndefined();
   });
 });
+
+describe("api client getBlob", () => {
+  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]); // "%PDF-"
+
+  it("returns the binary body with the same credentials and no-store cache, and sends no CSRF header", async () => {
+    const { client, calls } = harness([
+      new Response(pdfBytes, { status: 200, headers: { "Content-Type": "application/pdf" } }),
+    ]);
+    const blob = await client.getBlob("/quotations/q1/versions/1/pdf", {
+      expectedType: "application/pdf",
+    });
+    expect(blob.type).toBe("application/pdf");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(pdfBytes);
+    expect(calls[0]?.url).toBe("/api/v1/quotations/q1/versions/1/pdf");
+    expect(calls[0]?.init.method).toBe("GET");
+    expect(calls[0]?.init.credentials).toBe("same-origin");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(headers(calls[0])[CSRF_HEADER_NAME]).toBeUndefined();
+    expect(headers(calls[0]).Accept).toBe("application/pdf");
+  });
+
+  it("rejects a body whose content type is not the expected one", async () => {
+    const { client } = harness([
+      new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }),
+    ]);
+    await expect(
+      client.getBlob("/quotations/q1/versions/1/pdf", { expectedType: "application/pdf" }),
+    ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+  });
+
+  it("maps a problem response to an ApiError and reports 401 to the auth layer", async () => {
+    const { client, onAuthFailure } = harness([
+      problem(404, "NOT_FOUND"),
+      problem(401, "SESSION_EXPIRED"),
+    ]);
+    await expect(
+      client.getBlob("/quotations/q1/versions/1/pdf", { expectedType: "application/pdf" }),
+    ).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(onAuthFailure).not.toHaveBeenCalled();
+    await expect(
+      client.getBlob("/quotations/q1/versions/1/pdf", { expectedType: "application/pdf" }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(onAuthFailure).toHaveBeenCalledTimes(1);
+  });
+});

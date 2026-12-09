@@ -48,6 +48,19 @@ export interface ApiClient {
     schema: S,
     options?: Omit<RequestOptions<S>, "schema" | "method" | "body">,
   ): Promise<z.output<S>>;
+  /**
+   * GET a binary body (for example a stored PDF). The response must carry `expectedType` when given;
+   * anything else is an INVALID_RESPONSE. Same credentials, no-store and error handling as JSON.
+   */
+  getBlob(path: string, options: BlobRequestOptions): Promise<Blob>;
+}
+
+export interface BlobRequestOptions {
+  /** The Content-Type the body must have, for example "application/pdf". */
+  expectedType: string;
+  signal?: AbortSignal | undefined;
+  /** True when the caller handles 401 itself; the global auth-failure handler is not called. */
+  handles401?: boolean;
 }
 
 export interface ApiClientConfig {
@@ -91,8 +104,9 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     body: unknown,
     csrfToken: string | undefined,
     signal: AbortSignal | undefined,
+    accept = "application/json",
   ): Promise<Response> {
-    const headers: Record<string, string> = { Accept: "application/json" };
+    const headers: Record<string, string> = { Accept: accept };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (csrfToken !== undefined) headers[CSRF_HEADER_NAME] = csrfToken;
     const target = url(path);
@@ -166,8 +180,24 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     return parsed.data;
   }
 
+  async function getBlob(path: string, options: BlobRequestOptions): Promise<Blob> {
+    const res = await send("GET", path, undefined, undefined, options.signal, options.expectedType);
+    if (!res.ok) return fail(res, options.handles401 ?? false);
+    const type = (res.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
+    if (type !== options.expectedType.toLowerCase()) {
+      throw new ApiError({
+        status: res.status,
+        code: "INVALID_RESPONSE",
+        message: "The server sent an unexpected response.",
+        correlationId: res.headers.get("x-request-id") ?? undefined,
+      });
+    }
+    return res.blob();
+  }
+
   return {
     request,
+    getBlob,
     get: (path, schema, options) => request(path, { ...options, schema, method: "GET" }),
     post: (path, body, schema, options) =>
       request(path, { ...options, schema, method: "POST", body }),
