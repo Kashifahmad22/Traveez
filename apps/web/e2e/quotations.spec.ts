@@ -784,11 +784,12 @@ test("8. the overdue advance raises a payment reminder for the owner, which clos
   const schedule = (await (
     await api(accounts.page as Page, "GET", `/bookings/${bookingId}/schedule`)
   ).json()) as ScheduleView;
-  const reminders = async () => {
+  // The task list returns OPEN tasks unless another status is asked for.
+  const reminders = async (status: "OPEN" | "CANCELLED" = "OPEN") => {
     const res = await api(
       ownerPage,
       "GET",
-      `/tasks?view=all&type=PAYMENT_REMINDER&bookingId=${bookingId}&pageSize=50`,
+      `/tasks?view=all&type=PAYMENT_REMINDER&status=${status}&bookingId=${bookingId}&pageSize=50`,
     );
     expect(res.ok()).toBeTruthy();
     const text = await res.text();
@@ -844,7 +845,8 @@ test("8. the overdue advance raises a payment reminder for the owner, which clos
     reference: `UTR-REM-${RUN}`,
   });
   expect(paid.status()).toBe(201);
-  items = await reminders();
+  expect((await reminders("OPEN")).map((t) => t.id)).not.toContain(reminder.id);
+  items = await reminders("CANCELLED");
   expect(items.map((t) => [t.title, t.status, t.cancelReason])).toEqual([
     [title, "CANCELLED", "Closed automatically: the instalment is paid"],
   ]);
