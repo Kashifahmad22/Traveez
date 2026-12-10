@@ -26,6 +26,9 @@ import { timeStep } from "./support/totp";
  *  5 the owner reassigns it to an eligible colleague
  *  6 the owner sees the activity for the enquiry on its timeline
  *  7 an employee outside the enquiry's scope gets the not-found view, and the API answers 404
+ *  7a (CRM-5) sales adds a private follow-up on the customer page; the outsider, with follow-up scope all,
+ *    gets 404 for it and never sees or counts it; the owner sees it; sales marks it done with an outcome,
+ *    which the customer timeline shows
  *  8 an archived enquiry and an archived customer refuse writes (422), and the UI offers no edit
  *
  * Requires the CRM-4-BE pull request on the same integration branch.
@@ -180,10 +183,15 @@ test("0. the owner provisions the staff and the customer is created by sales", a
     { module: "enquiries", action: "edit", scope: "own" },
     { module: "crm", action: "view", scope: "own" },
     { module: "crm", action: "create", scope: "own" },
+    { module: "followups", action: "view", scope: "own" },
+    { module: "followups", action: "create", scope: "own" },
+    { module: "followups", action: "edit", scope: "own" },
   ]);
+  // The outsider sees every follow-up in the organisation (scope all), yet never a private one (D-081).
   await grant(ownerPage, outsider.employeeId as string, [
     { module: "customers", action: "view", scope: "own" },
     { module: "enquiries", action: "view", scope: "own" },
+    { module: "followups", action: "view", scope: "all" },
   ]);
   // An enquiry owner must hold enquiries.view (D-072 owner eligibility).
   await grant(ownerPage, colleague.employeeId as string, [
@@ -349,6 +357,63 @@ test("7. an employee outside the enquiry's scope gets the not-found view", async
   await expect(page.getByText(NOT_FOUND)).toBeVisible();
   await expect(page.getByText(CUSTOMER_NAME)).toHaveCount(0);
   await expectBrowserStorageEmpty(page);
+});
+
+test("7a. a private follow-up stays with its creator and the owner, and is completed with an outcome", async () => {
+  const page = sales.page as Page;
+  const title = `Call back about Kerala ${RUN}`;
+  const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+    new Date(Date.now() + 86_400_000),
+  );
+  await page.goto(`/sales/customers/${customerId}`);
+  const panel = page.getByRole("region", { name: "Follow-ups" });
+  await panel.getByRole("button", { name: "Add follow-up" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add follow-up" });
+  await dialog.getByLabel("Title").fill(title);
+  await dialog.getByLabel("Due date").fill(tomorrow);
+  await dialog.getByLabel("Due time").fill("11:00");
+  await dialog.getByRole("switch", { name: "Private" }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(panel.getByText(title)).toBeVisible();
+
+  const mine = (await (await api(page, "GET", "/tasks?view=created")).json()) as {
+    items: { id: string; title: string; isPrivate: boolean; dueAt: string; dueDate: string }[];
+  };
+  const task = mine.items.find((t) => t.title === title);
+  expect(task).toMatchObject({ isPrivate: true, dueDate: tomorrow });
+  // 11:00 IST is 05:30 UTC on the same day.
+  expect(task?.dueAt).toBe(`${tomorrow}T05:30:00.000Z`);
+  const taskId = task?.id as string;
+
+  // Follow-up scope all does not reach a private task: 404, and it is neither listed nor counted.
+  const out = outsider.page as Page;
+  expect((await api(out, "GET", `/tasks/${taskId}`)).status()).toBe(404);
+  const all = (await (await api(out, "GET", "/tasks?view=all&pageSize=100")).json()) as {
+    items: { id: string }[];
+    total: number;
+  };
+  expect(all.items.map((t) => t.id)).not.toContain(taskId);
+  expect(all.total).toBe(all.items.length);
+  expect((await api(ownerPage, "GET", `/tasks/${taskId}`)).status()).toBe(200);
+
+  // Completing a follow-up needs an outcome; the customer timeline shows it.
+  await panel.getByRole("button", { name: `Mark done: ${title}` }).click();
+  const done = page.getByRole("dialog", { name: "Mark as done" });
+  await done.getByLabel("Outcome (required)").fill("Customer wants the quote by Friday");
+  await done.getByRole("button", { name: "Mark as done" }).click();
+  await expect(done).toBeHidden();
+  const after = (await (await api(page, "GET", `/tasks/${taskId}`)).json()) as {
+    status: string;
+    outcome: string;
+  };
+  expect(after).toMatchObject({ status: "DONE", outcome: "Customer wants the quote by Friday" });
+  await page.reload();
+  await expect(
+    page
+      .getByRole("region", { name: "Activity" })
+      .getByText("Completed a task: Customer wants the quote by Friday"),
+  ).toBeVisible();
 });
 
 test("8. archived enquiry and archived customer refuse writes", async () => {
