@@ -134,6 +134,7 @@ const view = {
   status: "OPEN",
   customerId: ID,
   enquiryId: null,
+  bookingId: null,
   customer: { id: ID, displayName: "Ravi Kumar" },
   assignee: emp,
   createdBy: emp,
@@ -203,5 +204,41 @@ describe("routes, timeline and stored payloads", () => {
       TASK_ACTIVITY_PAYLOADS["task.updated"].safeParse({ taskId: ID, changedFields: ["status"] })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("payment reminder tasks (FIN-003, D-082)", () => {
+  const reminder = {
+    ...view,
+    type: "PAYMENT_REMINDER",
+    title: "Payment reminder: Balance due 2027-01-15 (B-2026-0001)",
+    bookingId: ID2,
+    booking: { id: ID2, number: "B-2026-0001" },
+    createdBy: null,
+    allowedActions: ["complete", "cancel", "reassign"],
+  };
+
+  it("views a system-created reminder linked to a booking", () => {
+    expect(taskSchema.safeParse(reminder).success).toBe(true);
+  });
+
+  it("omits the booking number the viewer cannot see", () => {
+    const hidden: Partial<typeof reminder> = { ...reminder };
+    delete hidden.booking;
+    expect(taskSchema.safeParse(hidden).success).toBe(true);
+    expect(taskSchema.safeParse({ ...reminder, booking: null }).success).toBe(false);
+  });
+
+  it("can never be created or linked to a booking by hand", () => {
+    expect(
+      createTaskRequestSchema.safeParse({ ...followUp, type: "PAYMENT_REMINDER" }).success,
+    ).toBe(false);
+    expect(createTaskRequestSchema.safeParse({ ...followUp, bookingId: ID2 }).success).toBe(false);
+  });
+
+  it("filters the list by booking and type", () => {
+    expect(
+      taskListQuerySchema.safeParse({ bookingId: ID2, type: "PAYMENT_REMINDER" }).success,
+    ).toBe(true);
   });
 });

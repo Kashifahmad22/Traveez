@@ -46,7 +46,10 @@
  * today; due=none → no due date.
  * Order: dueAt ascending (no due date last), then createdAt, id.
  *
- * Reminders by WhatsApp/email and automatic payment reminder tasks are not part of CRM-5 (D-081).
+ * PAYMENT_REMINDER tasks (FIN-003, D-082, reminders.ts) are created and closed by the server only: linked
+ * to a booking and its customer, no creator, never private, not editable (PATCH → 422
+ * `task_system_managed`; allowedActions never holds "edit"); complete (outcome optional), cancel and
+ * reassign work as for other tasks. WhatsApp/email reminders are not built.
  */
 import { z } from "zod";
 import {
@@ -59,9 +62,11 @@ import {
 import type { CrmRoute } from "./crm.js";
 import { employeeRefSchema } from "./customers.js";
 
-export const TASK_TYPES = ["FOLLOW_UP", "GENERAL"] as const;
+export const TASK_TYPES = ["FOLLOW_UP", "GENERAL", "PAYMENT_REMINDER"] as const;
 export const taskTypeSchema = z.enum(TASK_TYPES);
 export type TaskType = z.infer<typeof taskTypeSchema>;
+/** Staff create these; PAYMENT_REMINDER tasks are created by the server only (reminders.ts, D-082). */
+export const CREATABLE_TASK_TYPES = ["FOLLOW_UP", "GENERAL"] as const;
 
 export const TASK_STATUSES = ["OPEN", "DONE", "CANCELLED"] as const;
 export const taskStatusSchema = z.enum(TASK_STATUSES);
@@ -75,6 +80,7 @@ export const TASK_BUSINESS_RULE_CODES = [
   "outcome_required",
   "assignee_cannot_see_record",
   "assignee_unchanged",
+  "task_system_managed",
 ] as const;
 export type TaskBusinessRuleCode = (typeof TASK_BUSINESS_RULE_CODES)[number];
 
@@ -91,7 +97,7 @@ const expectedVersion = z.number().int().min(1);
 
 export const createTaskRequestSchema = z
   .strictObject({
-    type: taskTypeSchema,
+    type: z.enum(CREATABLE_TASK_TYPES),
     title,
     details: details.optional(),
     dueAt: instantSchema.optional(),
@@ -158,6 +164,8 @@ export const taskListQuerySchema = pageQuerySchema.extend({
   type: taskTypeSchema.optional(),
   customerId: idSchema.optional(),
   enquiryId: idSchema.optional(),
+  /** Needs the booking visible to the caller (bookings.view scope or the finance reach of D-079). */
+  bookingId: idSchema.optional(),
 });
 export type TaskListQuery = z.infer<typeof taskListQuerySchema>;
 
@@ -177,10 +185,15 @@ export const taskSchema = z.strictObject({
   status: taskStatusSchema,
   customerId: idSchema.nullable(),
   enquiryId: idSchema.nullable(),
+  /** PAYMENT_REMINDER only. */
+  bookingId: idSchema.nullable(),
   /** Present only when linked and the viewer may see the customer. */
   customer: z.strictObject({ id: idSchema, displayName: z.string() }).optional(),
+  /** Present only when linked and the viewer may see the booking. */
+  booking: z.strictObject({ id: idSchema, number: z.string() }).optional(),
   assignee: employeeRefSchema,
-  createdBy: employeeRefSchema,
+  /** Null for tasks the server created (payment reminders). */
+  createdBy: employeeRefSchema.nullable(),
   createdAt: instantSchema,
   updatedAt: instantSchema,
   outcome: z.string().nullable(),

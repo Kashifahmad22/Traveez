@@ -402,6 +402,8 @@ export const AUDIT_ACTIONS = {
   TASK_COMPLETED: { category: "customers", module: "followups" },
   TASK_CANCELLED: { category: "customers", module: "followups" },
   TASK_REASSIGNED: { category: "customers", module: "followups" },
+  // FIN-003 (D-082)
+  PAYMENT_REMINDER_SETTINGS_UPDATED: { category: "finance", module: "settings" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

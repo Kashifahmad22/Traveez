@@ -104,7 +104,11 @@ Resolved (D-072 (4)): the enquiry view embeds only the customer's id, name and p
 | CRM-5-BE | Scoped `Task` (FOLLOW_UP/GENERAL in Phase 2); linking to a customer/enquiry requires visibility of that parent (404 otherwise); assigning to someone else needs `followups.assign` (D-049/D-050 rules); private tasks author/assignee/owner only *(C, §7)*; due/overdue computed in IST on the server | BE → O review (private tasks: O) | CRM-5-C, CRM-4-BE | `prisma/`, `apps/api/src/tasks/**` | Private-task isolation incl. counts; linking to invisible parent → 404; timeline events |
 | CRM-5-FE | "My tasks" (today, overdue), task panel on customer and enquiry | FE → O review | CRM-5-C | `apps/web/src/features/tasks/**` | MSW tests |
 
+**Status:** complete. CRM-5 merged (PR #39, `c2c8549`; contract, FE, BE with migration `20261212000000_crm5_tasks`, real-backend E2E step 7a; D-081).
+
 Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in-app lists only *(P)*.
+
+**FIN-003 — automatic payment reminder tasks (D-082).** Branch `feature/fin-003-payment-reminders`. Contract `packages/contracts/src/reminders.ts` + `tasks.ts` (O); pure planner `apps/api/src/payments/reminder-planner.ts` (O, unit-tested); BE: `PaymentReminder` record, `Task.bookingId`, settings endpoints, daily job and per-booking sync, PATCH guard; FE: reminder rendering in task views and a Payment reminders settings card. Acceptance: reminders appear for the booking owner on the right days, close when paid, cancelled or rescheduled, never show amounts; DB suites, mutation check and real-backend E2E step. Status: in progress.
 
 ### CRM-6 — Assignment history, reassignment, exports and CRM dashboard counts
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
