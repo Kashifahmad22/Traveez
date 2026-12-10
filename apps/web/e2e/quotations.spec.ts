@@ -10,6 +10,7 @@ import {
   api,
   loadOwnerState,
   signIn,
+  signInAndEnroll,
   signInWithTotp,
   type OwnerState,
 } from "./support/session";
@@ -538,7 +539,8 @@ async function summaryOf(page: Page): Promise<Summary> {
 
 test("6. accounts records an advance and a cheque, confirms it, downloads a receipt and refunds part", async () => {
   const page = accounts.page as Page;
-  await signIn(page, accounts.email, accounts.password);
+  // Holding sensitive.customer_payments requires an authenticator: first sign-in enrols one.
+  await signInAndEnroll(page, accounts.email, accounts.password);
   await expect(page.getByRole("heading", { name: `Welcome, ${accounts.name}` })).toBeVisible();
   await page.goto(`/trips/bookings/${bookingId}`);
   await expect(page.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
