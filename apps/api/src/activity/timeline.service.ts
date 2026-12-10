@@ -15,9 +15,10 @@
  * 5. Each row becomes its strict per-type view; employee names are read now (current names).
  *
  * Enquiry events (enquiry.*, D-072) are readable: their facts are the enquiry's CURRENT visibility
- * for the viewer (relatedVisible), and enquiry notes follow the note rules above. CRM-5 event types
- * are not readable yet: rows of those types are never served, owner included (fail closed until
- * their producers add their facts here).
+ * for the viewer (relatedVisible), and enquiry notes follow the note rules above. Task events
+ * (task.*, D-081) use the task's CURRENT state: visible while the task is in the viewer's
+ * followups.view scope (and its enquiry, if any, is visible); PRIVATE tasks are visible to their
+ * creator and assignee only (privateTo). Their text (title, outcome, reason) is read from the task.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
@@ -42,7 +43,8 @@ import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import { STORED_PAYLOADS, WRITABLE_EVENT_TYPES, type WritableEventType } from "./activity-writer";
-import { excerptOf } from "./excerpt";
+import { capText, excerptOf, TIMELINE_LONG_TEXT_MAX } from "./excerpt";
+import { TaskAccessService } from "../tasks/task-access";
 
 const ROW_SELECT = {
   id: true,
@@ -75,7 +77,7 @@ export function timelineViewerOf(p: Principal): TimelineViewer {
 
 /** The record a CRM-3 event is about (its id is in the stored payload). */
 interface RecordRef {
-  kind: "traveller" | "interaction" | "note";
+  kind: "traveller" | "interaction" | "note" | "task";
   id: string;
 }
 
@@ -91,6 +93,12 @@ function recordRefOf(r: EventRow): RecordRef | null {
     case "note.created":
     case "note.updated":
       return { kind: "note", id: STORED_PAYLOADS[t].parse(r.payload).noteId };
+    case "task.created":
+    case "task.updated":
+    case "task.completed":
+    case "task.cancelled":
+    case "task.reassigned":
+      return { kind: "task", id: STORED_PAYLOADS[t].parse(r.payload).taskId };
     default:
       return null;
   }
@@ -112,6 +120,22 @@ interface CurrentRecords {
   >;
   /** Enquiries (of the rows' enquiryId values) inside the viewer's current enquiries.view scope. */
   enquiries: ReadonlySet<string>;
+  /** Tasks of the rows, as they are now; `visible` = in the viewer's scope and enquiry visible. */
+  tasks: ReadonlyMap<string, TaskCurrent>;
+}
+
+/** The current state of one task, read for its timeline events. */
+interface TaskCurrent {
+  title: string;
+  dueAt: Date | null;
+  outcome: string | null;
+  cancelReason: string | null;
+  isPrivate: boolean;
+  createdById: string;
+  assigneeId: string;
+  assignee: { id: string; name: string };
+  enquiryId: string | null;
+  visible: boolean;
 }
 
 /** Facts of one row. CRM-2-BE rows: the related record is the customer (in scope), never private. */
@@ -136,6 +160,13 @@ function accessOf(row: EventRow, current: CurrentRecords): TimelineEventAccess {
       relatedVisible:
         n !== undefined && (n.enquiryId === null || current.enquiries.has(n.enquiryId)),
       privateTo: privateNow ? [n.authorId] : null,
+    };
+  } else if (ref?.kind === "task") {
+    const task = current.tasks.get(ref.id);
+    // Private audience: creator and assignee (the owner's override is applied by the policy).
+    facts = {
+      relatedVisible: task !== undefined && task.visible,
+      privateTo: task?.isPrivate ? [task.createdById, task.assigneeId] : null,
     };
   } else if (TIMELINE_EVENT_REGISTRY[t].module === "enquiries") {
     // enquiry.*: the enquiry is within the viewer's current enquiries.view scope (D-072 (8)).
@@ -178,6 +209,7 @@ export class TimelineService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CustomerAccessService) private readonly access: CustomerAccessService,
     @Inject(EnquiryAccessService) private readonly enquiries: EnquiryAccessService,
+    @Inject(TaskAccessService) private readonly tasks: TaskAccessService,
   ) {}
 
   async list(p: Principal, customerId: string, q: TimelineQuery): Promise<TimelineResult> {
@@ -253,6 +285,7 @@ export class TimelineService {
       traveller: new Set<string>(),
       interaction: new Set<string>(),
       note: new Set<string>(),
+      task: new Set<string>(),
     };
     const enquiryIds = new Set<string>();
     for (const r of rows) {
@@ -260,7 +293,7 @@ export class TimelineService {
       if (ref) ids[ref.kind].add(ref.id);
       if (r.enquiryId !== null) enquiryIds.add(r.enquiryId);
     }
-    const [travellers, interactions, notes] = await Promise.all([
+    const [travellers, interactions, notes, taskRows] = await Promise.all([
       ids.traveller.size === 0
         ? []
         : this.prisma.traveller.findMany({
@@ -286,8 +319,30 @@ export class TimelineService {
               enquiryId: true,
             },
           }),
+      ids.task.size === 0
+        ? []
+        : this.prisma.task.findMany({
+            where: { organizationId, customerId, id: { in: [...ids.task] } },
+            select: {
+              id: true,
+              title: true,
+              dueAt: true,
+              outcome: true,
+              cancelReason: true,
+              isPrivate: true,
+              createdById: true,
+              assigneeId: true,
+              enquiryId: true,
+              assignee: { select: { id: true, name: true } },
+            },
+          }),
     ]);
     const enquiries = await this.enquiries.visibleIds(p, "enquiries.view", [...enquiryIds]);
+    const taskVisible = await this.tasks.visibleIds(
+      p,
+      "followups.view",
+      taskRows.map((t) => t.id),
+    );
     return {
       travellers: new Map(travellers.map((t) => [t.id, { name: t.name }])),
       interactions: new Map(interactions.map((i) => [i.id, { summary: i.summary }])),
@@ -304,6 +359,23 @@ export class TimelineService {
         ]),
       ),
       enquiries,
+      tasks: new Map(
+        taskRows.map((t) => [
+          t.id,
+          {
+            title: t.title,
+            dueAt: t.dueAt,
+            outcome: t.outcome,
+            cancelReason: t.cancelReason,
+            isPrivate: t.isPrivate,
+            createdById: t.createdById,
+            assigneeId: t.assigneeId,
+            assignee: { id: t.assignee.id, name: t.assignee.name },
+            enquiryId: t.enquiryId,
+            visible: taskVisible.has(t.id) && (t.enquiryId === null || enquiries.has(t.enquiryId)),
+          },
+        ]),
+      ),
     };
   }
 
@@ -321,6 +393,13 @@ export class TimelineService {
   }
 }
 
+/** The current task of a task event; a missing task is a server error, never a silent gap. */
+function currentTask(current: CurrentRecords, taskId: string): TaskCurrent {
+  const task = current.tasks.get(taskId);
+  if (!task) throw new Error(`task ${taskId} not found`);
+  return task;
+}
+
 function employeeIdsIn(r: EventRow): string[] {
   const t = r.eventType as WritableEventType;
   switch (t) {
@@ -336,6 +415,10 @@ function employeeIdsIn(r: EventRow): string[] {
     case "enquiry.owner_changed": {
       const d = STORED_PAYLOADS[t].parse(r.payload);
       return d.fromEmployeeId ? [d.fromEmployeeId, d.toEmployeeId] : [d.toEmployeeId];
+    }
+    case "task.reassigned": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      return [d.fromEmployeeId, d.toEmployeeId];
     }
     default:
       return [];
@@ -458,6 +541,64 @@ function toItem(
         data: {
           enquiryId: d.enquiryId,
           from: d.fromEmployeeId ? ref(d.fromEmployeeId) : null,
+          to: ref(d.toEmployeeId),
+        },
+      };
+    }
+    case "task.created": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      const task = currentTask(current, d.taskId);
+      return {
+        ...envelope,
+        type: t,
+        data: {
+          taskId: d.taskId,
+          title: task.title,
+          dueAt: task.dueAt?.toISOString() ?? null,
+          assignee: { employeeId: task.assignee.id, name: task.assignee.name },
+        },
+      };
+    }
+    case "task.updated": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      currentTask(current, d.taskId);
+      return {
+        ...envelope,
+        type: t,
+        data: { taskId: d.taskId, changedFields: [...d.changedFields] },
+      };
+    }
+    case "task.completed": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      const task = currentTask(current, d.taskId);
+      return {
+        ...envelope,
+        type: t,
+        data: {
+          taskId: d.taskId,
+          outcome: task.outcome === null ? null : capText(task.outcome, TIMELINE_LONG_TEXT_MAX),
+        },
+      };
+    }
+    case "task.cancelled": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      const task = currentTask(current, d.taskId);
+      if (task.cancelReason === null) throw new Error(`task ${d.taskId} has no cancel reason`);
+      return {
+        ...envelope,
+        type: t,
+        data: { taskId: d.taskId, reason: capText(task.cancelReason, TIMELINE_LONG_TEXT_MAX) },
+      };
+    }
+    case "task.reassigned": {
+      const d = STORED_PAYLOADS[t].parse(r.payload);
+      currentTask(current, d.taskId);
+      return {
+        ...envelope,
+        type: t,
+        data: {
+          taskId: d.taskId,
+          from: ref(d.fromEmployeeId),
           to: ref(d.toEmployeeId),
         },
       };

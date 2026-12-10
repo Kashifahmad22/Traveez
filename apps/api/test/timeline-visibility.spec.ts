@@ -28,10 +28,15 @@ const all = [...WRITABLE_EVENT_TYPES].sort();
 describe("timeline SQL visibility lists", () => {
   it("customers.view alone: customers-module types only, NORMAL only", () => {
     const v = sqlVisibility(timelineViewerOf(principal()));
-    // crm-module types (interactions, notes) need crm.view; enquiry types need enquiries.view.
+    // crm-module types (interactions, notes) need crm.view; enquiry types need enquiries.view;
+    // task types need followups.view.
     expect([...v.types].sort()).toEqual(
       all.filter(
-        (t) => !t.startsWith("note.") && !t.startsWith("enquiry.") && t !== "interaction.logged",
+        (t) =>
+          !t.startsWith("note.") &&
+          !t.startsWith("enquiry.") &&
+          !t.startsWith("task.") &&
+          t !== "interaction.logged",
       ),
     );
     expect(v.sensitivities).toEqual(["NORMAL"]);

@@ -396,6 +396,12 @@ export const AUDIT_ACTIONS = {
   PAYMENT_SCHEDULE_SET: { category: "finance", module: "finance" },
   PAYMENT_SCHEDULE_VIEWED: { category: "finance", module: "finance" },
   INSTALMENTS_DUE_VIEWED: { category: "finance", module: "finance" },
+  // CRM-5 (D-081); entity = the task; ids and codes only
+  TASK_CREATED: { category: "customers", module: "followups" },
+  TASK_UPDATED: { category: "customers", module: "followups" },
+  TASK_COMPLETED: { category: "customers", module: "followups" },
+  TASK_CANCELLED: { category: "customers", module: "followups" },
+  TASK_REASSIGNED: { category: "customers", module: "followups" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

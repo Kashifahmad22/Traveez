@@ -10,6 +10,7 @@ import { ITINERARY_FEATURE_ROUTES } from "@/features/itineraries/routes";
 import { QUOTATION_FEATURE_ROUTES } from "@/features/quotations/routes";
 import { SCHEDULE_FEATURE_ROUTES } from "@/features/schedules/routes";
 import { SUPPLIER_ROUTES, SUPPLIER_STANDALONE_ROUTES } from "@/features/suppliers/routes";
+import { TASK_FEATURE_ROUTES } from "@/features/tasks/routes";
 import { LoginPage } from "@/features/auth/login-page";
 import { TotpEnrollPage } from "@/features/auth/totp-enroll-page";
 import { TotpVerifyPage } from "@/features/auth/totp-verify-page";
@@ -36,6 +37,7 @@ const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   ...QUOTATION_FEATURE_ROUTES,
   ...BOOKING_FEATURE_ROUTES,
   ...SCHEDULE_FEATURE_ROUTES,
+  ...TASK_FEATURE_ROUTES,
 };
 
 export function appRoutes(): RouteObject[] {

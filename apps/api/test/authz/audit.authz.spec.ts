@@ -747,6 +747,75 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(JSON.stringify(enquiryRows)).not.toContain("Audit enquiry note text");
   });
 
+  it("CRM-5: tasks, edit, complete, cancel and reassign, one audit row per change, no task text", async () => {
+    const o = () => w.ownerA;
+    const assignee = await createEmployee(w.prisma, w.A.organizationId, {
+      email: "task-assignee@ghar-a.test",
+      name: "Task Assignee",
+      departmentCode: "SALES",
+      grants: [g("followups", "view", "all")],
+    });
+    const created = await audited(
+      "POST /tasks",
+      () =>
+        send(o(), "post", "/api/v1/tasks", {
+          type: "GENERAL",
+          title: "Audit task title text",
+        }),
+      [{ action: "TASK_CREATED" }],
+    );
+    const T = created.body.id as string;
+    await audited(
+      "PATCH /tasks/:id",
+      () =>
+        send(o(), "patch", `/api/v1/tasks/${T}`, {
+          expectedVersion: 1,
+          title: "Audit task retitled",
+        }),
+      [{ action: "TASK_UPDATED", entityId: T }],
+    );
+    await audited(
+      "POST /tasks/:id/assignee",
+      () =>
+        send(o(), "post", `/api/v1/tasks/${T}/assignee`, {
+          expectedVersion: 2,
+          assigneeId: assignee.employeeId,
+        }),
+      [{ action: "TASK_REASSIGNED", entityId: T, diff: true }],
+    );
+    await audited(
+      "POST /tasks/:id/cancel",
+      () =>
+        send(o(), "post", `/api/v1/tasks/${T}/cancel`, {
+          expectedVersion: 3,
+          reason: "Audit cancel reason text",
+        }),
+      [{ action: "TASK_CANCELLED", entityId: T }],
+    );
+    const D = (
+      await audited(
+        "POST /tasks",
+        () => send(o(), "post", "/api/v1/tasks", { type: "GENERAL", title: "Audit done" }),
+        [{ action: "TASK_CREATED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "POST /tasks/:id/complete",
+      () =>
+        send(o(), "post", `/api/v1/tasks/${D}/complete`, {
+          expectedVersion: 1,
+          outcome: "Audit outcome text",
+        }),
+      [{ action: "TASK_COMPLETED", entityId: D }],
+    );
+    const taskRows = await w.prisma.auditLog.findMany({
+      where: { entityType: "Task", organizationId: w.A.organizationId },
+    });
+    expect(JSON.stringify(taskRows)).not.toMatch(
+      /Audit task|Audit cancel|Audit outcome|Audit done/,
+    );
+  });
+
   it("SUP-1: supplier directory in all three families, one audit row per change, no notes text", async () => {
     const o = () => w.ownerA;
     const families = [

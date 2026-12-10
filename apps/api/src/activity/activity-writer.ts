@@ -17,6 +17,7 @@ import {
   CUSTOMER_TIMELINE_FIELDS,
   ENQUIRY_ACTIVITY_PAYLOADS,
   CUSTOMER_TYPES,
+  TASK_ACTIVITY_PAYLOADS,
   idSchema,
   TIMELINE_EVENT_REGISTRY,
   type TimelineEntity,
@@ -51,6 +52,8 @@ export const STORED_PAYLOADS = {
   ...CRM_ACTIVITY_PAYLOADS,
   // CRM-4-BE: enquiry events (ids and codes only).
   ...ENQUIRY_ACTIVITY_PAYLOADS,
+  // CRM-5-BE: task events (ids and codes only, D-081 (6)).
+  ...TASK_ACTIVITY_PAYLOADS,
 } as const satisfies Partial<Record<TimelineEventType, z.ZodType>>;
 
 export type WritableEventType = keyof typeof STORED_PAYLOADS;
@@ -61,7 +64,8 @@ export const WRITABLE_EVENT_TYPES: ReadonlySet<WritableEventType> = new Set(
     (t): t is WritableEventType =>
       (TIMELINE_EVENT_REGISTRY[t].producer === "CRM-2-BE" ||
         TIMELINE_EVENT_REGISTRY[t].producer === "CRM-3-BE" ||
-        TIMELINE_EVENT_REGISTRY[t].producer === "CRM-4-BE") &&
+        TIMELINE_EVENT_REGISTRY[t].producer === "CRM-4-BE" ||
+        TIMELINE_EVENT_REGISTRY[t].producer === "CRM-5-BE") &&
       t in STORED_PAYLOADS,
   ),
 );
@@ -92,6 +96,8 @@ function entityIdOf(entity: TimelineEntity, customerId: string, payload: Record<
       return payload.noteId as string;
     case "ENQUIRY":
       return payload.enquiryId as string;
+    case "TASK":
+      return payload.taskId as string;
     default:
       return customerId;
   }
@@ -106,7 +112,7 @@ export class ActivityWriter {
       throw new Error("ActivityWriter must run inside the caller's transaction");
     }
     if (!WRITABLE_EVENT_TYPES.has(e.type)) {
-      throw new Error(`${String(e.type)} is not written by CRM-2-BE, CRM-3-BE or CRM-4-BE`);
+      throw new Error(`${String(e.type)} is not written by CRM-2-BE to CRM-5-BE`);
     }
     const payload = STORED_PAYLOADS[e.type].parse(e.payload) as Prisma.InputJsonObject;
     const def = TIMELINE_EVENT_REGISTRY[e.type];

@@ -134,3 +134,39 @@ describe("describeTimelineItem", () => {
     expect(text).not.toMatch(/private|team|shared|visible/i);
   });
 });
+
+describe("describeTimelineItem task events (CRM-5)", () => {
+  it("renders every task.* event from its view data", () => {
+    const cases: [TimelineItem, string][] = [
+      [
+        item({
+          type: "task.created",
+          data: { taskId: REQ, title: "Call Meera", dueAt: null, assignee: ravi },
+        }),
+        "Added a task: Call Meera",
+      ],
+      [
+        item({ type: "task.updated", data: { taskId: REQ, changedFields: ["dueAt", "title"] } }),
+        "Updated a task: due date and title",
+      ],
+      [
+        item({ type: "task.completed", data: { taskId: REQ, outcome: "Dates confirmed" } }),
+        "Completed a task: Dates confirmed",
+      ],
+      [item({ type: "task.completed", data: { taskId: REQ, outcome: null } }), "Completed a task"],
+      [
+        item({ type: "task.cancelled", data: { taskId: REQ, reason: "Booked elsewhere" } }),
+        "Cancelled a task: Booked elsewhere",
+      ],
+      [
+        item({ type: "task.reassigned", data: { taskId: REQ, from: asha, to: ravi } }),
+        "Reassigned a task from Asha Rao to Ravi Menon",
+      ],
+      [
+        item({ type: "task.reassigned", data: { taskId: REQ, from: null, to: ravi } }),
+        "Assigned a task to Ravi Menon",
+      ],
+    ];
+    for (const [i, text] of cases) expect(describeTimelineItem(i), i.type).toBe(text);
+  });
+});

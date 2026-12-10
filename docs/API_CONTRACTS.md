@@ -195,6 +195,23 @@ Source: `packages/contracts/src/payments.ts` (`PAYMENT_ROUTES`, 6 routes). Every
 
 Formulas and status: D-079 (2). Errors: 400 schema; 403 missing key; 404 scope; 422 `PAYMENT_BUSINESS_RULE_CODES`. Audit: `PAYMENT_RECORDED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REVERSED`; reads `PAYMENTS_VIEWED` (ledger) and `PAYMENT_RECEIPT_DOWNLOADED`. No booking or customer view carries a payment field (`PAYMENT_VIEW_KEY` leak guard). The earlier Phase 5 sketch above (refund requests, adjustments, invoices) is not built.
 
+## CRM-5 follow-up tasks (D-081)
+
+Source: `packages/contracts/src/tasks.ts` (`TASK_ROUTES`, 8 routes). Record scope of the route's key over the task (assignee and creator); private tasks only for creator, assignee and owner; 404 otherwise. Errors: 400 schema; 403 missing key; 404 scope or invisible link; 409 VERSION_CONFLICT; 422 `TASK_BUSINESS_RULE_CODES`.
+
+| Route | Key | Notes |
+|---|---|---|
+| `GET /tasks` | `followups.view` | `?view=assigned\|created\|all&status=OPEN&due=today\|overdue\|upcoming\|none&type&customerId&enquiryId&page&pageSize` → page of `taskSchema`, total scoped (private tasks of others excluded) |
+| `POST /tasks` | `followups.create` | `{type, title, details?, dueAt?, isPrivate?, customerId? \| enquiryId?, assigneeId?}` → 201. FOLLOW_UP needs a link; another assignee needs `followups.assign` |
+| `GET /tasks/assignee-candidates` | `followups.assign` | `ownerCandidateListSchema` |
+| `GET /tasks/:id` | `followups.view` | `taskSchema` (`customer` present only when the viewer sees the customer) |
+| `PATCH /tasks/:id` | `followups.edit` | `{expectedVersion, title?, details?, dueAt?, isPrivate?}`; OPEN only (422 `task_closed`) |
+| `POST /tasks/:id/complete` | `followups.edit` | `{expectedVersion, outcome?}`; FOLLOW_UP needs an outcome (422 `outcome_required`) |
+| `POST /tasks/:id/cancel` | `followups.delete` | `{expectedVersion, reason}` |
+| `POST /tasks/:id/assignee` | `followups.assign` | `{expectedVersion, assigneeId}`; 422 `assignee_cannot_see_record`, `assignee_unchanged` |
+
+Timeline: `task.created`, `task.updated`, `task.completed`, `task.cancelled` (new), `task.reassigned`. Audit: `TASK_CREATED`, `TASK_UPDATED`, `TASK_COMPLETED`, `TASK_CANCELLED`, `TASK_REASSIGNED`.
+
 ## FIN-002 instalment schedules (D-080)
 
 Source: `packages/contracts/src/schedules.ts` (`SCHEDULE_ROUTES`, 3 routes). Access and errors as FIN-001: `sensitive.customer_payments` (403), booking in the key's record scope (404), 400 schema, 409 VERSION_CONFLICT, 422 `SCHEDULE_BUSINESS_RULE_CODES`.

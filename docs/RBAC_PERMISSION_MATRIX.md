@@ -67,6 +67,8 @@ Bookings (D-078): the Sales Executive converts an accepted quotation into a book
 
 Customer payments (D-079): viewing payments, the collection summary and receipts needs `finance.view`; recording, confirming or failing a payment needs `finance.create`; refunds and reversals need `finance.approve`. Each also needs `sensitive.customer_payments` and record scope over the booking under that finance key (`all` for the Accounts template). Finance staff reach the booking without the enquiry. Sales, operations, hotel and transport templates have no finance key, so they see no payment data; booking and customer views carry none for anyone.
 
+Follow-up tasks (D-081): `followups.view/create/edit/delete/assign` with record scope over the task's assignee and creator; assigning to someone else or reassigning needs `followups.assign`; private tasks only for creator, assignee and owner.
+
 Instalment schedules (D-080): viewing a booking's schedule and the due & overdue list needs `finance.view`; setting or revising a schedule needs `finance.edit`; both with `sensitive.customer_payments` and the booking in the key's record scope. No other role sees schedules or due dates.
 
 ## Test generation

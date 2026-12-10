@@ -36,6 +36,14 @@ const CHANNEL_WORDS: Record<(typeof INTERACTION_CHANNELS)[number], string> = {
   SMS: "SMS",
 };
 
+/** Task fields as they read inside a sentence ("Updated a task: due date"). */
+const TASK_FIELD_LABELS: Record<string, string> = {
+  title: "title",
+  details: "details",
+  dueAt: "due date",
+  isPrivate: "privacy",
+};
+
 function isPreferenceSection(section: string): section is PreferenceSection {
   return Object.hasOwn(PREFERENCE_LABELS, section);
 }
@@ -123,6 +131,20 @@ export function describeTimelineItem(item: TimelineItem): string {
       return item.data.from
         ? `Changed the enquiry owner from ${item.data.from.name} to ${item.data.to.name}`
         : `Made ${item.data.to.name} the enquiry owner`;
+    case "task.created":
+      return `Added a task: ${item.data.title}`;
+    case "task.updated": {
+      const labels = item.data.changedFields.map((field) => TASK_FIELD_LABELS[field] ?? "details");
+      return `Updated a task: ${joinWords([...new Set(labels)])}`;
+    }
+    case "task.completed":
+      return item.data.outcome ? `Completed a task: ${item.data.outcome}` : "Completed a task";
+    case "task.cancelled":
+      return `Cancelled a task: ${item.data.reason}`;
+    case "task.reassigned":
+      return item.data.from
+        ? `Reassigned a task from ${item.data.from.name} to ${item.data.to.name}`
+        : `Assigned a task to ${item.data.to.name}`;
     default:
       return "Activity recorded";
   }

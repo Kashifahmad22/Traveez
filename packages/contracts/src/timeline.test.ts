@@ -62,6 +62,7 @@ const SAMPLES: Record<TimelineEventType, unknown> = {
   },
   "task.updated": { taskId: ID2, changedFields: ["dueAt"] },
   "task.completed": { taskId: ID2, outcome: "Customer confirmed dates" },
+  "task.cancelled": { taskId: ID2, reason: "Customer booked elsewhere" },
   "task.reassigned": { taskId: ID2, from: ref(EMP), to: ref(ASSIGNEE, "Bina") },
 };
 
@@ -141,6 +142,7 @@ describe("timeline event registry (Phase 2, D-068)", () => {
         "task.created",
         "task.updated",
         "task.completed",
+        "task.cancelled",
         "task.reassigned",
       ].sort(),
     );
