@@ -44,6 +44,9 @@ import { timeStep } from "./support/totp";
  *    it went to the organisation owner, who sees it under Today, created by the system, with the booking link
  *    and no amount; it can't be edited; the owner changes the reminder timing on the settings page; accounts
  *    receives the remainder and the reminder closes itself as paid
+ *  9 (CRM-6) the owner exports customers as CSV from the list (server filename, BOM, guarded phone); hands the
+ *    sales employee's customers to itself and enquiries to the other employee, who can then open the enquiry;
+ *    the customer page shows the assignment history; dashboard CRM figures equal the list totals
  */
 
 test.describe.configure({ mode: "serial" });
@@ -88,6 +91,7 @@ let owner: OwnerState;
 let ownerStep: number | undefined;
 let ownerContext: BrowserContext;
 let ownerPage: Page;
+let customerId = "";
 let enquiryId = "";
 let hotelId = "";
 let vehicleId = "";
@@ -291,7 +295,7 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
     phone: CUSTOMER_PHONE,
   });
   expect(customer.status()).toBe(201);
-  const customerId = ((await customer.json()) as { id: string }).id;
+  customerId = ((await customer.json()) as { id: string }).id;
   const enquiry = await api(salesPage, "POST", "/enquiries", {
     customerId,
     destinations: ["Goa"],
@@ -850,4 +854,67 @@ test("8. the overdue advance raises a payment reminder for the owner, which clos
   expect(items.map((t) => [t.title, t.status, t.cancelReason])).toEqual([
     [title, "CANCELLED", "Closed automatically: the instalment is paid"],
   ]);
+});
+
+test("9. the owner exports customers, hands over the sales employee's CRM work, and sees the history", async () => {
+  test.setTimeout(120_000);
+  // Export from the list: the file is the server's, named by the server, with a BOM and a guarded phone.
+  await ownerPage.goto("/sales/customers");
+  const [download] = await Promise.all([
+    ownerPage.waitForEvent("download"),
+    ownerPage.getByRole("button", { name: "Export CSV" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^customers-\d{4}-\d{2}-\d{2}\.csv$/);
+  const csvPath = await download.path();
+  const { readFile } = await import("node:fs/promises");
+  const csv = await readFile(csvPath, "utf8");
+  expect(csv.charCodeAt(0)).toBe(0xfeff);
+  expect(csv.slice(1).split("\r\n")[0]).toMatch(/^customerId,displayName,type,phone,/);
+  expect(csv).toContain(CUSTOMER_NAME);
+  expect(csv).toContain(`'${CUSTOMER_PHONE}`);
+
+  // Before the handover the other employee (enquiries.view own) cannot open the sales enquiry.
+  const otherPage = other.page as Page;
+  expect((await api(otherPage, "GET", `/enquiries/${enquiryId}`)).status()).toBe(404);
+
+  const me = (await (await api(ownerPage, "GET", "/me")).json()) as { employeeId: string };
+  const salesId = sales.employeeId as string;
+  const preview = (await (
+    await api(ownerPage, "GET", `/employees/${salesId}/crm-handover`)
+  ).json()) as { customers?: { count: number }; enquiries?: { count: number } };
+  expect(preview.customers?.count ?? 0).toBeGreaterThanOrEqual(1);
+  expect(preview.enquiries?.count ?? 0).toBeGreaterThanOrEqual(1);
+
+  const reason = `E2E handover ${RUN}`;
+  const handed = await api(ownerPage, "POST", `/employees/${salesId}/crm-handover`, {
+    customers: { toEmployeeId: me.employeeId },
+    enquiries: { toEmployeeId: other.employeeId },
+    reason,
+  });
+  expect(handed.status()).toBe(200);
+  expect(await handed.json()).toEqual({
+    customers: { moved: preview.customers?.count },
+    enquiries: { moved: preview.enquiries?.count },
+  });
+  expect((await api(otherPage, "GET", `/enquiries/${enquiryId}`)).status()).toBe(200);
+
+  // The customer page shows who owned it, with the handover reason.
+  await ownerPage.goto(`/sales/customers/${customerId}`);
+  const history = ownerPage.getByRole("region", { name: "Assignment history" });
+  await expect(history.getByText(sales.name).first()).toBeVisible();
+  await expect(history.getByText(owner.name).first()).toBeVisible();
+  await expect(history.getByText(reason).first()).toBeVisible();
+
+  // Dashboard CRM figures equal the list totals (AC-21).
+  const summary = (await (await api(ownerPage, "GET", "/dashboard/summary")).json()) as {
+    crm?: { enquiries?: { leads: number; active: number } };
+  };
+  const totalOf = async (q: string) =>
+    (
+      (await (await api(ownerPage, "GET", `/enquiries?${q}&pageSize=1`)).json()) as {
+        total: number;
+      }
+    ).total;
+  expect(summary.crm?.enquiries?.leads).toBe(await totalOf("stage=lead"));
+  expect(summary.crm?.enquiries?.active).toBe(await totalOf("stage=active"));
 });
