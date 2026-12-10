@@ -13,8 +13,9 @@
  * Schedule (append-only revisions, D-080):
  *   - A booking has no schedule until finance sets one. Each PUT stores a new revision (1, 2, …) with its
  *     instalments; earlier revisions are never changed or deleted and stay visible in `history`. A
- *     revision needs a reason (the first schedule does not). `expectedRevision` is the revision the
- *     client edited (0 for none): 409 VERSION_CONFLICT when it is not the current one.
+ *     revision needs a reason (the first schedule takes none: a reason sent with it is ignored).
+ *     `expectedRevision` is the revision the client edited (0 for none): 409 VERSION_CONFLICT when it
+ *     is not the current one.
  *   - 1..MAX_INSTALMENTS instalments, each a label, a due date and a positive paise amount, listed in due
  *     date order (same-day instalments allowed). Their sum must equal the booking total (422
  *     `schedule_total_mismatch`). No schedule change on a CANCELLED booking (422 `booking_cancelled`).
@@ -36,7 +37,7 @@
  *   Ordered by dueDate, bookingNumber, seq; opaque cursor. daysOverdue = max(0, today − dueDate).
  *
  * Audit (same transaction; ids, revision numbers and codes only): PAYMENT_SCHEDULE_SET; sensitive reads
- * PAYMENT_SCHEDULE_VIEWED (entity = booking) and INSTALMENTS_DUE_VIEWED.
+ * PAYMENT_SCHEDULE_VIEWED (entity = booking) and INSTALMENTS_DUE_VIEWED (entity = organisation).
  * Reminders (tasks, WhatsApp/email) arrive with CRM-5 and messaging; this milestone has the due list only.
  */
 import { z } from "zod";
@@ -156,6 +157,7 @@ export type BookingSchedule = z.infer<typeof bookingScheduleSchema>;
 // ---- Due list --------------------------------------------------------------------------------------
 
 export const DUE_FILTERS = ["overdue", "upcoming"] as const;
+export type DueFilter = (typeof DUE_FILTERS)[number];
 
 export const dueInstalmentsQuerySchema = cursorQuerySchema.extend({
   filter: z.enum(DUE_FILTERS).default("overdue"),

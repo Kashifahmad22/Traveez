@@ -185,6 +185,8 @@ model Organization {
   bookingEvents        BookingEvent[]
   customerPayments       CustomerPayment[]
   customerPaymentReturns CustomerPaymentReturn[]
+  paymentScheduleRevisions PaymentScheduleRevision[]
+  paymentInstalments       PaymentInstalment[]
 }
 
 // ---------------------------------------------------------------------------
@@ -386,6 +388,7 @@ model Employee {
   paymentsRecorded             CustomerPayment[]             @relation("PaymentRecordedBy")
   paymentsConfirmed            CustomerPayment[]             @relation("PaymentConfirmedBy")
   paymentsFailed               CustomerPayment[]             @relation("PaymentFailedBy")
+  paymentSchedulesCreated      PaymentScheduleRevision[]      @relation("PaymentScheduleCreatedBy")
   paymentReturnsRecorded       CustomerPaymentReturn[]       @relation("PaymentReturnRecordedBy")
 }
 
@@ -1764,6 +1767,7 @@ model Booking {
   events               BookingEvent[]
   payments             CustomerPayment[]
   paymentReturns       CustomerPaymentReturn[]
+  paymentScheduleRevisions PaymentScheduleRevision[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, number])
@@ -1893,4 +1897,49 @@ model CustomerPaymentReturn {
   @@unique([id, organizationId])
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, paymentId, recordedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Instalment schedules (FIN-002, D-080). A booking has no schedule until finance sets one. Each revision
+// (1, 2, ...) is append-only (triggers) and carries its instalments; the instalments of a revision sum to the
+// booking total (deferred constraint triggers). Coverage is never stored: it is derived from the D-079 ledger.
+
+/// One schedule revision of a booking. Revision 1 has no reason; every later revision needs one (CHECK).
+model PaymentScheduleRevision {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  bookingId      String   @db.Uuid
+  /// 1, 2, ... per booking, gapless (trigger: the next number is max + 1).
+  revision       Int
+  /// Null for revision 1; required for every later revision.
+  reason         String?
+  createdById    String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  booking      Booking              @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee             @relation("PaymentScheduleCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  instalments  PaymentInstalment[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, bookingId, revision])
+}
+
+/// One instalment of a schedule revision. Append-only; the sum of a revision equals the booking total.
+model PaymentInstalment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  revisionId     String   @db.Uuid
+  /// 1..n in due-date order within the revision.
+  seq            Int
+  label          String
+  dueDate        DateTime @db.Date
+  /// Integer paise, > 0 (CHECK).
+  amountPaise    BigInt
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  revision     PaymentScheduleRevision @relation(fields: [revisionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, revisionId, seq])
 }

@@ -34,7 +34,7 @@ describe("route inventory × matrix", () => {
       (r) => `${routeKey(r)} ${describeGuard(r.guard)}${r.allowPending ? " +pending" : ""}`,
     ).sort();
     expect(actual).toEqual(expected);
-    expect(actual).toHaveLength(175);
+    expect(actual).toHaveLength(178);
   });
 
   it("the matrix itself is well-formed", () => {
