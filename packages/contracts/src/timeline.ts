@@ -87,6 +87,7 @@ export const TIMELINE_EVENT_REGISTRY = Object.freeze({
   "task.created": def("followups", "TASK", "CRM-5-BE", true),
   "task.updated": def("followups", "TASK", "CRM-5-BE", true),
   "task.completed": def("followups", "TASK", "CRM-5-BE", true),
+  "task.cancelled": def("followups", "TASK", "CRM-5-BE", true),
   "task.reassigned": def("followups", "TASK", "CRM-5-BE", true),
 } as const);
 
@@ -243,6 +244,7 @@ export const TIMELINE_EVENT_DATA = {
   }),
   "task.updated": z.strictObject({ taskId: idSchema, changedFields: fieldNames(20) }),
   "task.completed": z.strictObject({ taskId: idSchema, outcome: longText.nullable() }),
+  "task.cancelled": z.strictObject({ taskId: idSchema, reason: longText }),
   "task.reassigned": z.strictObject({ taskId: idSchema, ...ownerChange }),
 } as const satisfies Record<TimelineEventType, z.ZodType>;
 
