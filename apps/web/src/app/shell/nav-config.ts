@@ -204,6 +204,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Tax",
         requires: { key: permissionKey("gst", "view") },
       },
+      {
+        to: "/settings/payment-reminders",
+        label: "Payment reminders",
+        requires: { key: permissionKey("settings", "view") },
+      },
     ],
   },
 ];

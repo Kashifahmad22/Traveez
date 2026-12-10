@@ -131,7 +131,8 @@ interface TaskCurrent {
   outcome: string | null;
   cancelReason: string | null;
   isPrivate: boolean;
-  createdById: string;
+  /** Null for a payment reminder (created by the server). */
+  createdById: string | null;
   assigneeId: string;
   assignee: { id: string; name: string };
   enquiryId: string | null;
@@ -166,7 +167,9 @@ function accessOf(row: EventRow, current: CurrentRecords): TimelineEventAccess {
     // Private audience: creator and assignee (the owner's override is applied by the policy).
     facts = {
       relatedVisible: task !== undefined && task.visible,
-      privateTo: task?.isPrivate ? [task.createdById, task.assigneeId] : null,
+      privateTo: task?.isPrivate
+        ? [task.createdById, task.assigneeId].filter((x): x is string => x !== null)
+        : null,
     };
   } else if (TIMELINE_EVENT_REGISTRY[t].module === "enquiries") {
     // enquiry.*: the enquiry is within the viewer's current enquiries.view scope (D-072 (8)).

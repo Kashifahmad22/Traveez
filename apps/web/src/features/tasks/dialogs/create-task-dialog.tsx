@@ -1,4 +1,5 @@
 import {
+  CREATABLE_TASK_TYPES,
   createTaskRequestSchema,
   zodIssuesToFieldErrors,
   type CreateTaskRequest,
@@ -149,8 +150,11 @@ export function CreateTaskDialog({
         {linked ? (
           <CrmField id={typeId} label="Type" error={errors.type?.message}>
             <Select {...fieldProps(typeId, errors.type?.message)} {...register("type")}>
-              <option value="FOLLOW_UP">{TASK_TYPE_LABELS.FOLLOW_UP}</option>
-              <option value="GENERAL">{TASK_TYPE_LABELS.GENERAL}</option>
+              {CREATABLE_TASK_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {TASK_TYPE_LABELS[type]}
+                </option>
+              ))}
             </Select>
           </CrmField>
         ) : null}

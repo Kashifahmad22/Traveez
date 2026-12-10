@@ -1,6 +1,11 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.16 (CRM-5 follow-up tasks, D-081; contract in `packages/contracts/src/tasks.ts`). v0.15 (FIN-002 instalment schedules and the due and overdue list, D-080; contract in `packages/contracts/src/schedules.ts`). v0.14 (FIN-001 customer payments on the booking page, D-079; contract in `packages/contracts/src/payments.ts`). v0.13 (BOOK-001 booking conversion and booking screens, D-078; contract in `packages/contracts/src/bookings.ts`). v0.12 (QUO-001/QUO-002 quotation screens, PDF and manual WhatsApp sharing, D-076, D-077; contract in `packages/contracts/src/quotations.ts`). v0.11 (ENG-2, itinerary options and day plan editor on the enquiry, D-075; contract in `packages/contracts/src/itineraries.ts`). v0.10 (ENG-1, hotel and vehicle catalogue and cost-free picker, D-074; contract in `packages/contracts/src/catalog.ts`). v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.17 (FIN-003 payment reminder tasks and reminder settings, D-082; contract in `packages/contracts/src/reminders.ts` and `tasks.ts`). v0.16 (CRM-5 follow-up tasks, D-081; contract in `packages/contracts/src/tasks.ts`). v0.15 (FIN-002 instalment schedules and the due and overdue list, D-080; contract in `packages/contracts/src/schedules.ts`). v0.14 (FIN-001 customer payments on the booking page, D-079; contract in `packages/contracts/src/payments.ts`). v0.13 (BOOK-001 booking conversion and booking screens, D-078; contract in `packages/contracts/src/bookings.ts`). v0.12 (QUO-001/QUO-002 quotation screens, PDF and manual WhatsApp sharing, D-076, D-077; contract in `packages/contracts/src/quotations.ts`). v0.11 (ENG-2, itinerary options and day plan editor on the enquiry, D-075; contract in `packages/contracts/src/itineraries.ts`). v0.10 (ENG-1, hotel and vehicle catalogue and cost-free picker, D-074; contract in `packages/contracts/src/catalog.ts`). v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.17 (FIN-003, payment reminder tasks, D-082)
+- **Reminder tasks** are `PAYMENT_REMINDER` tasks made by the server only. They appear in My tasks, the customer Follow-ups panel and the enquiry panel, with a "Payment reminder" badge. Details in "Payment reminder tasks (FIN-003)" below (`apps/web/src/features/tasks`).
+- **Settings > Payment reminders** (`/settings/payment-reminders`, `settings.view`): days before the due date (Off or 0 to 30) and days after it while unpaid (Off or 1 to 30). Editing needs `settings.edit`; without it the values are read-only. Code: `apps/web/src/features/settings`.
+- **Money.** None. Reminders never show an amount, and the UI never computes one.
 
 ## Changed in v0.16 (CRM-5, follow-up tasks, D-081)
 - New **Follow-ups** page (`/sales/follow-ups`, `followups.view`) lists tasks by tab: Today, Overdue, Upcoming, No due date, Created by me and All. A status filter (Open, Done, Cancelled) applies to every tab. Details in "Follow-up tasks (CRM-5)" below (`apps/web/src/features/tasks`).
@@ -190,6 +195,7 @@ As implemented in FE-002 (`apps/web/src/features/admin`). Client checks are cosm
 ## Settings
 - Organisation: `GET/PATCH /settings/organization`.
 - Tax: form only; values from API.
+- Payment reminders (`/settings/payment-reminders`, `settings.view`): `GET/PUT /settings/payment-reminders`. Days before (Off or 0 to 30) and days after (Off or 1 to 30), with `expectedVersion`; see "Payment reminder tasks (FIN-003)".
 - Invoice and bank: form only; no endpoint yet (Needs #7).
 - Forms show API values only. No defaults invented in the UI.
 
@@ -325,7 +331,16 @@ Source: `packages/contracts/src/tasks.ts` (`TASK_ROUTES`, 8 routes, D-081). Code
 - **Errors.** 409 (`VERSION_CONFLICT`) asks the user to reload and refreshes the task lists. 422 `task_closed`, `outcome_required`, `assignee_cannot_see_record` and `assignee_unchanged` show fixed copy, never server text. 404 shows "Not found or no access."; 403 shows the shared permission copy. A failed create keeps what was typed.
 - **Refresh.** Every task write refreshes all task queries and the customer and enquiry activity lists, because a linked task writes a timeline event.
 - **Timeline copy.** "Added a task: {title}", "Updated a task: {fields}", "Completed a task: {outcome}" (or "Completed a task"), "Cancelled a task: {reason}", "Reassigned a task from {A} to {B}" and "Assigned a task to {B}".
-- **Not in this release** (D-081): payment reminder tasks, WhatsApp and email reminders, and bookings as task links.
+- **Not in this release** (D-081): WhatsApp and email reminders, and bookings as task links.
+
+## Payment reminder tasks (FIN-003)
+Source: `packages/contracts/src/reminders.ts` (`REMINDER_ROUTES`, 2 routes, D-082) and `tasks.ts` (type `PAYMENT_REMINDER`, `bookingId`, `booking`, nullable `createdBy`, `GET /tasks?bookingId=`, business code `task_system_managed`). Code: `apps/web/src/features/tasks` and `apps/web/src/features/settings`.
+
+- **Rows.** A reminder shows the "Payment reminder" badge and "Created by system". Its booking link (the booking number, to the booking page) appears only when the view carries `booking`, so only to a viewer who may see the booking. The customer link follows the usual rule.
+- **Actions.** Mark done (outcome optional, as for a general task), Cancel and Reassign follow `allowedActions`. Edit is never offered for a reminder, even if the server lists it. "Create follow-up" after a reminder is done follows the usual rule.
+- **Create dialog.** Offers only Follow-up and General task (`CREATABLE_TASK_TYPES`). A reminder can't be created from the UI.
+- **Errors.** 422 `task_system_managed` reads "Payment reminders are managed automatically and can't be edited." Server text is never shown.
+- **Settings card** ("Reminder timing", on the Payment reminders page). It explains that reminders are assigned to the booking owner (or the organisation owner when the booking owner is inactive or cannot view follow-ups) and close automatically when the instalment is paid. Saves send the version read last (`expectedVersion`). A 409 shows "These settings were changed by someone else while you were editing. Your change was not saved. Reload the latest settings and try again." with "Reload settings". Other failures use the shared copy.
 
 ## Access and error handling (UX rules)
 - Nav groups and feature buttons follow `GET /me` grants and entity `allowedActions`. Client checks are cosmetic; the API enforces.

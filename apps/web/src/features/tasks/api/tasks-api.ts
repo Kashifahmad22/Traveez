@@ -46,6 +46,7 @@ export function createTasksApi(client: ApiClient) {
           type: query.type,
           customerId: query.customerId,
           enquiryId: query.enquiryId,
+          bookingId: query.bookingId,
           page: query.page,
           pageSize: query.pageSize,
         })}`,

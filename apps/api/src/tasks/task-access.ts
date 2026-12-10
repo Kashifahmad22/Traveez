@@ -18,7 +18,8 @@ import type { Prisma } from "../generated/prisma/client";
 export interface TaskScopeFields {
   organizationId: string;
   assigneeId: string;
-  createdById: string;
+  /** Null for a payment reminder (the server created it). */
+  createdById: string | null;
   departmentId: string | null;
   isPrivate: boolean;
 }
@@ -81,6 +82,8 @@ export const TASK_ROW_INCLUDE = {
   createdBy: { select: { id: true, name: true } },
   completedBy: { select: { id: true, name: true } },
   cancelledBy: { select: { id: true, name: true } },
+  /** Payment reminders only; shown to a viewer who may see the booking (taskViewOf). */
+  booking: { select: { id: true, number: true } },
 } satisfies Prisma.TaskInclude;
 
 export type TaskRow = Prisma.TaskGetPayload<{ include: typeof TASK_ROW_INCLUDE }>;

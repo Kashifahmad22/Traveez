@@ -26,3 +26,4 @@ export * from "./bookings.js";
 export * from "./payments.js";
 export * from "./schedules.js";
 export * from "./tasks.js";
+export * from "./reminders.js";

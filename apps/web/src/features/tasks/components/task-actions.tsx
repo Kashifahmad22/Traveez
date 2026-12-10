@@ -25,12 +25,16 @@ export function TaskActions({
   onCompleted?: ((done: Task) => void) | undefined;
 }) {
   const [active, setActive] = useState<TaskAllowedAction | undefined>();
-  if (task.allowedActions.length === 0) return null;
+  // Payment reminders are system-managed (D-082): never editable, whatever the server lists.
+  const actions = task.allowedActions.filter(
+    (action) => !(action === "edit" && task.type === "PAYMENT_REMINDER"),
+  );
+  if (actions.length === 0) return null;
 
   const close = () => setActive(undefined);
   return (
     <div className="flex flex-wrap gap-2">
-      {task.allowedActions.map((action) => (
+      {actions.map((action) => (
         <Button
           key={action}
           variant="outline"

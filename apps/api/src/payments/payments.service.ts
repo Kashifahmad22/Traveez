@@ -28,6 +28,7 @@ import { PrismaService, type Tx } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingAccessService } from "../bookings/booking-access.service";
 import { lockBooking } from "../bookings/booking-lock";
+import { ReminderSyncService } from "../reminders/reminder-sync.service";
 import { QuotationPdfRenderer } from "../quotations/quotation-pdf-renderer";
 import { kolkataToday, kolkataYear } from "../quotations/quotation-lock";
 import { toJsonInput } from "../quotations/quotation-json";
@@ -141,6 +142,7 @@ export class PaymentsService {
     @Inject(BookingAccessService) private readonly access: BookingAccessService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(QuotationPdfRenderer) private readonly renderer: QuotationPdfRenderer,
+    @Inject(ReminderSyncService) private readonly reminders: ReminderSyncService,
   ) {}
 
   // ---- reads -------------------------------------------------------------------------------------
@@ -278,6 +280,7 @@ export class PaymentsService {
         entityId: paymentId,
         after: { bookingId: b.id, status: "RECEIVED" } as Prisma.InputJsonObject,
       });
+      await this.reminders.syncBooking(tx, org, b.id, kolkataToday(now));
     });
     return this.paymentById(org, paymentId);
   }
@@ -322,6 +325,7 @@ export class PaymentsService {
         entityId: paymentId,
         after: { bookingId: b.id, status: "FAILED" } as Prisma.InputJsonObject,
       });
+      await this.reminders.syncBooking(tx, org, b.id, kolkataToday(new Date()));
     });
     return this.paymentById(org, paymentId);
   }
@@ -428,6 +432,7 @@ export class PaymentsService {
         method: body.method,
       } as Prisma.InputJsonObject,
     });
+    await this.reminders.syncBooking(tx, org, b.id, kolkataToday(now));
     return { id: row.id, created: true };
   }
 
@@ -517,6 +522,7 @@ export class PaymentsService {
       entityId: paymentId,
       after: { bookingId, kind: body.kind } as Prisma.InputJsonObject,
     });
+    await this.reminders.syncBooking(tx, org, bookingId, kolkataToday(now));
     return { id: paymentId, created: true };
   }
 

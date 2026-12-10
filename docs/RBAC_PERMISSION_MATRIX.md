@@ -69,6 +69,8 @@ Customer payments (D-079): viewing payments, the collection summary and receipts
 
 Follow-up tasks (D-081): `followups.view/create/edit/delete/assign` with record scope over the task's assignee and creator; assigning to someone else or reassigning needs `followups.assign`; private tasks only for creator, assignee and owner.
 
+Payment reminder tasks (D-082): read and handled with `followups.*` like other tasks (assigned to the booking owner, else the organisation owner); they carry no amounts, so no `sensitive.*` key is involved. Reminder timing: `settings.view` / `settings.edit`.
+
 Instalment schedules (D-080): viewing a booking's schedule and the due & overdue list needs `finance.view`; setting or revising a schedule needs `finance.edit`; both with `sensitive.customer_payments` and the booking in the key's record scope. No other role sees schedules or due dates.
 
 ## Test generation

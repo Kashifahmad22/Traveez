@@ -29,6 +29,7 @@ import { PrismaService, type Tx } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingAccessService } from "../bookings/booking-access.service";
 import { lockBooking } from "../bookings/booking-lock";
+import { ReminderSyncService } from "../reminders/reminder-sync.service";
 import { kolkataToday } from "../quotations/quotation-lock";
 import {
   addDays,
@@ -114,6 +115,7 @@ export class SchedulesService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(BookingAccessService) private readonly access: BookingAccessService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ReminderSyncService) private readonly reminders: ReminderSyncService,
   ) {}
 
   // ---- reads -------------------------------------------------------------------------------------
@@ -310,6 +312,7 @@ export class SchedulesService {
         entityId: b.id,
         after: { revision } as Prisma.InputJsonObject,
       });
+      await this.reminders.syncBooking(tx, org, b.id, kolkataToday(new Date()));
     });
     return this.prisma.$transaction((tx) => this.viewOf(tx, p, b.id, kolkataToday(new Date())));
   }

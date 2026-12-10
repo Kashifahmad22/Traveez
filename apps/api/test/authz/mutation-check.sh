@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002/FIN-003 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -369,8 +369,82 @@ add "M76 tasks without a due date sorted first instead of last" \
   '{ dueAt: { sort: "asc", nulls: "first" } },'
 add "M77 private audience dropped from task timeline events (a colleague sees the events of a private task)" \
   src/activity/timeline.service.ts \
-  'privateTo: task?.isPrivate ? [task.createdById, task.assigneeId] : null,' \
+  'privateTo: task?.isPrivate
+        ? [task.createdById, task.assigneeId].filter((x): x is string => x !== null)
+        : null,' \
   'privateTo: null,'
+
+add "M78 PATCH on a payment reminder not refused (the system-managed check is skipped; a reminder can be edited by hand)" \
+  src/tasks/tasks.service.ts \
+  '    if (scoped.type === "PAYMENT_REMINDER") {' \
+  '    if (false && scoped.type === "PAYMENT_REMINDER") {'
+add "M79 reminder assignee taken without the active check (an inactive booking owner keeps the reminder)" \
+  src/reminders/reminder-sync.service.ts \
+  '      owner.user.status === "ACTIVE" &&' \
+  '      true &&'
+add "M80 reminder assignee taken without the followups.view check (a booking owner without followups.view keeps the reminder)" \
+  src/reminders/reminder-sync.service.ts \
+  '      (owner.user.ownedOrganization !== null || owner.permissions.length > 0)' \
+  '      true'
+add "M81 organisation owner fallback removed (the booking owner is always the assignee)" \
+  src/reminders/reminder-sync.service.ts \
+  '    if (
+      owner &&
+      owner.user.status === "ACTIVE" &&
+      (owner.user.ownedOrganization !== null || owner.permissions.length > 0)
+    ) {' \
+  '    if (owner) {'
+add "M82 paid close skipped (a fully paid instalment keeps its open reminder)" \
+  src/reminders/reminder-sync.service.ts \
+  '    const closed = await this.close(tx, organizationId, plan.close);' \
+  '    const closed = await this.close(tx, organizationId, plan.close.filter((c) => c.reason !== "INSTALMENT_PAID"));'
+add "M83 booking link shown to every viewer (no booking visibility check on the task view)" \
+  src/tasks/tasks.service.ts \
+  '        r.bookingId !== null && bookingVisible.has(r.bookingId),' \
+  '        r.bookingId !== null,'
+add "M84 bookingId filter without the booking visibility check (a hidden booking is listed by its tasks)" \
+  src/tasks/tasks.service.ts \
+  '      if (!(await this.bookings.visibleIds(p, [q.bookingId])).has(q.bookingId)) {' \
+  '      if (false) {'
+add "M85 finance reach dropped from booking visibility (finance staff without bookings.view lose the booking link)" \
+  src/bookings/booking-access.service.ts \
+  '      scopeOf(p, "finance.view") !== undefined' \
+  '      false'
+add "M86 payment record skips the reminder sync (a payment that covers an instalment leaves its reminder open)" \
+  src/payments/payments.service.ts \
+  '    await this.reminders.syncBooking(tx, org, b.id, kolkataToday(now));
+    return { id: row.id, created: true };' \
+  '    return { id: row.id, created: true };'
+add "M87 booking cancellation skips the reminder sync (reminders of a cancelled booking stay open)" \
+  src/bookings/bookings.service.ts \
+  '      await this.reminders.syncBooking(tx, p.organizationId, id, kolkataToday(new Date()));' \
+  '      void tx;'
+add "M88 settings save ignores the expected version (a stale save overwrites the offsets)" \
+  src/reminders/reminder-settings.service.ts \
+  '      if (res.count !== 1) throw new VersionConflictException(String(before.version));' \
+  '      if (false && res.count !== 1) throw new VersionConflictException(String(before.version));'
+add "M89 PaymentReminder append-only trigger disabled in the database (a reminder row can be rewritten)" \
+  ../../prisma/migrations/20261213000000_fin3_payment_reminders/migration.sql \
+  '  BEFORE UPDATE OR DELETE ON "PaymentReminder"
+  FOR EACH ROW EXECUTE FUNCTION "payment_reminder_append_only"();' \
+  '  BEFORE UPDATE OR DELETE ON "PaymentReminder"
+  FOR EACH ROW WHEN (false) EXECUTE FUNCTION "payment_reminder_append_only"();'
+add "M90 creator rule dropped from the task CHECK (a non-reminder task may have no creator)" \
+  ../../prisma/migrations/20261213000000_fin3_payment_reminders/migration.sql \
+  '    OR ("type"::text <> '"'"'PAYMENT_REMINDER'"'"' AND "bookingId" IS NULL AND "createdById" IS NOT NULL)' \
+  '    OR ("type"::text <> '"'"'PAYMENT_REMINDER'"'"' AND "bookingId" IS NULL)'
+add "M91 booking link immutability dropped from the task guard (a reminder can be moved to another booking)" \
+  ../../prisma/migrations/20261213000000_fin3_payment_reminders/migration.sql \
+  'OR NEW."bookingId" IS DISTINCT FROM OLD."bookingId"' \
+  'OR false'
+add "M92 reminder task guard disabled in the database (a reminder can name a task that is not a reminder)" \
+  ../../prisma/migrations/20261213000000_fin3_payment_reminders/migration.sql \
+  '  FOR EACH ROW EXECUTE FUNCTION "payment_reminder_task_guard"();' \
+  '  FOR EACH ROW WHEN (false) EXECUTE FUNCTION "payment_reminder_task_guard"();'
+add "M93 reminders due at 00:00 Asia/Kolkata instead of 18:00 (the due instant is wrong)" \
+  src/reminders/reminder-time.ts \
+  'export const REMINDER_DUE_HOUR_IST = "18:00:00";' \
+  'export const REMINDER_DUE_HOUR_IST = "00:00:00";'
 
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
@@ -395,8 +469,8 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
-    pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
+    pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
   restore

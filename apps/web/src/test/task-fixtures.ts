@@ -1,6 +1,7 @@
-import type { Task, TaskStatus } from "@ghar/contracts";
+import { paymentReminderTitle, type Task, type TaskStatus } from "@ghar/contracts";
 import { IDS } from "./fixtures";
 import { uid } from "./admin-fixtures";
+import { BOOKING_NUMBER, BOOKING_ONE } from "./booking-fixtures";
 import { CUSTOMER_ONE } from "./customer-fixtures";
 
 /** Contract-valid CRM-5 records. Ids are RFC 9562 v7 UUIDs, as the schemas require. */
@@ -28,6 +29,7 @@ export function task(overrides: Partial<Task> = {}): Task {
     status: "OPEN",
     customerId: CUSTOMER_ONE,
     enquiryId: null,
+    bookingId: null,
     customer: { id: CUSTOMER_ONE, displayName: "Meera Kapoor" },
     assignee: ME,
     createdBy: ME,
@@ -43,6 +45,27 @@ export function task(overrides: Partial<Task> = {}): Task {
     allowedActions: ["edit", "complete", "cancel", "reassign"],
     ...overrides,
   };
+}
+
+/**
+ * A server-created payment reminder (D-082): linked to a booking and its customer, no creator, not editable.
+ * The title is built by the contract helper, so it carries the instalment label, date and booking number only.
+ */
+export function reminderTask(overrides: Partial<Task> = {}): Task {
+  return task({
+    id: TASK_THREE,
+    type: "PAYMENT_REMINDER",
+    title: paymentReminderTitle("BEFORE_DUE", "Balance", "2026-12-11", BOOKING_NUMBER),
+    details: null,
+    customerId: CUSTOMER_ONE,
+    enquiryId: null,
+    bookingId: BOOKING_ONE,
+    customer: { id: CUSTOMER_ONE, displayName: "Meera Kapoor" },
+    booking: { id: BOOKING_ONE, number: BOOKING_NUMBER },
+    createdBy: null,
+    allowedActions: ["complete", "cancel", "reassign"],
+    ...overrides,
+  });
 }
 
 /** A finished task (DONE or CANCELLED) with no further actions. */

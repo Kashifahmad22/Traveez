@@ -212,6 +212,17 @@ Source: `packages/contracts/src/tasks.ts` (`TASK_ROUTES`, 8 routes). Record scop
 
 Timeline: `task.created`, `task.updated`, `task.completed`, `task.cancelled` (new), `task.reassigned`. Audit: `TASK_CREATED`, `TASK_UPDATED`, `TASK_COMPLETED`, `TASK_CANCELLED`, `TASK_REASSIGNED`.
 
+## FIN-003 payment reminder tasks (D-082)
+
+Source: `packages/contracts/src/reminders.ts` (`REMINDER_ROUTES`, 2 routes) and `tasks.ts` (type `PAYMENT_REMINDER`, `taskSchema.bookingId`/`booking`, nullable `createdBy`, `GET /tasks?bookingId=`).
+
+| Route | Key | Notes |
+|---|---|---|
+| `GET /settings/payment-reminders` | `settings.view` | `paymentReminderSettingsSchema` `{daysBefore 0..30 \| null, daysAfter 1..30 \| null, version, updatedAt}`; defaults 3 / 1 |
+| `PUT /settings/payment-reminders` | `settings.edit` | `{expectedVersion, daysBefore, daysAfter}`; 409 VERSION_CONFLICT. Audit `PAYMENT_REMINDER_SETTINGS_UPDATED` |
+
+Reminder tasks are read and acted on through the CRM-5 task routes (`followups.*` scope over the assignee). `POST /tasks` accepts only FOLLOW_UP and GENERAL; `PATCH` on a reminder returns 422 `task_system_managed`. No amounts appear in a reminder.
+
 ## FIN-002 instalment schedules (D-080)
 
 Source: `packages/contracts/src/schedules.ts` (`SCHEDULE_ROUTES`, 3 routes). Access and errors as FIN-001: `sensitive.customer_payments` (403), booking in the key's record scope (404), 400 schema, 409 VERSION_CONFLICT, 422 `SCHEDULE_BUSINESS_RULE_CODES`.

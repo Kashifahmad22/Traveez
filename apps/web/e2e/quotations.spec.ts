@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import {
   PAYMENT_VIEW_KEY,
   QUOTATION_SALES_FORBIDDEN_KEY,
@@ -40,6 +40,10 @@ import { timeStep } from "./support/totp";
  *  7 (FIN-002) accounts sets an instalment schedule (one instalment past due, one due later): the received money
  *    covers it oldest first, the past one is overdue for its remainder, the due list shows it; a revision
  *    needs a reason and keeps the first revision in the history; sales gets 403 on the schedule
+ *  8 (FIN-003) the overdue advance raised a payment reminder: sales (the booking owner) lacks followups.view, so
+ *    it went to the organisation owner, who sees it under Today, created by the system, with the booking link
+ *    and no amount; it can't be edited; the owner changes the reminder timing on the settings page; accounts
+ *    receives the remainder and the reminder closes itself as paid
  */
 
 test.describe.configure({ mode: "serial" });
@@ -763,4 +767,87 @@ test("7. accounts sets and revises an instalment schedule; overdue money shows i
   await salesPage.goto(`/trips/bookings/${bookingId}`);
   await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
   await expect(salesPage.getByRole("region", { name: "Instalment schedule" })).toHaveCount(0);
+});
+
+test("8. the overdue advance raises a payment reminder for the owner, which closes once it is paid", async () => {
+  test.setTimeout(120_000);
+  interface ReminderTask {
+    id: string;
+    type: string;
+    title: string;
+    status: string;
+    version: number;
+    createdBy: unknown;
+    cancelReason: string | null;
+    booking?: { id: string; number: string };
+  }
+  const schedule = (await (
+    await api(accounts.page as Page, "GET", `/bookings/${bookingId}/schedule`)
+  ).json()) as ScheduleView;
+  // The task list returns OPEN tasks unless another status is asked for.
+  const reminders = async (status: "OPEN" | "CANCELLED" = "OPEN") => {
+    const res = await api(
+      ownerPage,
+      "GET",
+      `/tasks?view=all&type=PAYMENT_REMINDER&status=${status}&bookingId=${bookingId}&pageSize=50`,
+    );
+    expect(res.ok()).toBeTruthy();
+    const text = await res.text();
+    // No amount of any kind leaves the server with a reminder (D-082 (3)).
+    expect(text).not.toMatch(/paise|amount/i);
+    return (JSON.parse(text) as { items: ReminderTask[] }).items;
+  };
+
+  // Advance (due three days ago, part paid) is overdue: one AFTER_DUE reminder; Balance is not yet in its window.
+  const title = `Payment overdue: Advance was due ${istDate(-3)} (${schedule.bookingNumber})`;
+  let items = await reminders();
+  expect(items.map((t) => [t.title, t.status, t.createdBy])).toEqual([[title, "OPEN", null]]);
+  const reminder = items[0] as ReminderTask;
+  expect(reminder.booking).toEqual({ id: bookingId, number: schedule.bookingNumber });
+
+  await ownerPage.goto("/sales/follow-ups");
+  await ownerPage.getByRole("tab", { name: "Today" }).click();
+  const row = ownerPage
+    .getByRole("listitem")
+    .filter({ has: ownerPage.getByRole("heading", { level: 3, name: title }) });
+  await expect(row.getByText("Payment reminder", { exact: true })).toBeVisible();
+  await expect(row.getByText("Created by system")).toBeVisible();
+  await expect(row.getByRole("link", { name: schedule.bookingNumber })).toBeVisible();
+  await expect(row.getByRole("button", { name: /^Edit/ })).toHaveCount(0);
+
+  const patch = await api(ownerPage, "PATCH", `/tasks/${reminder.id}`, {
+    expectedVersion: reminder.version,
+    title: "Renamed",
+  });
+  expect(patch.status()).toBe(422);
+  expect(JSON.stringify(await patch.json())).toContain("task_system_managed");
+
+  // The owner moves the reminder window on the settings page.
+  await ownerPage.goto("/settings/payment-reminders");
+  await ownerPage.getByLabel("Remind before the due date").selectOption("5");
+  await ownerPage.getByRole("button", { name: "Save reminder settings" }).click();
+  await expect
+    .poll(async () => {
+      const res = await api(ownerPage, "GET", "/settings/payment-reminders");
+      return ((await res.json()) as { daysBefore: number | null }).daysBefore;
+    })
+    .toBe(5);
+
+  // Accounts receives the rest of the advance: the reminder closes itself in the same request.
+  const remainder = BigInt(schedule.current?.instalments[0]?.remainingPaise ?? "0");
+  expect(remainder > 0n).toBeTruthy();
+  const paid = await api(accounts.page as Page, "POST", `/bookings/${bookingId}/payments`, {
+    idempotencyKey: randomUUID(),
+    amountPaise: remainder.toString(),
+    method: "UPI",
+    status: "RECEIVED",
+    paidOn: istDate(0),
+    reference: `UTR-REM-${RUN}`,
+  });
+  expect(paid.status()).toBe(201);
+  expect((await reminders("OPEN")).map((t) => t.id)).not.toContain(reminder.id);
+  items = await reminders("CANCELLED");
+  expect(items.map((t) => [t.title, t.status, t.cancelReason])).toEqual([
+    [title, "CANCELLED", "Closed automatically: the instalment is paid"],
+  ]);
 });

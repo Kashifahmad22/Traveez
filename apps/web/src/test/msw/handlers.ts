@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import { makeUser, TEST_CSRF_TOKEN, TEST_OTPAUTH_URL, TEST_SECRET } from "../fixtures";
 import { paymentDefaultHandlers } from "./payment-handlers";
 import { scheduleDefaultHandlers } from "./schedule-handlers";
+import { settingsDefaultHandlers } from "./settings-handlers";
 import { taskDefaultHandlers } from "./task-handlers";
 import { problem } from "./problems";
 
@@ -70,6 +71,7 @@ export function defaultHandlers() {
     ...paymentDefaultHandlers(),
     ...scheduleDefaultHandlers(),
     ...taskDefaultHandlers(),
+    ...settingsDefaultHandlers(),
   ];
 }
 

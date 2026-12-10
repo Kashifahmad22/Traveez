@@ -110,6 +110,34 @@ export class BookingAccessService {
     return { OR: [byEnquiry, await this.listWhere(p, "finance.view")] };
   }
 
+  /**
+   * The subset of `ids` whose booking the caller may see as a link (FIN-003, tasks): bookings.view scope with
+   * the enquiry visible under enquiries.view, or the D-079 finance reach. One query, organisation-bound.
+   */
+  async visibleIds(p: Principal, ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const viaBooking: Prisma.BookingWhereInput = {
+      AND: [
+        await this.listWhere(p, "bookings.view"),
+        { enquiry: { is: await this.enquiries.listWhere(p, "enquiries.view") } },
+      ],
+    };
+    const or: Prisma.BookingWhereInput[] = [viaBooking];
+    if (
+      hasSensitive(p, "sensitive.customer_payments") &&
+      scopeOf(p, "finance.view") !== undefined
+    ) {
+      or.push(await this.listWhere(p, "finance.view"));
+    }
+    const rows = await this.prisma.booking.findMany({
+      where: {
+        AND: [{ organizationId: p.organizationId }, { id: { in: [...ids] } }, { OR: or }],
+      },
+      select: { id: true },
+    });
+    return new Set(rows.map((r) => r.id));
+  }
+
   /** Whether one booking is inside the caller's `key` scope (no row returned; 404 callers check it). */
   async inScope(p: Principal, key: PermissionKey, id: string): Promise<boolean> {
     const row = await this.prisma.booking.findFirst({

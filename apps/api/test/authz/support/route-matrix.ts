@@ -753,6 +753,14 @@ export const ROUTES: readonly RouteSpec[] = [
   }),
   route("GET", "/finance/instalments/due", P("finance.view")),
 
+  // ---- FIN-003-BE: payment reminder settings (D-082). The sample PUT names a version that never matches
+  // (409 VERSION_CONFLICT), so the sample organisation's settings never change.
+  route("GET", "/settings/payment-reminders", P("settings.view")),
+  route("PUT", "/settings/payment-reminders", P("settings.edit"), {
+    okStatus: 409,
+    body: () => ({ expectedVersion: 99, daysBefore: 3, daysAfter: 1 }),
+  }),
+
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
   route("GET", "/tax-rules", P("gst.view")),
   route("POST", "/tax-rules", P("gst.edit"), { body: () => sampleTaxRule() }),

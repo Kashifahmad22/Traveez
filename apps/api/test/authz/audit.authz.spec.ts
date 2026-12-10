@@ -444,6 +444,17 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
         }),
       [{ action: "FINANCIAL_SETTINGS_UPDATED", diff: true }],
     );
+    const reminderSettings = await o().get("/api/v1/settings/payment-reminders");
+    await audited(
+      "PUT /settings/payment-reminders",
+      () =>
+        send(o(), "put", "/api/v1/settings/payment-reminders", {
+          expectedVersion: reminderSettings.body.version,
+          daysBefore: 5,
+          daysAfter: 2,
+        }),
+      [{ action: "PAYMENT_REMINDER_SETTINGS_UPDATED", diff: true }],
+    );
     const preview = await audited(
       "POST /pricing/preview",
       () =>
