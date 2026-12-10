@@ -8,6 +8,7 @@
  * Each entry also carries a valid sample request, so the matrix tests reach the guard and the
  * service-level checks with well-formed input (a 400 from validation would hide an authz bug).
  */
+import { randomUUID } from "node:crypto";
 import type { PermissionKey } from "@ghar/contracts";
 
 export type Guard =
@@ -37,7 +38,8 @@ export type IdKind =
   | "vehicle"
   | "itinerary"
   | "quotation"
-  | "booking";
+  | "booking"
+  | "payment";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -676,6 +678,40 @@ export const ROUTES: readonly RouteSpec[] = [
     okStatus: 409,
     body: () => ({ expectedVersion: 99, to: "CONFIRMED" }),
   }),
+
+  // ---- FIN-001-BE: customer payments (D-079). Every route also needs sensitive.customer_payments (the owner
+  // holds it implicitly, as every sensitive key). The sample payment is RECEIVED.
+  route("GET", "/bookings/:id/payments", P("finance.view"), { idKind: "booking" }),
+  route("POST", "/bookings/:id/payments", P("finance.create"), {
+    idKind: "booking",
+    body: () => ({
+      idempotencyKey: randomUUID(),
+      amountPaise: "100",
+      method: "CASH",
+      status: "RECEIVED",
+      paidOn: "2026-12-01",
+    }),
+  }),
+  route("POST", "/payments/:id/confirm", P("finance.create"), {
+    idKind: "payment",
+    body: () => ({ receivedOn: "2026-12-01" }),
+  }),
+  route("POST", "/payments/:id/fail", P("finance.create"), {
+    idKind: "payment",
+    body: () => ({ reason }),
+  }),
+  route("POST", "/payments/:id/refunds", P("finance.approve"), {
+    idKind: "payment",
+    body: () => ({
+      kind: "REFUND",
+      idempotencyKey: randomUUID(),
+      amountPaise: "100",
+      method: "CASH",
+      returnedOn: "2026-12-01",
+      reason,
+    }),
+  }),
+  route("GET", "/payments/:id/receipt", P("finance.view"), { idKind: "payment" }),
 
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
   route("GET", "/tax-rules", P("gst.view")),

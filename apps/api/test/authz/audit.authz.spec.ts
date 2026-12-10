@@ -7,6 +7,7 @@
  * 2. Every response collected here (mutations + every GET route, as owner and as a fully privileged
  *    non-owner) is scanned recursively for authentication/session secrets, by key and by value.
  */
+import { randomUUID } from "node:crypto";
 import type { Response } from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createEmployee, g, login, PASSWORD } from "../db/support/fixtures";
@@ -1187,6 +1188,107 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(text).not.toContain(phone.slice(1));
     expect(text).not.toContain("Grand total");
     expect(text).not.toContain("Audit cab four");
+  });
+
+  it("FIN-001: payments recorded, confirmed, failed, refunded and reversed, one audit row each, no amounts", async () => {
+    // The fully privileged non-owner: sensitive.customer_payments through its grants (not the owner path).
+    const actor = w.people.SUPER.userId;
+    const bk = w.A.booking;
+    const recorded = (
+      await audited(
+        "POST /bookings/:id/payments",
+        () =>
+          send(SUPER, "post", `/api/v1/bookings/${bk}/payments`, {
+            idempotencyKey: randomUUID(),
+            amountPaise: "100",
+            method: "UPI",
+            status: "RECEIVED",
+            paidOn: "2026-12-01",
+          }),
+        [{ action: "PAYMENT_RECORDED" }],
+        actor,
+      )
+    ).body.id as string;
+    const pendingId = (
+      await audited(
+        "POST /bookings/:id/payments",
+        () =>
+          send(SUPER, "post", `/api/v1/bookings/${bk}/payments`, {
+            idempotencyKey: randomUUID(),
+            amountPaise: "100",
+            method: "CHEQUE",
+            status: "PENDING",
+            paidOn: "2026-12-01",
+            reference: "CHQ-AUDIT",
+          }),
+        [{ action: "PAYMENT_RECORDED" }],
+        actor,
+      )
+    ).body.id as string;
+    await audited(
+      "POST /payments/:id/confirm",
+      () =>
+        send(SUPER, "post", `/api/v1/payments/${pendingId}/confirm`, { receivedOn: "2026-12-01" }),
+      [{ action: "PAYMENT_CONFIRMED", entityId: pendingId }],
+      actor,
+    );
+    const failedId = (
+      await audited(
+        "POST /bookings/:id/payments",
+        () =>
+          send(SUPER, "post", `/api/v1/bookings/${bk}/payments`, {
+            idempotencyKey: randomUUID(),
+            amountPaise: "100",
+            method: "CHEQUE",
+            status: "PENDING",
+            paidOn: "2026-12-01",
+          }),
+        [{ action: "PAYMENT_RECORDED" }],
+        actor,
+      )
+    ).body.id as string;
+    await audited(
+      "POST /payments/:id/fail",
+      () =>
+        send(SUPER, "post", `/api/v1/payments/${failedId}/fail`, {
+          reason: "Audit bounced cheque",
+        }),
+      [{ action: "PAYMENT_FAILED", entityId: failedId }],
+      actor,
+    );
+    await audited(
+      "POST /payments/:id/refunds",
+      () =>
+        send(SUPER, "post", `/api/v1/payments/${w.A.payment}/refunds`, {
+          kind: "REFUND",
+          idempotencyKey: randomUUID(),
+          amountPaise: "50",
+          method: "CASH",
+          returnedOn: "2026-12-01",
+          reason: "Audit partial refund",
+        }),
+      [{ action: "PAYMENT_REFUNDED", entityId: w.A.payment }],
+      actor,
+    );
+    await audited(
+      "POST /payments/:id/refunds",
+      () =>
+        send(SUPER, "post", `/api/v1/payments/${recorded}/refunds`, {
+          kind: "REVERSAL",
+          idempotencyKey: randomUUID(),
+          reason: "Audit reversal of a wrong entry",
+        }),
+      [{ action: "PAYMENT_REVERSED", entityId: recorded }],
+      actor,
+    );
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityType: "CustomerPayment" },
+    });
+    expect(rows.length).toBeGreaterThanOrEqual(6);
+    for (const r of rows) {
+      const text = JSON.stringify(r.after ?? {});
+      expect(text, r.action).not.toMatch(/amount|paise|reason|reference|Audit/i);
+    }
   });
 
   it("covers every unsafe admin route of the matrix", () => {

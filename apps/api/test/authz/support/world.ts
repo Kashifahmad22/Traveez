@@ -15,6 +15,7 @@ import {
   SENSITIVE_PERMISSIONS,
   type SensitivePermission,
 } from "@ghar/contracts";
+import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { createApp } from "../../../src/create-app";
 import { runSeed, type SeedResult } from "../../../src/db/seed";
@@ -85,6 +86,8 @@ export interface OrgRecords {
   supplier: string;
   /** A booking converted by the owner from an approved quotation of its own (BOOK-001-BE). */
   booking: string;
+  /** A RECEIVED payment (with its receipt) on `booking`, written directly with its frozen snapshot (FIN-001-BE). */
+  payment: string;
   /** A HOTEL record created by the owner, through POST /hotels (ENG-1-BE). */
   hotel: string;
   /** A TRANSPORT vehicle created by the owner, through POST /transport/vehicles (ENG-1-BE). */
@@ -407,6 +410,44 @@ async function buildRecords(
   });
   if (bConv.status !== 201)
     throw new Error(`booking conversion failed: ${bConv.status} ${JSON.stringify(bConv.body)}`);
+  // FIN-001-BE: one RECEIVED payment on the sample booking, with its frozen receipt snapshot, so the payment
+  // routes have a real id. Written directly: the snapshot and the sequence are the receipt's own rules.
+  const sampleBooking = await prisma.booking.findUniqueOrThrow({
+    where: { id: bConv.body.id as string },
+    select: { customerId: true, number: true },
+  });
+  const ownerRecorder = await ownerPerson(prisma, s, ownerEmail);
+  const paidOn = new Date("2026-12-01T00:00:00.000Z");
+  const samplePayment = await prisma.customerPayment.create({
+    data: {
+      organizationId: org,
+      bookingId: bConv.body.id as string,
+      customerId: sampleBooking.customerId,
+      idempotencyKey: randomUUID(),
+      status: "RECEIVED",
+      amountPaise: 100n,
+      method: "CASH",
+      paidOn,
+      receivedOn: paidOn,
+      recordedById: ownerRecorder.employeeId,
+      confirmedById: ownerRecorder.employeeId,
+      confirmedAt: new Date(),
+      receiptNumber: "R-2026-0001",
+      receiptSnapshot: {
+        receiptNumber: "R-2026-0001",
+        issuedAt: new Date().toISOString(),
+        organization: { legalName: "Matrix organisation", tradeName: null },
+        customerName: "Matrix customer",
+        bookingNumber: sampleBooking.number,
+        amountPaise: "100",
+        method: "CASH",
+        receivedOn: "2026-12-01",
+        reference: null,
+        recordedByName: "Owner",
+      },
+    },
+  });
+  await prisma.organization.update({ where: { id: org }, data: { lastReceiptSeq: 1 } });
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -440,6 +481,7 @@ async function buildRecords(
     itinerary: itin.body.id as string,
     quotation: quo.body.id as string,
     booking: bConv.body.id as string,
+    payment: samplePayment.id,
     hotelSupplier: hotelSup.body.id as string,
     vendor: vendorSup.body.id as string,
     supplier: otherSup.body.id as string,
