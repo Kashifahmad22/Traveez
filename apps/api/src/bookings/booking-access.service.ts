@@ -1,12 +1,21 @@
 /**
  * Record scope for bookings (BOOK-001-BE, D-078; EMPLOYEE_ACCESS §4). A booking is a scoped record: owner =
  * the quotation's owner, created by = the converting employee, department = the quotation's department,
- * assignees = active BOOKING assignments. Every route also needs the enquiry under enquiries.view.
+ * assignees = active BOOKING assignments. Every route also needs the enquiry under enquiries.view, except
+ * for finance staff (D-079): a caller holding sensitive.customer_payments who has the booking inside
+ * finance.view record scope reaches it without the enquiry, so accounts never needs the enquiry
+ * conversation to record payments.
  * Missing, foreign-organisation and out-of-scope bookings produce the same NotFoundException.
  */
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { scopeRank, type PermissionKey } from "@ghar/contracts";
-import { canAccessRecord, type Principal, scopeOf, scopeWhere } from "../access/access-core";
+import {
+  canAccessRecord,
+  hasSensitive,
+  type Principal,
+  scopeOf,
+  scopeWhere,
+} from "../access/access-core";
 import { AssignmentLookupService } from "../access/assignment-lookup.service";
 import { PrismaService } from "../db/prisma.service";
 import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
@@ -67,10 +76,38 @@ export class BookingAccessService {
       include: BOOKING_INCLUDE,
     });
     if (!row || !(await this.canAccess(p, key, row))) throw new NotFoundException();
-    if (!(await this.enquiries.inScope(p, "enquiries.view", row.enquiryId))) {
+    if (
+      !(await this.financeReaches(p, row)) &&
+      !(await this.enquiries.inScope(p, "enquiries.view", row.enquiryId))
+    ) {
       throw new NotFoundException();
     }
     return row;
+  }
+
+  /** D-079: sensitive.customer_payments plus the booking inside finance.view scope. */
+  async financeReaches(p: Principal, b: BookingScopeFields): Promise<boolean> {
+    return (
+      hasSensitive(p, "sensitive.customer_payments") && (await this.canAccess(p, "finance.view", b))
+    );
+  }
+
+  /**
+   * List filter replacing the enquiry condition: the enquiry visible under enquiries.view, or (D-079) the
+   * booking inside finance.view scope for callers holding sensitive.customer_payments.
+   */
+  async enquiryOrFinanceWhere(
+    p: Principal,
+    enquiryWhere: Prisma.EnquiryWhereInput,
+  ): Promise<Prisma.BookingWhereInput> {
+    const byEnquiry: Prisma.BookingWhereInput = { enquiry: { is: enquiryWhere } };
+    if (
+      !hasSensitive(p, "sensitive.customer_payments") ||
+      scopeOf(p, "finance.view") === undefined
+    ) {
+      return byEnquiry;
+    }
+    return { OR: [byEnquiry, await this.listWhere(p, "finance.view")] };
   }
 
   /** Whether one booking is inside the caller's `key` scope (no row returned; 404 callers check it). */

@@ -65,5 +65,7 @@ Hotel/transport "assigned hotels / vendors" use `ResourceAssignment`; managers g
 
 Bookings (D-078): the Sales Executive converts an accepted quotation into a booking (`bookings.create`, own; owner-approved). Status moves and operational edits need `bookings.edit` (Operations on assigned bookings and the owner by default). Operations sees a booking once it is assigned to them through a BOOKING assignment.
 
+Customer payments (D-079): viewing payments, the collection summary and receipts needs `finance.view`; recording, confirming or failing a payment needs `finance.create`; refunds and reversals need `finance.approve`. Each also needs `sensitive.customer_payments` and record scope over the booking under that finance key (`all` for the Accounts template). Finance staff reach the booking without the enquiry. Sales, operations, hotel and transport templates have no finance key, so they see no payment data; booking and customer views carry none for anyone.
+
 ## Test generation
 `apps/api/test/authz/matrix.spec.ts` (scaffolded in ORC-003 (d), completed in ORC-004) loads the route inventory (route → required key) and the fixture employees from EMPLOYEE_ACCESS §11, and asserts allow or deny for every (fixture, route) pair. A route missing from the inventory fails the test.

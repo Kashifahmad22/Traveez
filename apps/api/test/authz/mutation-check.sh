@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -291,6 +291,24 @@ add "M58 booking status route skips canTransitionBooking (COMPLETED and CANCELLE
   'if (!canTransitionBooking(lock.status, b.to)) {' \
   'if (false) {'
 
+add "M59 sensitive.customer_payments check skipped on recording (any finance.create holder records payments)" \
+  src/payments/payments.service.ts \
+  '    assertSensitive(p);
+    const b = await this.bookingFor(p, "finance.create", bookingId);' \
+  '    const b = await this.bookingFor(p, "finance.create", bookingId);'
+add "M60 overpayment limit skipped (a payment above the outstanding balance is recorded)" \
+  src/payments/payments.service.ts \
+  'if (amount > recordableOf(b.totalPaise, ledgerOf(rows))) {' \
+  'if (false && amount > recordableOf(b.totalPaise, ledgerOf(rows))) {'
+add "M61 PENDING payments ignored by the limit (a pending cheque no longer holds the balance; overpayment possible)" \
+  src/payments/payments.service.ts \
+  'status: r.status as PaymentStatus,' \
+  'status: r.status === "PENDING" ? "FAILED" : (r.status as PaymentStatus),'
+add "M62 booking record scope skipped for payment routes (any finance holder reads any booking ledger)" \
+  src/payments/payments.service.ts \
+  'if (!b || !(await this.access.canAccess(p, key, b))) throw new NotFoundException();' \
+  'if (!b) throw new NotFoundException();'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -314,7 +332,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

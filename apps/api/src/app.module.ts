@@ -8,6 +8,7 @@ import { AccessAdminModule } from "./access-admin/access-admin.module";
 import { AccessReviewModule } from "./access-review/access-review.module";
 import { AssignmentsModule } from "./assignments/assignments.module";
 import { BookingsModule } from "./bookings/bookings.module";
+import { PaymentsModule } from "./payments/payments.module";
 import { AuthModule } from "./auth/auth.module";
 import { CrmModule } from "./crm/crm.module";
 import { CustomersModule } from "./customers/customers.module";
@@ -73,6 +74,7 @@ export class AppModule {
         PricingModule,
         QuotationsModule,
         BookingsModule,
+        PaymentsModule,
       ],
       providers: [
         // The single global guard: session, second factor, CSRF, permission (EMPLOYEE_ACCESS §8).

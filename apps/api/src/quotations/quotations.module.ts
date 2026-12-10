@@ -22,7 +22,7 @@ import { QuotationsService } from "./quotations.service";
     QuotationPdfRenderer,
     QuotationsService,
   ],
-  exports: [QuotationAccessService],
+  exports: [QuotationAccessService, QuotationPdfRenderer],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Nest module, decorated class
 export class QuotationsModule {}

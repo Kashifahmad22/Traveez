@@ -6,6 +6,8 @@ import { LoadingState } from "@/components/states/loading-state";
 import { Badge } from "@/components/ui/badge";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { enquiryPath } from "@/features/itineraries/paths";
+import { canSeePayments } from "@/features/payments/permissions";
+import { PaymentsSection } from "@/features/payments/payments-section";
 import { quotationPath } from "@/features/quotations/paths";
 import { isApiError } from "@/lib/api/errors";
 import { bookingsApi } from "../api/bookings-api";
@@ -131,6 +133,8 @@ function BookingView({ booking }: { booking: BookingDetail }) {
 
       <StatusPanel booking={booking} />
       <OperationalDetails booking={booking} />
+
+      {canSeePayments(user) ? <PaymentsSection bookingId={booking.id} /> : null}
 
       <section aria-labelledby="accepted-heading" className="space-y-4">
         <h2 id="accepted-heading" className="text-lg font-semibold text-foreground">

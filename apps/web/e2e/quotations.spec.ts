@@ -1,11 +1,16 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { QUOTATION_SALES_FORBIDDEN_KEY, QUOTATION_WHATSAPP_ATTACH_NOTICE } from "@ghar/contracts";
+import {
+  PAYMENT_VIEW_KEY,
+  QUOTATION_SALES_FORBIDDEN_KEY,
+  QUOTATION_WHATSAPP_ATTACH_NOTICE,
+} from "@ghar/contracts";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import {
   activate,
   api,
   loadOwnerState,
   signIn,
+  signInAndEnroll,
   signInWithTotp,
   type OwnerState,
 } from "./support/session";
@@ -28,6 +33,10 @@ import { timeStep } from "./support/totp";
  *    booking shows PENDING_CONFIRMATION, the accepted total equals the quotation total, no cost text, and the
  *    quotation no longer offers a second conversion
  *  5 the owner confirms the booking, starts the trip and edits the operational notes; the history shows them
+ *  6 (FIN-001) an accounts employee (finance keys + sensitive.customer_payments, no enquiry access) opens the
+ *    booking, records a received advance and a pending cheque, confirms the cheque, downloads a receipt and
+ *    refunds part of the advance; the summary follows the D-079 formulas; sales gets 403 on the payments
+ *    and its booking view carries no payment field
  */
 
 test.describe.configure({ mode: "serial" });
@@ -61,7 +70,12 @@ const other: Person = {
   email: `e2e-quo-other-${RUN}@example.test`,
   password: randomPassword(),
 };
-const staff = [sales, other];
+const accounts: Person = {
+  name: "E2E Accounts",
+  email: `e2e-quo-accounts-${RUN}@example.test`,
+  password: randomPassword(),
+};
+const staff = [sales, other, accounts];
 
 let owner: OwnerState;
 let ownerStep: number | undefined;
@@ -99,13 +113,14 @@ async function grant(
   page: Page,
   employeeId: string,
   grants: { module: string; action: string; scope: string }[],
+  sensitive: string[] = [],
 ) {
   const current = (await (await api(page, "GET", `/employees/${employeeId}/access`)).json()) as {
     permissionsVersion: number;
   };
   const res = await api(page, "PUT", `/employees/${employeeId}/access`, {
     grants,
-    sensitive: [],
+    sensitive,
     maxDiscountBps: 0,
     expectedPermissionsVersion: current.permissionsVersion,
     reason: "E2E quotation grant",
@@ -197,6 +212,18 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
     { module: "bookings", action: "view", scope: "own" },
     { module: "bookings", action: "create", scope: "all" },
   ]);
+  // Accounts (D-079): bookings and finance across the organisation, customer payments, no enquiry access.
+  await grant(
+    ownerPage,
+    accounts.employeeId as string,
+    [
+      { module: "bookings", action: "view", scope: "all" },
+      { module: "finance", action: "view", scope: "all" },
+      { module: "finance", action: "create", scope: "all" },
+      { module: "finance", action: "approve", scope: "all" },
+    ],
+    ["sensitive.customer_payments"],
+  );
   await grant(ownerPage, other.employeeId as string, [
     { module: "enquiries", action: "view", scope: "own" },
     { module: "quotations", action: "view", scope: "own" },
@@ -485,4 +512,133 @@ test("5. the owner confirms and starts the trip, edits the operational notes, an
   ).toBeVisible();
   await expect(history.getByText("Status changed · Confirmed to In progress")).toBeVisible();
   await expect(history).not.toContainText(notes);
+});
+
+/** Paise string → rupees text for the amount field, e.g. "1234567" → "12345.67" (bigint, no floats). */
+function rupeesText(paise: bigint): string {
+  const r = paise / 100n;
+  const p = paise % 100n;
+  return p === 0n ? r.toString() : `${r}.${p.toString().padStart(2, "0")}`;
+}
+
+interface Summary {
+  totalPaise: string;
+  receivedPaise: string;
+  pendingPaise: string;
+  refundedPaise: string;
+  netReceivedPaise: string;
+  outstandingPaise: string;
+  status: string;
+}
+
+async function summaryOf(page: Page): Promise<Summary> {
+  const res = await api(page, "GET", `/bookings/${bookingId}/payments`);
+  expect(res.status()).toBe(200);
+  return ((await res.json()) as { summary: Summary }).summary;
+}
+
+test("6. accounts records an advance and a cheque, confirms it, downloads a receipt and refunds part", async () => {
+  // Enrolment plus five ledger entries through the UI: longer than the default 30 s.
+  test.setTimeout(120_000);
+  const page = accounts.page as Page;
+  // Holding sensitive.customer_payments requires an authenticator: first sign-in enrols one.
+  await signInAndEnroll(page, accounts.email, accounts.password);
+  await expect(page.getByRole("heading", { name: `Welcome, ${accounts.name}` })).toBeVisible();
+  await page.goto(`/trips/bookings/${bookingId}`);
+  await expect(page.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
+  const section = page.getByRole("region", { name: "Payments" });
+  await expect(section.getByText("Accepted booking amount")).toBeVisible();
+
+  const before = await summaryOf(page);
+  const total = BigInt(before.totalPaise);
+  expect(before).toMatchObject({
+    receivedPaise: "0",
+    outstandingPaise: before.totalPaise,
+    status: "UNPAID",
+  });
+  // Whole rupees, so the amounts type cleanly: an advance of about a quarter and a cheque of about a quarter.
+  const advance = (total / 4n / 100n) * 100n;
+  const cheque = (total / 4n / 100n) * 100n;
+  const refund = (advance / 2n / 100n) * 100n;
+  expect(advance > 0n && refund > 0n).toBeTruthy();
+
+  async function record(
+    amount: bigint,
+    method: string,
+    status: "Received" | "Pending",
+    reference: string,
+  ) {
+    await section.getByRole("button", { name: "Record payment" }).click();
+    const dialog = page.getByRole("dialog", { name: "Record payment" });
+    await dialog.getByLabel("Amount (₹)").fill(rupeesText(amount));
+    await dialog.getByLabel("Method").selectOption(method);
+    await dialog
+      .getByRole("radio", { name: status === "Received" ? "Received" : /Pending/ })
+      .check();
+    await dialog.getByLabel("Reference (optional)").fill(reference);
+    await dialog.getByRole("button", { name: "Review entry" }).click();
+    await dialog.getByRole("button", { name: "Record payment" }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  await record(advance, "UPI", "Received", `UTR-${RUN}`);
+  await expect(section.getByText(/R-\d{4}-\d{4,}/).first()).toBeVisible();
+  await record(cheque, "CHEQUE", "Pending", `CHQ-${RUN}`);
+  let s = await summaryOf(page);
+  expect(s).toMatchObject({
+    receivedPaise: advance.toString(),
+    pendingPaise: cheque.toString(),
+    netReceivedPaise: advance.toString(),
+    outstandingPaise: (total - advance).toString(),
+    status: "PARTIALLY_PAID",
+  });
+
+  // The cheque clears: it is counted from now on and gets its own receipt number.
+  await section.getByRole("button", { name: "Confirm received" }).click();
+  const confirm = page.getByRole("dialog", { name: "Confirm payment received" });
+  await confirm.getByRole("button", { name: /^Review/ }).click();
+  await confirm.getByRole("button", { name: "Confirm received" }).click();
+  await expect(confirm).toBeHidden();
+  s = await summaryOf(page);
+  expect(s).toMatchObject({
+    receivedPaise: (advance + cheque).toString(),
+    pendingPaise: "0",
+    outstandingPaise: (total - advance - cheque).toString(),
+  });
+
+  // The receipt of the first payment downloads as a PDF named after its receipt number.
+  const downloadPromise = page.waitForEvent("download");
+  await section.getByRole("button", { name: "Download receipt" }).first().click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^receipt-R-\d{4}-\d{4,}\.pdf$/);
+
+  // A partial refund of the advance, with a reason: net received and the outstanding balance follow.
+  await section.getByRole("button", { name: "Refund / reverse" }).first().click();
+  const ret = page.getByRole("dialog", { name: "Refund or reverse payment" });
+  await ret.getByRole("radio", { name: /Refund money to the customer/ }).check();
+  await ret.getByLabel("Amount to refund (₹)").fill(rupeesText(refund));
+  await ret.getByLabel("Method").selectOption("BANK_TRANSFER");
+  await ret.getByLabel("Reason").fill("Customer dropped one excursion");
+  await ret.getByRole("button", { name: "Review" }).click();
+  await ret.getByRole("button", { name: "Confirm refund" }).click();
+  await expect(ret).toBeHidden();
+  s = await summaryOf(page);
+  expect(s).toMatchObject({
+    refundedPaise: refund.toString(),
+    netReceivedPaise: (advance + cheque - refund).toString(),
+    outstandingPaise: (total - advance - cheque + refund).toString(),
+    status: "PARTIALLY_PAID",
+  });
+  await expect(section.getByText("Customer dropped one excursion")).toBeVisible();
+
+  // Sales sees the booking but no payment: 403 on the ledger, and no payment key in its booking view.
+  const salesPage = sales.page as Page;
+  expect((await api(salesPage, "GET", `/bookings/${bookingId}/payments`)).status()).toBe(403);
+  const salesBooking = (await (
+    await api(salesPage, "GET", `/bookings/${bookingId}`)
+  ).json()) as unknown;
+  expect(keysOf(salesBooking).filter((k) => PAYMENT_VIEW_KEY.test(k))).toEqual([]);
+  await salesPage.goto(`/trips/bookings/${bookingId}`);
+  await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
+  await expect(salesPage.getByRole("region", { name: "Payments" })).toHaveCount(0);
 });

@@ -134,6 +134,8 @@ model Organization {
   lastQuotationSeq  Int               @default(0)
   /// Highest booking sequence ever given out (BOOK-001, D-078); allocated under the row lock, never reused.
   lastBookingSeq    Int               @default(0)
+  /// Highest receipt sequence ever given out (FIN-001, D-079); allocated under the row lock, never reused.
+  lastReceiptSeq    Int               @default(0)
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
 
@@ -181,6 +183,8 @@ model Organization {
   quotationShares      QuotationShare[]
   bookings             Booking[]
   bookingEvents        BookingEvent[]
+  customerPayments       CustomerPayment[]
+  customerPaymentReturns CustomerPaymentReturn[]
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +383,10 @@ model Employee {
   bookingsCreated              Booking[]                     @relation("BookingCreatedBy")
   bookingsAcceptanceRecorded   Booking[]                     @relation("BookingAcceptanceRecordedBy")
   bookingEventsActed           BookingEvent[]                @relation("BookingEventActor")
+  paymentsRecorded             CustomerPayment[]             @relation("PaymentRecordedBy")
+  paymentsConfirmed            CustomerPayment[]             @relation("PaymentConfirmedBy")
+  paymentsFailed               CustomerPayment[]             @relation("PaymentFailedBy")
+  paymentReturnsRecorded       CustomerPaymentReturn[]       @relation("PaymentReturnRecordedBy")
 }
 
 /// Department membership; the primary department also has a row (isPrimary = true).
@@ -774,6 +782,7 @@ model Customer {
   @@index([organizationId, updatedAt(sort: Desc)])
   @@index([displayName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Customer_displayName_trgm_idx")
   bookings       Booking[]
+  customerPayments CustomerPayment[]
 }
 
 /// Every number of a customer (one primary, up to 5 alternates). The deduplication key (D-061):
@@ -1753,6 +1762,8 @@ model Booking {
   acceptanceRecordedBy Employee                 @relation("BookingAcceptanceRecordedBy", fields: [acceptanceRecordedById, organizationId], references: [id, organizationId], onDelete: Restrict)
   department           Department?              @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   events               BookingEvent[]
+  payments             CustomerPayment[]
+  paymentReturns       CustomerPaymentReturn[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, number])
@@ -1783,4 +1794,103 @@ model BookingEvent {
 
   @@unique([id, organizationId])
   @@index([organizationId, bookingId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Customer payments (FIN-001, D-079). Ledger rows: a payment is money the customer paid; a return is money
+// given back (REFUND, partial or full) or a whole-payment REVERSAL. Both are append-only (triggers); a
+// payment changes only once, PENDING → RECEIVED or PENDING → FAILED. Formulas: docs/DATABASE_DESIGN.md §7.
+// ---------------------------------------------------------------------------
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  UPI
+  CARD
+  CHEQUE
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  RECEIVED
+  FAILED
+}
+
+enum PaymentReturnKind {
+  REFUND
+  REVERSAL
+}
+
+/// One customer payment on a booking. Guarded by triggers (migration 20261210000000_fin1_customer_payments):
+/// no DELETE or TRUNCATE; amount, method, dates, references never change; only PENDING → RECEIVED/FAILED.
+model CustomerPayment {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  organizationId  String        @db.Uuid
+  bookingId       String        @db.Uuid
+  customerId      String        @db.Uuid
+  /// Client-generated per submit attempt; unique per organisation (a retry replays the same row).
+  idempotencyKey  String        @db.Uuid
+  status          PaymentStatus
+  /// Integer paise, > 0 (CHECK).
+  amountPaise     BigInt
+  method          PaymentMethod
+  paidOn          DateTime      @db.Date
+  /// RECEIVED only: the day the money arrived (equals paidOn unless confirmed later).
+  receivedOn      DateTime?     @db.Date
+  reference       String?
+  note            String?
+  recordedById    String        @db.Uuid
+  recordedAt      DateTime      @default(now()) @db.Timestamptz(3)
+  confirmedById   String?       @db.Uuid
+  confirmedAt     DateTime?     @db.Timestamptz(3)
+  failedById      String?       @db.Uuid
+  failedAt        DateTime?     @db.Timestamptz(3)
+  failureReason   String?
+  /// `R-<year>-<seq>`, gapless per organisation; set iff RECEIVED (CHECK).
+  receiptNumber   String?
+  /// Frozen at the moment the receipt number is given; the receipt PDF is rendered from it only.
+  receiptSnapshot Json?
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  booking      Booking                 @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  customer     Customer                @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  recordedBy   Employee                @relation("PaymentRecordedBy", fields: [recordedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  confirmedBy  Employee?               @relation("PaymentConfirmedBy", fields: [confirmedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  failedBy     Employee?               @relation("PaymentFailedBy", fields: [failedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  returns      CustomerPaymentReturn[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, idempotencyKey])
+  @@unique([organizationId, receiptNumber])
+  @@index([organizationId, bookingId, recordedAt])
+}
+
+/// A refund or reversal of one RECEIVED payment. Append-only (triggers). Σ returns never exceed the payment.
+model CustomerPaymentReturn {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @db.Uuid
+  paymentId      String            @db.Uuid
+  bookingId      String            @db.Uuid
+  idempotencyKey String            @db.Uuid
+  kind           PaymentReturnKind
+  /// Integer paise, > 0 (CHECK). REVERSAL: the whole payment amount.
+  amountPaise    BigInt
+  /// REFUND only.
+  method         PaymentMethod?
+  /// REFUND only: the day the money went back.
+  returnedOn     DateTime?         @db.Date
+  reference      String?
+  reason         String
+  recordedById   String            @db.Uuid
+  recordedAt     DateTime          @default(now()) @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  payment      CustomerPayment @relation(fields: [paymentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  booking      Booking         @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  recordedBy   Employee        @relation("PaymentReturnRecordedBy", fields: [recordedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, paymentId, recordedAt])
 }

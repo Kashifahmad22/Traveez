@@ -179,6 +179,22 @@ Errors: 400 schema; 403 missing key; 404 scope; 409 stale `expectedVersion`; 422
 
 Audiences (deny-by-default): summary and detail are discriminated unions on `audience`. `COMMERCIAL` when the caller can see the booking's quotation under `quotations.view` record scope: adds `totalPaise`, `accepted.pricing`, `accepted.paymentTermsText`. `OPERATIONAL` otherwise (e.g. hotel or transport managers assigned to the booking): those keys are absent (not null); itinerary, dates, travellers, inclusions/exclusions, acceptance and operational fields remain. Rate or cost keys never unlock the commercial view.
 
+
+## FIN-001 customer payments (D-079)
+
+Source: `packages/contracts/src/payments.ts` (`PAYMENT_ROUTES`, 6 routes). Every route also needs `sensitive.customer_payments` (403) and the booking inside the route key's record scope (404 for missing, foreign or out-of-scope; no enquiry check). Amounts are paise strings; the server computes every total.
+
+| Route | Key | Notes |
+|---|---|---|
+| `GET /bookings/:id/payments` | `finance.view` | `bookingPaymentsSchema`: `summary` (total, received, pending, refunded, reversed, netReceived, outstanding, status), payments oldest first with their refunds/reversals, `canRecord`, `canReturn` |
+| `POST /bookings/:id/payments` | `finance.create` | `{idempotencyKey, amountPaise, method, status: RECEIVED\|PENDING, paidOn, reference?, note?}` → 201 `paymentSchema` (200 on idempotent replay). 422 `booking_cancelled`, `exceeds_outstanding`, `date_in_future`, `idempotency_key_reused` |
+| `POST /payments/:id/confirm` | `finance.create` | `{receivedOn}`; PENDING → RECEIVED, receipt number + frozen snapshot. 422 `payment_not_pending`, `date_in_future` |
+| `POST /payments/:id/fail` | `finance.create` | `{reason}`; PENDING → FAILED. 422 `payment_not_pending` |
+| `POST /payments/:id/refunds` | `finance.approve` | `{kind: REFUND, idempotencyKey, amountPaise, method, returnedOn, reference?, reason}` or `{kind: REVERSAL, idempotencyKey, reason}` → 201 `paymentSchema`. 422 `payment_not_received`, `exceeds_refundable`, `reversal_after_refund`, `date_in_future`, `idempotency_key_reused` |
+| `GET /payments/:id/receipt` | `finance.view` | `application/pdf` from the frozen receipt snapshot; RECEIVED only (422 `payment_not_received`). A payment receipt, not a tax invoice; no GSTIN or address |
+
+Formulas and status: D-079 (2). Errors: 400 schema; 403 missing key; 404 scope; 422 `PAYMENT_BUSINESS_RULE_CODES`. Audit: `PAYMENT_RECORDED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REVERSED`; reads `PAYMENTS_VIEWED` (ledger) and `PAYMENT_RECEIPT_DOWNLOADED`. No booking or customer view carries a payment field (`PAYMENT_VIEW_KEY` leak guard). The earlier Phase 5 sketch above (`/bookings/{id}/schedule`, refund requests, adjustments, invoices) is not built.
+
 ## QUO-002 quotation PDF and manual WhatsApp sharing (contracts 0.15.0, D-077)
 
 Source: `packages/contracts/src/quotations.ts` (5 more `QUOTATION_ROUTES`, 16 in total). Same scope rules as QUO-001 (404 for missing, foreign or out-of-scope).
