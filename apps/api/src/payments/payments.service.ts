@@ -145,17 +145,41 @@ export class PaymentsService {
 
   // ---- reads -------------------------------------------------------------------------------------
 
-  async listForBooking(p: Principal, bookingId: string): Promise<BookingPayments> {
+  /** The ledger and summary of one booking. A sensitive read: audited as PAYMENTS_VIEWED (booking). */
+  async listForBooking(p: Principal, bookingId: string, meta: CrmMeta): Promise<BookingPayments> {
     assertSensitive(p);
     const b = await this.bookingFor(p, "finance.view", bookingId);
-    const rows = await this.ledger(this.prisma, p.organizationId, b.id);
+    const rows = await this.prisma.$transaction(async (tx) => {
+      await this.auditRead(tx, p, meta, "PAYMENTS_VIEWED", "Booking", b.id);
+      return this.ledger(tx, p.organizationId, b.id);
+    });
     return bookingPaymentsOf(b, rows, await this.rights(p, b));
+  }
+
+  private async auditRead(
+    tx: Tx,
+    p: Principal,
+    meta: CrmMeta,
+    action: "PAYMENTS_VIEWED" | "PAYMENT_RECEIPT_DOWNLOADED",
+    entityType: "Booking" | "CustomerPayment",
+    entityId: string,
+  ): Promise<void> {
+    await this.audit.record(tx, {
+      organizationId: p.organizationId,
+      actorUserId: p.userId,
+      actorIp: meta.ip,
+      requestId: meta.requestId,
+      action,
+      entityType,
+      entityId,
+    });
   }
 
   /** The receipt PDF, rendered from the frozen snapshot only. RECEIVED payments only (422 otherwise). */
   async receiptPdf(
     p: Principal,
     paymentId: string,
+    meta: CrmMeta,
   ): Promise<{ content: Buffer; filename: string }> {
     assertSensitive(p);
     const pay = await this.prisma.customerPayment.findFirst({
@@ -173,6 +197,10 @@ export class PaymentsService {
       headerTemplate: RECEIPT_HEADER_TEMPLATE,
       footerTemplate: receiptFooter(snapshot),
     });
+    // Audited once the PDF exists (a failed render is not a download).
+    await this.prisma.$transaction((tx) =>
+      this.auditRead(tx, p, meta, "PAYMENT_RECEIPT_DOWNLOADED", "CustomerPayment", paymentId),
+    );
     return { content, filename: receiptFileName(snapshot.receiptNumber) };
   }
 

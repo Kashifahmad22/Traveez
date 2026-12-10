@@ -193,7 +193,7 @@ Source: `packages/contracts/src/payments.ts` (`PAYMENT_ROUTES`, 6 routes). Every
 | `POST /payments/:id/refunds` | `finance.approve` | `{kind: REFUND, idempotencyKey, amountPaise, method, returnedOn, reference?, reason}` or `{kind: REVERSAL, idempotencyKey, reason}` → 201 `paymentSchema`. 422 `payment_not_received`, `exceeds_refundable`, `reversal_after_refund`, `date_in_future`, `idempotency_key_reused` |
 | `GET /payments/:id/receipt` | `finance.view` | `application/pdf` from the frozen receipt snapshot; RECEIVED only (422 `payment_not_received`). A payment receipt, not a tax invoice; no GSTIN or address |
 
-Formulas and status: D-079 (2). Errors: 400 schema; 403 missing key; 404 scope; 422 `PAYMENT_BUSINESS_RULE_CODES`. Audit: `PAYMENT_RECORDED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REVERSED`. No booking or customer view carries a payment field (`PAYMENT_VIEW_KEY` leak guard). The earlier Phase 5 sketch above (`/bookings/{id}/schedule`, refund requests, adjustments, invoices) is not built.
+Formulas and status: D-079 (2). Errors: 400 schema; 403 missing key; 404 scope; 422 `PAYMENT_BUSINESS_RULE_CODES`. Audit: `PAYMENT_RECORDED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REVERSED`; reads `PAYMENTS_VIEWED` (ledger) and `PAYMENT_RECEIPT_DOWNLOADED`. No booking or customer view carries a payment field (`PAYMENT_VIEW_KEY` leak guard). The earlier Phase 5 sketch above (`/bookings/{id}/schedule`, refund requests, adjustments, invoices) is not built.
 
 ## QUO-002 quotation PDF and manual WhatsApp sharing (contracts 0.15.0, D-077)
 

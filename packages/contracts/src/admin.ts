@@ -389,6 +389,9 @@ export const AUDIT_ACTIONS = {
   PAYMENT_FAILED: { category: "finance", module: "finance" },
   PAYMENT_REFUNDED: { category: "finance", module: "finance" },
   PAYMENT_REVERSED: { category: "finance", module: "finance" },
+  // Sensitive reads (EMPLOYEE_ACCESS §8): the ledger of a booking (entity = booking) and a receipt (payment)
+  PAYMENTS_VIEWED: { category: "finance", module: "finance" },
+  PAYMENT_RECEIPT_DOWNLOADED: { category: "finance", module: "finance" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

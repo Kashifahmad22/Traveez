@@ -1232,6 +1232,19 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
       [{ action: "PAYMENT_CONFIRMED", entityId: pendingId }],
       actor,
     );
+    // Sensitive reads (EMPLOYEE_ACCESS §8, D-079): the ledger and each receipt download are audited.
+    await audited(
+      "GET /bookings/:id/payments",
+      () => send(SUPER, "get", `/api/v1/bookings/${bk}/payments`),
+      [{ action: "PAYMENTS_VIEWED", entityId: bk }],
+      actor,
+    );
+    await audited(
+      "GET /payments/:id/receipt",
+      () => send(SUPER, "get", `/api/v1/payments/${pendingId}/receipt`),
+      [{ action: "PAYMENT_RECEIPT_DOWNLOADED", entityId: pendingId }],
+      actor,
+    );
     const failedId = (
       await audited(
         "POST /bookings/:id/payments",

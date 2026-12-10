@@ -49,7 +49,8 @@
  * Concurrent requests on one booking are serialised by the booking row lock.
  *
  * Audit (same transaction; ids and codes only): PAYMENT_RECORDED, PAYMENT_CONFIRMED, PAYMENT_FAILED,
- * PAYMENT_REFUNDED, PAYMENT_REVERSED. Booking and customer views carry no payment field at all.
+ * PAYMENT_REFUNDED, PAYMENT_REVERSED; sensitive reads PAYMENTS_VIEWED (ledger) and PAYMENT_RECEIPT_DOWNLOADED.
+ * Booking and customer views carry no payment field at all.
  */
 import { z } from "zod";
 import { bookingNumberSchema, bookingStatusSchema } from "./booking-status.js";

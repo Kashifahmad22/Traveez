@@ -42,8 +42,14 @@ export class PaymentsController {
 
   @Get("bookings/:id/payments")
   @Requires("finance.view")
-  async listForBooking(@Auth() a: RequestAuth, @Param("id", uuidParam) id: string) {
-    return bookingPaymentsSchema.parse(await this.svc.listForBooking(a.principal, id));
+  async listForBooking(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Req() req: Request,
+  ) {
+    return bookingPaymentsSchema.parse(
+      await this.svc.listForBooking(a.principal, id, requestMeta(req)),
+    );
   }
 
   /** 201 when created; 200 when the same idempotency key and body replay an existing payment. */
@@ -106,9 +112,10 @@ export class PaymentsController {
   async receipt(
     @Auth() a: RequestAuth,
     @Param("id", uuidParam) id: string,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const file = await this.svc.receiptPdf(a.principal, id);
+    const file = await this.svc.receiptPdf(a.principal, id, requestMeta(req));
     res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     return new StreamableFile(file.content, {
       type: "application/pdf",
