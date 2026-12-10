@@ -13,12 +13,14 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { customersApi } from "../api/customers-api";
 import { customerKeys } from "../query-keys";
 import { LIFECYCLE_LABELS, SORT_LABELS, TYPE_LABELS } from "../labels";
+import { ExportCsvButton } from "../exports/export-csv-button";
 import { CustomerCards, CustomerTable } from "./customer-results";
 import {
   CUSTOMER_PAGE_SIZE,
   CUSTOMER_SEARCH_DEBOUNCE_MS,
   hasActiveCustomerFilters,
   parseCustomerFilters,
+  toCustomerExportQuery,
   toCustomerListQuery,
   withCustomerFilters,
 } from "./customer-filters";
@@ -40,6 +42,7 @@ export function CustomerListPage() {
   const query = toCustomerListQuery(filters);
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const canCreate = hasPermission(user, permissionKey("customers", "create"));
+  const canExport = hasPermission(user, permissionKey("customers", "export"));
   const [searchText, setSearchText] = useState(filters.q);
 
   const list = useQuery({
@@ -136,11 +139,16 @@ export function CustomerListPage() {
         <h1 id="customers-heading" className="text-2xl font-semibold text-foreground">
           Customers
         </h1>
-        {canCreate ? (
-          <Button asChild>
-            <Link to="/sales/customers/new">New customer</Link>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {canExport ? (
+            <ExportCsvButton run={() => customersApi.exportCsv(toCustomerExportQuery(filters))} />
+          ) : null}
+          {canCreate ? (
+            <Button asChild>
+              <Link to="/sales/customers/new">New customer</Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <form

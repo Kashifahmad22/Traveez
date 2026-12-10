@@ -11,6 +11,8 @@ export const enquiryKeys = {
   timeline: (enquiryId: string, version: number) =>
     ["enquiries", "timeline", enquiryId, version] as const,
   notesPrefix: (enquiryId: string) => ["enquiries", "notes", enquiryId] as const,
+  /** Assignment history of one enquiry (CRM-6). */
+  history: (enquiryId: string) => ["enquiries", "history", enquiryId] as const,
   transferCandidates: (enquiryId: string, q: string) =>
     ["enquiries", "candidates", "transfer", enquiryId, q] as const,
   ownerCandidates: (q: string) => ["enquiries", "candidates", "owner", q] as const,

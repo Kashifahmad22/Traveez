@@ -1,6 +1,7 @@
 import { CSRF_HEADER_NAME } from "@ghar/contracts";
 import { http, HttpResponse } from "msw";
 import { makeUser, TEST_CSRF_TOKEN, TEST_OTPAUTH_URL, TEST_SECRET } from "../fixtures";
+import { crmManagementDefaultHandlers } from "./crm-management-handlers";
 import { paymentDefaultHandlers } from "./payment-handlers";
 import { scheduleDefaultHandlers } from "./schedule-handlers";
 import { settingsDefaultHandlers } from "./settings-handlers";
@@ -68,6 +69,7 @@ export function defaultHandlers() {
     http.get(`${API}/dashboard/summary`, () =>
       HttpResponse.json({ generatedAt: "2026-12-06T08:00:00.000Z" }),
     ),
+    ...crmManagementDefaultHandlers(),
     ...paymentDefaultHandlers(),
     ...scheduleDefaultHandlers(),
     ...taskDefaultHandlers(),

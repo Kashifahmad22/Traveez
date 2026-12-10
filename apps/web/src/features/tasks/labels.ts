@@ -42,6 +42,14 @@ export function tabQuery(tab: TaskTab): Pick<TaskListQuery, "view" | "due"> {
   }
 }
 
+/**
+ * The due tab named by ?due= (the dashboard's follow-up figures link here). Only today and overdue are
+ * accepted; anything else opens the default tab, Today.
+ */
+export function dueTabFromParam(raw: string | null): TaskTab {
+  return raw === "overdue" ? "overdue" : "today";
+}
+
 /** Due tabs only narrow open tasks (the server's rule), so the page says so when another status is shown. */
 export function isDueTab(tab: TaskTab): boolean {
   return tab === "today" || tab === "overdue" || tab === "upcoming" || tab === "none";

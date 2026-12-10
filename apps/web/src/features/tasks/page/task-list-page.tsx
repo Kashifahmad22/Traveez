@@ -1,5 +1,6 @@
 import type { Task, TaskStatus } from "@ghar/contracts";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
@@ -7,7 +8,7 @@ import { CreateTaskDialog } from "../dialogs/create-task-dialog";
 import { FollowUpAfterComplete } from "../components/follow-up-after-complete";
 import { TaskListView, type TaskListBase } from "../components/task-list-view";
 import { TaskStatusFilter } from "../components/task-status-filter";
-import { isDueTab, TASK_TABS, tabQuery, type TaskTab } from "../labels";
+import { dueTabFromParam, isDueTab, TASK_TABS, tabQuery, type TaskTab } from "../labels";
 import { taskPermissions } from "../permissions";
 
 const EMPTY_MESSAGES: Record<TaskTab, string> = {
@@ -26,7 +27,8 @@ const EMPTY_MESSAGES: Record<TaskTab, string> = {
 export function TaskListPage() {
   const user = useAuthenticatedUser();
   const perms = taskPermissions(user);
-  const [tab, setTab] = useState<TaskTab>("today");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<TaskTab>(() => dueTabFromParam(params.get("due")));
   const [status, setStatus] = useState<TaskStatus>("OPEN");
   const [creating, setCreating] = useState(false);
   const [finished, setFinished] = useState<Task | undefined>();

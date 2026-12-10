@@ -7,6 +7,8 @@ export const adminKeys = {
   employee: (employeeId: string) => ["admin", "employee", employeeId] as const,
   activation: (employeeId: string) => ["admin", "activation", employeeId] as const,
   access: (employeeId: string) => ["admin", "access", employeeId] as const,
+  /** CRM handover preview for one employee (CRM-6). */
+  crmHandover: (employeeId: string) => ["admin", "crm-handover", employeeId] as const,
   templates: ["admin", "templates"] as const,
   template: (templateId: string) => ["admin", "template", templateId] as const,
   departments: (includeArchived: boolean) => ["admin", "departments", includeArchived] as const,

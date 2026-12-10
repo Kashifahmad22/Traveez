@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { enquiryDetail, enquiryPage } from "../enquiry-fixtures";
 import { cursorPage } from "../crm-fixtures";
+import { csvResponseInit, enquiryCsv } from "../crm-management-fixtures";
 import { customerPage, ownerCandidate } from "../customer-fixtures";
 import { API } from "./customer-handlers";
 import { itineraryDefaultHandlers } from "./itinerary-handlers";
@@ -13,6 +14,11 @@ import { itineraryDefaultHandlers } from "./itinerary-handlers";
 export function enquiryDefaultHandlers() {
   return [
     http.get(`${API}/enquiries`, () => HttpResponse.json(enquiryPage([]))),
+    // CRM-6 export: must precede `:enquiryId` below, which would otherwise match `/enquiries/export`.
+    http.get(
+      `${API}/enquiries/export`,
+      () => new HttpResponse(enquiryCsv(), csvResponseInit("enquiries-2026-12-10.csv")),
+    ),
     http.get(`${API}/enquiries/owner-candidates`, () =>
       HttpResponse.json(customerPage([ownerCandidate()])),
     ),

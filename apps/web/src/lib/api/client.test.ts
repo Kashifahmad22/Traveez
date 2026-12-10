@@ -203,3 +203,53 @@ describe("api client getBlob", () => {
     expect(onAuthFailure).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("api client getFile", () => {
+  const csv = "customerId,displayName\r\n";
+
+  it("returns the body and the filename the server chose", async () => {
+    const { client, calls } = harness([
+      new Response(csv, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="customers-2026-12-10.csv"',
+        },
+      }),
+    ]);
+    const file = await client.getFile("/customers/export?includeArchived=false", {
+      expectedType: "text/csv",
+    });
+    expect(file.filename).toBe("customers-2026-12-10.csv");
+    expect(await file.blob.text()).toBe(csv);
+    expect(calls[0]?.url).toBe("/api/v1/customers/export?includeArchived=false");
+    expect(calls[0]?.init.cache).toBe("no-store");
+    expect(headers(calls[0])[CSRF_HEADER_NAME]).toBeUndefined();
+    expect(headers(calls[0]).Accept).toBe("text/csv");
+  });
+
+  it("refuses a response without a safe filename rather than inventing one", async () => {
+    const { client } = harness([
+      new Response(csv, { status: 200, headers: { "Content-Type": "text/csv" } }),
+    ]);
+    await expect(
+      client.getFile("/customers/export", { expectedType: "text/csv" }),
+    ).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  it("maps a 422 problem (export_too_large) to an ApiError with its field errors", async () => {
+    const { client } = harness([
+      problem(422, "BUSINESS_RULE_VIOLATION", {
+        fieldErrors: [{ path: "", code: "export_too_large", message: "Narrow the filters." }],
+      }),
+    ]);
+    await expect(
+      client.getFile("/enquiries/export", { expectedType: "text/csv" }),
+    ).rejects.toMatchObject({
+      status: 422,
+      fieldErrors: [expect.objectContaining({ code: "export_too_large" })],
+    });
+  });
+});

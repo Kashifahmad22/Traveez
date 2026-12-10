@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { idSchema } from "@ghar/contracts";
+import { hasPermission, idSchema, permissionKey } from "@ghar/contracts";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { ApiErrorView } from "@/components/states/api-error-view";
 import { LoadingState } from "@/components/states/loading-state";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { Badge } from "@/components/ui/badge";
+import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { customersApi } from "../api/customers-api";
 import { customerKeys } from "../query-keys";
+import { AssignmentHistorySection } from "../history/assignment-history-section";
 import { LIFECYCLE_LABELS, TYPE_LABELS } from "../labels";
 import { CustomerCrmSections } from "../crm/customer-crm-sections";
 import { CustomerEditForm } from "./customer-edit-form";
@@ -25,6 +27,8 @@ export function CustomerDetailPage() {
   const { customerId = "" } = useParams();
   const validId = idSchema.safeParse(customerId).success;
   const [editing, setEditing] = useState(false);
+  const user = useAuthenticatedUser();
+  const canViewHistory = hasPermission(user, permissionKey("customers", "view"));
   const detail = useQuery({
     queryKey: customerKeys.detail(customerId),
     queryFn: ({ signal }) => customersApi.get(customerId, signal),
@@ -71,6 +75,13 @@ export function CustomerDetailPage() {
       <CustomerEnquiriesSection customerId={customer.id} />
       <CustomerCrmSections customerId={customer.id} />
       <TaskPanel link={{ customerId: customer.id }} sectionId="customer-tasks" />
+      {canViewHistory ? (
+        <AssignmentHistorySection
+          headingId="customer-history-heading"
+          queryKey={customerKeys.history(customer.id)}
+          load={(signal) => customersApi.assignmentHistory(customer.id, signal)}
+        />
+      ) : null}
       <CustomerTimeline customerId={customer.id} version={customer.version} />
     </section>
   );

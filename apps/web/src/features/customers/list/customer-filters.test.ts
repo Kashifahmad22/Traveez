@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   hasActiveCustomerFilters,
   parseCustomerFilters,
+  toCustomerExportQuery,
   toCustomerListQuery,
   withCustomerFilters,
 } from "./customer-filters";
@@ -64,5 +65,31 @@ describe("customer list filters", () => {
     expect(hasActiveCustomerFilters(parseCustomerFilters(new URLSearchParams("archived=1")))).toBe(
       true,
     );
+  });
+});
+
+describe("customer export query (CRM-6)", () => {
+  it("keeps the list filters and drops page, page size and sort", () => {
+    const filters = parseCustomerFilters(
+      new URLSearchParams(
+        "q=riya&type=CORPORATE&lifecycle=ACTIVE&archived=1&page=4&sort=displayName",
+      ),
+    );
+    const query = toCustomerExportQuery(filters);
+    expect(query).toEqual({
+      q: "riya",
+      type: "CORPORATE",
+      lifecycle: "ACTIVE",
+      includeArchived: true,
+    });
+    expect(query).not.toHaveProperty("page");
+    expect(query).not.toHaveProperty("pageSize");
+    expect(query).not.toHaveProperty("sort");
+  });
+
+  it("sends no filter keys when none are set", () => {
+    expect(toCustomerExportQuery(parseCustomerFilters(new URLSearchParams("")))).toEqual({
+      includeArchived: false,
+    });
   });
 });

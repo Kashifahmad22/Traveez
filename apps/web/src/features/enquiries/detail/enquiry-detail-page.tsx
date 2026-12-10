@@ -8,6 +8,7 @@ import { NotFoundState } from "@/components/states/not-found-state";
 import { Button } from "@/components/ui/button";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { NotesSection } from "@/features/customers/crm/notes/notes-section";
+import { AssignmentHistorySection } from "@/features/customers/history/assignment-history-section";
 import { TimelineList } from "@/features/customers/detail/customer-timeline";
 import { enquiriesApi } from "../api/enquiries-api";
 import { enquiryKeys } from "../query-keys";
@@ -47,6 +48,7 @@ function EnquiryView({ enquiry }: { enquiry: EnquiryDetail }) {
   const [reassigning, setReassigning] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
   const canCrm = hasPermission(user, permissionKey("crm", "view"));
+  const canViewHistory = hasPermission(user, permissionKey("enquiries", "view"));
   const canEdit = enquiry.allowedActions.includes("edit") && !enquiry.archived;
   const canReassign = enquiry.allowedActions.includes("transfer_owner");
 
@@ -102,6 +104,14 @@ function EnquiryView({ enquiry }: { enquiry: EnquiryDetail }) {
       {canCrm ? <NotesSection source={enquiryNotesSource(enquiry.id)} /> : null}
 
       <TaskPanel link={{ enquiryId: enquiry.id }} sectionId="enquiry-tasks" />
+
+      {canViewHistory ? (
+        <AssignmentHistorySection
+          headingId="enquiry-history-heading"
+          queryKey={enquiryKeys.history(enquiry.id)}
+          load={(signal) => enquiriesApi.assignmentHistory(enquiry.id, signal)}
+        />
+      ) : null}
 
       <TimelineList
         headingId="enquiry-activity-heading"

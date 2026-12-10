@@ -1,7 +1,9 @@
 import {
+  customerExportQuerySchema,
   customerLifecycleSchema,
   customerListQuerySchema,
   customerTypeSchema,
+  type CustomerExportQuery,
   type CustomerListQuery,
 } from "@ghar/contracts";
 import type { CustomerLifecycle, CustomerType } from "../labels";
@@ -46,6 +48,19 @@ export function toCustomerListQuery(filters: CustomerFilters): CustomerListQuery
     ...(filters.lifecycle ? { lifecycle: filters.lifecycle } : {}),
     includeArchived: filters.includeArchived ? "true" : "false",
     sort: filters.sort,
+  });
+}
+
+/**
+ * The CSV export request for the same filters as the list (CRM-6): no page, page size or sort. The
+ * export schema is the list schema without paging, so the server sees exactly the filters on screen.
+ */
+export function toCustomerExportQuery(filters: CustomerFilters): CustomerExportQuery {
+  return customerExportQuerySchema.parse({
+    ...(filters.q ? { q: filters.q } : {}),
+    ...(filters.type ? { type: filters.type } : {}),
+    ...(filters.lifecycle ? { lifecycle: filters.lifecycle } : {}),
+    includeArchived: filters.includeArchived ? "true" : "false",
   });
 }
 
