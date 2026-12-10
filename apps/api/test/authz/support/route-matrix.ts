@@ -31,6 +31,7 @@ export type IdKind =
   | "traveller"
   | "note"
   | "enquiry"
+  | "task"
   | "hotelSupplier"
   | "vendor"
   | "supplier"
@@ -432,6 +433,31 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/enquiries/:id/notes", P("crm.create"), {
     idKind: "enquiry",
     body: () => ({ body: "Matrix enquiry note", visibility: "RECORD" }),
+  }),
+
+  // ---- CRM-5-BE: follow-up and general tasks (D-081). The sample task is owned by the owner (scope all).
+  // Mutating routes are denied by the guard before their body is read; the audit suite runs them for real.
+  route("GET", "/tasks", P("followups.view"), { query: () => "?view=all" }),
+  route("POST", "/tasks", P("followups.create"), {
+    body: (r) => ({ type: "FOLLOW_UP", title: "Matrix follow-up", customerId: r.customer }),
+  }),
+  route("GET", "/tasks/assignee-candidates", P("followups.assign")),
+  route("GET", "/tasks/:id", P("followups.view"), { idKind: "task" }),
+  route("PATCH", "/tasks/:id", P("followups.edit"), {
+    idKind: "task",
+    body: () => ({ expectedVersion: 1, title: "Matrix follow-up edited" }),
+  }),
+  route("POST", "/tasks/:id/complete", P("followups.edit"), {
+    idKind: "task",
+    body: () => ({ expectedVersion: 1, outcome: "Matrix outcome" }),
+  }),
+  route("POST", "/tasks/:id/cancel", P("followups.delete"), {
+    idKind: "task",
+    body: () => ({ expectedVersion: 1, reason: "Matrix cancel reason" }),
+  }),
+  route("POST", "/tasks/:id/assignee", P("followups.assign"), {
+    idKind: "task",
+    body: (r) => ({ expectedVersion: 1, assigneeId: r.otherEmployee }),
   }),
 
   // ---- SUP-1-BE: supplier directory, three families (D-027, D-056, D-073) ----

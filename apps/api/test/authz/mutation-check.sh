@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -327,6 +327,51 @@ add "M66 expected revision check skipped (a stale edit overwrites the current sc
   'if (body.expectedRevision !== currentNumber) {' \
   'if (false && body.expectedRevision !== currentNumber) {'
 
+add "M67 private filter dropped from the task list (private tasks counted and listed for colleagues)" \
+  src/tasks/tasks.service.ts \
+  'const filters: Prisma.TaskWhereInput[] = [taskVisibilityWhere(p)];' \
+  'const filters: Prisma.TaskWhereInput[] = [{ organizationId: p.organizationId }];'
+add "M68 private check dropped from the task read in loadScoped (a colleague reads a private task)" \
+  src/tasks/task-access.ts \
+  'where: { AND: [taskVisibilityWhere(p), taskScopeWhere(p, key), { id }] },' \
+  'where: { AND: [taskScopeWhere(p, key), { id }] },'
+add "M69 customer link visibility check dropped on create (a task is linked to a customer the caller cannot see)" \
+  src/tasks/tasks.service.ts \
+  'const c = await scopedCustomer(this.customers, p, b.customerId);' \
+  'const c = await this.prisma.customer.findFirstOrThrow({ where: { id: b.customerId, organizationId: p.organizationId }, select: { id: true, organizationId: true, ownerId: true, createdById: true, departmentId: true } });'
+add "M70 assign key check dropped on create (any creator assigns a task to a colleague)" \
+  src/tasks/tasks.service.ts \
+  'if (assigneeId !== p.employeeId && !can(p, "followups.assign")) {' \
+  'if (false && assigneeId !== p.employeeId && !can(p, "followups.assign")) {'
+add "M71 assignee record-visibility check dropped (an assignee who cannot see the customer is accepted)" \
+  src/tasks/task-assignees.ts \
+  'link.customer &&' \
+  'false && link.customer &&'
+add "M72 department rule dropped for assignees (below assign scope all, any department is accepted)" \
+  src/tasks/task-assignees.ts \
+  'if (!p.isOwner && !assignAll) {' \
+  'if (false && !p.isOwner && !assignAll) {'
+add "M73 closed-task guard disabled in the application (DONE and CANCELLED tasks change until the database refuses)" \
+  src/tasks/task-lock.ts \
+  'if (row.status !== "OPEN") {' \
+  'if (false && row.status !== "OPEN") {'
+add "M74 outcome rule skipped (a follow-up completes without an outcome)" \
+  src/tasks/tasks.service.ts \
+  'if (cur.type === "FOLLOW_UP" && b.outcome === undefined) {' \
+  'if (false && cur.type === "FOLLOW_UP" && b.outcome === undefined) {'
+add "M75 IST today window emptied (tasks due today are not listed as today)" \
+  src/tasks/task-due.ts \
+  'return { dueAt: { gte: start, lt: end } };' \
+  'return { dueAt: { gte: start, lt: start } };'
+add "M76 tasks without a due date sorted first instead of last" \
+  src/tasks/tasks.service.ts \
+  '{ dueAt: { sort: "asc", nulls: "last" } },' \
+  '{ dueAt: { sort: "asc", nulls: "first" } },'
+add "M77 private audience dropped from task timeline events (a colleague sees the events of a private task)" \
+  src/activity/timeline.service.ts \
+  'privateTo: task?.isPrivate ? [task.createdById, task.assigneeId] : null,' \
+  'privateTo: null,'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -350,7 +395,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

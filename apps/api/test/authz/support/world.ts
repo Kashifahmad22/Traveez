@@ -74,6 +74,8 @@ export interface OrgRecords {
   note: string;
   /** An enquiry of `customer` owned by the owner, through POST /enquiries (CRM-4-BE). */
   enquiry: string;
+  /** A FOLLOW_UP task of `customer` assigned to the owner, through POST /tasks (CRM-5-BE). */
+  task: string;
   /** An itinerary option of `enquiry` owned by the owner, through POST /itineraries (ENG-2-BE). */
   itinerary: string;
   /** A quotation of `itinerary`, created through POST /quotations (QUO-001-BE). */
@@ -256,6 +258,15 @@ async function buildRecords(
   });
   if (cust.status !== 201)
     throw new Error(`customer create failed: ${cust.status} ${JSON.stringify(cust.body)}`);
+  // CRM-5-BE: a follow-up of the owner's customer, through POST /tasks (scope all, not private).
+  const task = await owner.post("/api/v1/tasks", {
+    type: "FOLLOW_UP",
+    title: `Matrix follow-up ${tag}`,
+    customerId: cust.body.id as string,
+    dueAt: "2027-01-10T04:30:00.000Z",
+  });
+  if (task.status !== 201)
+    throw new Error(`task create failed: ${task.status} ${JSON.stringify(task.body)}`);
   const requester = await person(
     prisma,
     org,
@@ -478,6 +489,7 @@ async function buildRecords(
     traveller: trv.body.id as string,
     note: nte.body.id as string,
     enquiry: enq.body.id as string,
+    task: task.body.id as string,
     itinerary: itin.body.id as string,
     quotation: quo.body.id as string,
     booking: bConv.body.id as string,

@@ -42,6 +42,11 @@ describe("ActivityWriter", () => {
         "enquiry.updated",
         "enquiry.status_changed",
         "enquiry.owner_changed",
+        "task.created",
+        "task.updated",
+        "task.completed",
+        "task.cancelled",
+        "task.reassigned",
         "note.created",
         "note.updated",
       ].sort(),
@@ -76,20 +81,43 @@ describe("ActivityWriter", () => {
     expect(rows[0]).toMatchObject({ entityType: "CUSTOMER", entityId: CUST });
   });
 
-  it("refuses types it does not produce (archive has no event, CRM-5 producers, unknown types)", async () => {
+  it("refuses types it does not produce (archive has no event, unknown types)", async () => {
     const { tx, rows } = fakeTx();
-    for (const type of [
-      "enquiry.archived",
-      "enquiry.restored",
-      "task.created",
-      "payment.recorded",
-      "x",
-    ]) {
+    for (const type of ["enquiry.archived", "enquiry.restored", "payment.recorded", "x"]) {
       await expect(w.record(tx, { ...base, type, payload: {} } as never), type).rejects.toThrow(
-        /not written by CRM-2-BE, CRM-3-BE or CRM-4-BE/,
+        /not written by CRM-2-BE to CRM-5-BE/,
       );
     }
     expect(rows).toHaveLength(0);
+  });
+
+  it("writes task events with the TASK entity and ids only (CRM-5, D-081 (6))", async () => {
+    const { tx, rows } = fakeTx();
+    const TASK = "0193a9f2-6c1e-7b3a-9f00-000000000005";
+    await w.record(tx, { ...base, type: "task.created", payload: { taskId: TASK } });
+    await w.record(tx, {
+      ...base,
+      type: "task.updated",
+      payload: { taskId: TASK, changedFields: ["dueAt"] },
+    });
+    await w.record(tx, { ...base, type: "task.completed", payload: { taskId: TASK } });
+    await w.record(tx, { ...base, type: "task.cancelled", payload: { taskId: TASK } });
+    await w.record(tx, {
+      ...base,
+      type: "task.reassigned",
+      payload: { taskId: TASK, fromEmployeeId: EMP, toEmployeeId: REQ },
+    });
+    expect(rows).toHaveLength(5);
+    expect(rows.every((r) => (r as { entityType: string }).entityType === "TASK")).toBe(true);
+    expect(rows.every((r) => (r as { entityId: string }).entityId === TASK)).toBe(true);
+    for (const bad of [
+      { taskId: TASK, title: "Call the family" },
+      { taskId: TASK, reason: "Booked elsewhere" },
+    ]) {
+      await expect(
+        w.record(tx, { ...base, type: "task.cancelled", payload: bad } as never),
+      ).rejects.toThrow();
+    }
   });
 
   it("refuses payload keys outside the strict schema (values, contact data, money)", async () => {

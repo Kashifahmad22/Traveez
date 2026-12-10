@@ -13,6 +13,7 @@ import { AuthModule } from "./auth/auth.module";
 import { CrmModule } from "./crm/crm.module";
 import { CustomersModule } from "./customers/customers.module";
 import { EnquiriesModule } from "./enquiries/enquiries.module";
+import { TasksModule } from "./tasks/tasks.module";
 import { ItinerariesModule } from "./itineraries/itineraries.module";
 import { AuditLogsModule } from "./audit-logs/audit-logs.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
@@ -62,6 +63,7 @@ export class AppModule {
         CustomersModule,
         CrmModule,
         EnquiriesModule,
+        TasksModule,
         SuppliersModule,
         CatalogModule,
         ItinerariesModule,

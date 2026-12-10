@@ -170,6 +170,7 @@ model Organization {
   interactions         Interaction[]
   notes                Note[]
   enquiries            Enquiry[]
+  tasks                Task[]
   suppliers            Supplier[]
   hotels               Hotel[]
   vehicles             Vehicle[]
@@ -308,6 +309,7 @@ model Department {
   primaryEmployees Employee[]             @relation("PrimaryDepartment")
   customers        Customer[]
   enquiries        Enquiry[]
+  tasks            Task[]
   suppliers        Supplier[]
   hotels           Hotel[]
   vehicles         Vehicle[]
@@ -390,6 +392,10 @@ model Employee {
   paymentsFailed               CustomerPayment[]             @relation("PaymentFailedBy")
   paymentSchedulesCreated      PaymentScheduleRevision[]      @relation("PaymentScheduleCreatedBy")
   paymentReturnsRecorded       CustomerPaymentReturn[]       @relation("PaymentReturnRecordedBy")
+  tasksAssigned                Task[]                        @relation("TaskAssignee")
+  tasksCreated                 Task[]                        @relation("TaskCreatedBy")
+  tasksCompleted               Task[]                        @relation("TaskCompletedBy")
+  tasksCancelled               Task[]                        @relation("TaskCancelledBy")
 }
 
 /// Department membership; the primary department also has a row (isPrimary = true).
@@ -777,6 +783,7 @@ model Customer {
   interactions   Interaction[]
   notes          Note[]
   enquiries      Enquiry[]
+  tasks          Task[]
 
   @@unique([id, organizationId])
   @@index([organizationId, ownerId])
@@ -1180,6 +1187,7 @@ model Enquiry {
   department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   notes          Note[]
   activityEvents ActivityEvent[]
+  tasks          Task[]
   itineraries    Itinerary[]
   quotations     Quotation[]
 
@@ -1942,4 +1950,69 @@ model PaymentInstalment {
 
   @@unique([id, organizationId])
   @@unique([organizationId, revisionId, seq])
+}
+
+// ---------------------------------------------------------------------------
+// CRM-5 (D-081): follow-up and general tasks. Migration 20261212000000_crm5_tasks. Enum codes mirror
+// packages/contracts/src/tasks.ts. Every table carries organizationId with composite foreign keys.
+// ---------------------------------------------------------------------------
+
+enum TaskType {
+  FOLLOW_UP
+  GENERAL
+}
+
+enum TaskStatus {
+  OPEN
+  DONE
+  CANCELLED
+}
+
+/// A follow-up or general task. Only OPEN tasks change; DONE and CANCELLED are final, and the links
+/// and creator never change (trigger). Tasks are never deleted.
+model Task {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @db.Uuid
+  type           TaskType
+  title          String
+  details        String?
+  /// An instant. Its Asia/Kolkata calendar date is derived when read, never stored.
+  dueAt          DateTime?  @db.Timestamptz(3)
+  /// Visible to the creator, the assignee and the organisation owner only (EMPLOYEE_ACCESS §7).
+  isPrivate      Boolean    @default(false)
+  status         TaskStatus @default(OPEN)
+  /// FOLLOW_UP always has a customer (CHECK); an enquiry link implies the enquiry's customer (FK).
+  customerId     String?    @db.Uuid
+  enquiryId      String?    @db.Uuid
+  assigneeId     String     @db.Uuid
+  createdById    String     @db.Uuid
+  /// The assignee's primary department (follows reassignment, as enquiries follow their owner).
+  departmentId   String?    @db.Uuid
+  /// Set only when DONE (CHECK); required for FOLLOW_UP by the API and the CHECK.
+  outcome        String?
+  completedAt    DateTime?  @db.Timestamptz(3)
+  completedById  String?    @db.Uuid
+  cancelledAt    DateTime?  @db.Timestamptz(3)
+  cancelledById  String?    @db.Uuid
+  cancelReason   String?
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int        @default(1)
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  customer     Customer?    @relation(fields: [customerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  enquiry      Enquiry?     @relation(fields: [enquiryId, customerId, organizationId], references: [id, customerId, organizationId], onDelete: Restrict)
+  assignee     Employee     @relation("TaskAssignee", fields: [assigneeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee     @relation("TaskCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  completedBy  Employee?    @relation("TaskCompletedBy", fields: [completedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  cancelledBy  Employee?    @relation("TaskCancelledBy", fields: [cancelledById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department   Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, assigneeId, status, dueAt])
+  @@index([organizationId, createdById, status])
+  @@index([organizationId, customerId])
+  @@index([organizationId, enquiryId])
+  @@index([organizationId, departmentId])
 }

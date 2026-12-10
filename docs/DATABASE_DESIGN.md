@@ -116,7 +116,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 ## Key indexes & constraints
 - Every scoped table: `(organizationId, ownerId)`, `(organizationId, departmentId)`. `ResourceAssignment (resourceType, employeeId) WHERE unassignedAt IS NULL` and `(resourceType, resourceId)`.
 - CustomerPhone `(organizationId, phoneE164)` unique and `(customerId, isPrimary)` unique; CustomerAccessRequest `(customerId, requesterId, isPending)` unique; GIN `gin_trgm_ops` index on `Customer.displayName` (`pg_trgm`).
-- Enquiry `(organizationId, status, ownerId)`; Task `(assigneeId, dueAt) WHERE status='OPEN'`.
+- Enquiry `(organizationId, status, ownerId)`; Task `(organizationId, assigneeId, status, dueAt)` (the assignee's open tasks by due date; CRM-5-BE, D-081), plus `(organizationId, createdById, status)`, `(organizationId, customerId)`, `(organizationId, enquiryId)` and `(organizationId, departmentId)`.
 - ActivityEvent `(customerId, occurredAt DESC, id DESC)` (timeline keyset); also `(organizationId, actorId)`.
 - Interaction `(customerId, occurredAt DESC, id DESC)`; Note `(customerId, createdAt DESC, id DESC)`; Traveller `(customerId, archivedAt)`; CustomerPreferences `(customerId, organizationId)` unique.
 - Invoice/Payment/CreditNote `(seriesId, fy, number)` unique.
@@ -128,7 +128,7 @@ Owner: backend-engineer (maintains), orchestrator (approves). Status: **v1.0 log
 
 The logical model above is unchanged. This section records what exists in `prisma/schema.prisma` and the eight migrations under `prisma/migrations`, and where it differs from the logical model.
 
-**41 tables exist** (everything else above is not built yet):
+**46 tables exist** (everything else above is not built yet):
 
 | Area | Tables | Migration |
 | --- | --- | --- |
@@ -146,12 +146,14 @@ The logical model above is unchanged. This section records what exists in `prism
 | Quotation engine (QUO-001-BE, D-076) | Quotation, QuotationVersion, QuotationLine (enums QuotationState, QuotationApprovalReason); Organization gains `lastQuotationSeq` | `20261209000300_quo1_quotations` |
 | Quotation PDF and manual WhatsApp sharing (QUO-002-BE, D-077) | QuotationPdf (PDF bytes per version and template version), QuotationShare (enum QuotationShareStatus) | `20261209000400_quo2_pdf_sharing` |
 | Booking conversion (BOOK-001-BE, D-078) | Booking (enums BookingStatus, BookingAcceptanceChannel), BookingEvent (enum BookingEventKind; append-only history); Organization gains `lastBookingSeq` | `20261209000500_book1_bookings` |
+| Follow-up and general tasks (CRM-5-BE, D-081) | Task (enums TaskType, TaskStatus); `(organizationId, id)` unique for the composite foreign keys | `20261212000000_crm5_tasks` |
 | Customer payments (FIN-001-BE, D-079) | CustomerPayment (enums PaymentMethod, PaymentStatus), CustomerPaymentReturn (enum PaymentReturnKind; append-only); Organization gains `lastReceiptSeq` | `20261210000000_fin1_customer_payments` |
 
 **Integrity rules enforced by hand-written triggers** (Prisma cannot model them):
 - AuditLog is append-only (no UPDATE, DELETE or TRUNCATE); the organisation owner must belong to that organisation (`…000100_integrity_triggers`).
 - ActivityEvent is append-only (no UPDATE, DELETE or TRUNCATE); its `payload` must be a JSON object (CHECK); `enquiryId` is a foreign key to Enquiry (`20261207000100_activity_events`, CRM-4 `20261208000100_crm4_enquiries`, D-072).
 - Enquiry (CRM-4-BE, D-072): composite foreign keys `(customerId, organizationId)`, `(ownerId, organizationId)`, `(createdById, organizationId)` and `(departmentId, organizationId)`; `version >= 1`; `destinations` 1 to 10 entries; `adults` 1 to 50; `infants` 0 to 50; `nights` 1 to 90 and equal to the days between the dates when both are set; `travelEnd >= travelStart`; `budgetPaise >= 0`; `lostReason` is set exactly while `status` is LOST; `childAges` checked by the SQL function `enquiry_child_ages_valid` (ages 0 to 17, at most 50 entries; a CHECK cannot hold a subquery) (`20261208000100_crm4_enquiries`).
+- Task (CRM-5-BE, D-081): `version >= 1`; `title` 1 to 200 characters after trimming, `details` and `outcome` at most 2000, `cancelReason` 5 to 1000; a FOLLOW_UP has a customer (CHECK); an enquiry link needs a customer and takes the enquiry's customer through the composite foreign key `(enquiryId, customerId, organizationId)` (no trigger needed); `DONE` exactly when `completedAt` and `completedById` are set, `CANCELLED` exactly when `cancelledAt`, `cancelledById` and `cancelReason` are set, never both; `outcome` only when DONE, and a FOLLOW_UP that is DONE has one. Trigger `Task_guard` refuses an INSERT that does not start OPEN, any change to a DONE or CANCELLED row (so nothing reopens), any change of id, organisation, type, customer, enquiry, creator or creation time, and every DELETE; `Task_no_truncate` refuses TRUNCATE. Composite foreign keys to Customer, Enquiry, the assignee and creator, the completer, the canceller and Department are RESTRICT (`20261212000000_crm5_tasks`).
 - Note `enquiryId` is set exactly when `parentType` is ENQUIRY (CHECK `Note_parent_enquiry_consistent`); the ENQUIRY parent is added by `20261208000100_crm4_enquiries`.
 - Interaction is immutable (triggers refuse UPDATE, DELETE and TRUNCATE); its `enquiryId` must stay NULL (CHECK; linking interactions to enquiries is not part of CRM-4, `20261208000100_crm4_enquiries`); traveller, preference, note and interaction text length, `version >= 1` and the 10-interest limit are CHECKs (`20261208000000_crm3_travellers_preferences_notes`, D-070).
 - The manager hierarchy cannot contain a cycle, checked under a per-organisation lock (`…000200_manager_hierarchy`, D-051).

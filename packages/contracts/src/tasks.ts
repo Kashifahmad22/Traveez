@@ -30,16 +30,20 @@
  * `followups.assign` (as does POST /tasks/:id/assignee). The assignee must be active, hold
  * `followups.view`, and see the linked record (422 `assignee_cannot_see_record`); below assign scope all,
  * the assignee's primary department must be one of the caller's (404 otherwise, as for owner transfers).
- * Assignment never grants module access.
+ * Assignment never grants module access. A non-owner never reassigns a task to themselves (403,
+ * D-050 (4)); creating a task for oneself is the default.
  *
  * Lifecycle (owner-approved): OPEN → DONE (complete) or OPEN → CANCELLED (cancel, reason required). Done and
  * cancelled tasks are final: no reopening, no edits (422 `task_closed`); a further action is a new task.
  * Completing a FOLLOW_UP needs an outcome (422 `outcome_required`); for GENERAL it is optional.
  * Optimistic concurrency: `expectedVersion` on every mutation (409 VERSION_CONFLICT).
+ * Only the creator, the assignee or the owner may change `isPrivate` (404 for anyone else in scope, as
+ * the task would leave their view). Archiving the linked customer or enquiry does not block task changes.
  *
  * Due (server, Asia/Kolkata): `dueAt` is an instant; `dueDate` is its IST calendar date. `isOverdue` = OPEN
- * and dueAt < now. List filters on OPEN tasks: due=today → dueDate is today (IST, including times already
- * passed); due=overdue → dueDate before today; due=upcoming → dueDate after today; due=none → no due date.
+ * and dueAt < now. List filters (on the requested status, OPEN by default): due=today → dueDate is today
+ * (IST, including times already passed); due=overdue → dueDate before today; due=upcoming → dueDate after
+ * today; due=none → no due date.
  * Order: dueAt ascending (no due date last), then createdAt, id.
  *
  * Reminders by WhatsApp/email and automatic payment reminder tasks are not part of CRM-5 (D-081).
