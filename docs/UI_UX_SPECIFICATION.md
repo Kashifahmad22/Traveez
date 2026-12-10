@@ -1,6 +1,11 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.14 (FIN-001 customer payments on the booking page, D-079; contract in `packages/contracts/src/payments.ts`). v0.13 (BOOK-001 booking conversion and booking screens, D-078; contract in `packages/contracts/src/bookings.ts`). v0.12 (QUO-001/QUO-002 quotation screens, PDF and manual WhatsApp sharing, D-076, D-077; contract in `packages/contracts/src/quotations.ts`). v0.11 (ENG-2, itinerary options and day plan editor on the enquiry, D-075; contract in `packages/contracts/src/itineraries.ts`). v0.10 (ENG-1, hotel and vehicle catalogue and cost-free picker, D-074; contract in `packages/contracts/src/catalog.ts`). v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.15 (FIN-002 instalment schedules and the due and overdue list, D-080; contract in `packages/contracts/src/schedules.ts`). v0.14 (FIN-001 customer payments on the booking page, D-079; contract in `packages/contracts/src/payments.ts`). v0.13 (BOOK-001 booking conversion and booking screens, D-078; contract in `packages/contracts/src/bookings.ts`). v0.12 (QUO-001/QUO-002 quotation screens, PDF and manual WhatsApp sharing, D-076, D-077; contract in `packages/contracts/src/quotations.ts`). v0.11 (ENG-2, itinerary options and day plan editor on the enquiry, D-075; contract in `packages/contracts/src/itineraries.ts`). v0.10 (ENG-1, hotel and vehicle catalogue and cost-free picker, D-074; contract in `packages/contracts/src/catalog.ts`). v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.15 (FIN-002, instalment schedules, D-080)
+- The booking page gains an **Instalment schedule** section after Payments, shown only to users with `finance.view` and `sensitive.customer_payments` (the Payments gate). Details in "Instalment schedules (FIN-002)" below (`apps/web/src/features/schedules`).
+- A new nav item **Finance > Due & overdue** (`/finance/instalments`) lists open instalments that are overdue or due within 7, 30 or 90 days, across bookings in the caller's scope. Same gate as the section.
+- **Money.** Coverage, remaining amounts, states, overdue flags and the next due instalment are the API's. The only arithmetic is string-to-integer conversion of typed rupee amounts and a running difference against the booking total shown as guidance while editing; the server's total check decides.
 
 ## Changed in v0.14 (FIN-001, customer payments, D-079)
 - The booking page gains a **Payments** section (`apps/web/src/features/payments`), shown only to users with `finance.view` and `sensitive.customer_payments`. Details in "Customer payments (FIN-001)" below. The routes in "Bookings and payments" are superseded by `PAYMENT_ROUTES` in the contract.
@@ -273,6 +278,30 @@ Routes: `PAYMENT_ROUTES` in `packages/contracts/src/payments.ts` only. The secti
 - **Refund / reverse** (on a received row with a refundable amount, with `canReturn`): a separate dialog from Record payment. A refund is capped at the refundable amount the server returned (refusal shown client-side, and any 422 shown in plain words). A reversal of an incorrect entry is offered only while the payment has no returns, and shows the full amount with no amount entered. Allowed on cancelled bookings.
 - **Receipt.** "Download receipt" on received rows, through the API client as a PDF Blob, saved as `receipt-<number>.pdf`.
 - **Errors.** 422 business rules show the plain-words message for each `PAYMENT_BUSINESS_RULE_CODES` entry (`features/payments/messages.ts`). Server text is never shown raw. A 403 on the ledger shows a quiet note, not an alert. A failed ledger read shows the error state with Retry.
+
+## Instalment schedules (FIN-002)
+Routes: `SCHEDULE_ROUTES` in `packages/contracts/src/schedules.ts` only. `GET /bookings/:id/schedule` (finance.view), `PUT /bookings/:id/schedule` (finance.edit), `GET /finance/instalments/due` (finance.view). All three also need `sensitive.customer_payments`. The section and the due list are not rendered, and no request is made, without that gate.
+
+**Section on the booking page** ("Instalment schedule", after Payments):
+- **Empty state.** "No schedule yet" with a **Set schedule** button only when the response has `canEdit: true`. No schedule is created by the UI on its own.
+- **Current revision.** Figures from the response: accepted booking amount, net received, overdue total, next due (label, remaining, date), and "as of today" from the server's IST date. The table lists each instalment with its label, due date, amount, covered, remaining, state badge (Unpaid, Partially paid, Paid) and an **Overdue** badge where the server sets `isOverdue`. There is no total row: the booking total is shown once, from the server.
+- **Cancelled booking.** A status note says the schedule is kept for reference. No edit control is shown (`canEdit` is false).
+- **Revision history.** A collapsed "Revision history (n)" list, newest first: revision number, "(current)" mark, reason (or "Initial schedule"), who and when (IST), and that revision's instalments as entered. Read only.
+- **Errors.** 403 shows the quiet note "You do not have permission to see the instalment schedule of this booking." (not an alert). Other failures show the error state with Retry.
+
+**Edit dialog** ("Set instalment schedule" or "Revise instalment schedule", `canEdit` only):
+- One row per instalment: label (max 60), due date, amount in rupees (converted to paise with the shared string-only parser; zero, text and more than two decimals are refused). Each row has Move up, Move down and Remove buttons with row-numbered names; **Add instalment** stops at 24 rows with the limit stated.
+- Client checks: 1 to 24 rows, valid calendar dates, amounts above zero, and due-date order (same day allowed), reported on the later row. A reason is required when a schedule exists (at least 5 characters, max 1,000) and is not shown for a first schedule.
+- **Guidance line** (`role="status"`): the running difference between the booking total (from the server) and the amounts typed so far, for example "₹1,000.00 still to allocate, out of ₹12,000.00." It is guidance only; the server's check is authoritative.
+- Submit sends `expectedRevision` = the revision the dialog was opened on (0 for none), the instalments, and the reason when revising. Success closes the dialog and refreshes the section and the due list.
+- **Server refusals**, in plain words (server text is never shown raw): `schedule_total_mismatch` shows the booking total; `schedule_unchanged`; `booking_cancelled`. **409 VERSION_CONFLICT** says the schedule was changed by someone else and offers **Reload schedule**, which re-reads the schedule without clearing the rows. 403 and 404 use the same copy as payments. Entries stay on screen after any refusal.
+- Every payment or refund write also refreshes the schedule, so coverage on the section follows the ledger.
+
+**Due and overdue page** (`/finance/instalments`, "Finance > Due & overdue"):
+- Tabs **Overdue** and **Upcoming**. Upcoming has a "Due within" select: next 7, 30 or 90 days. Overdue ignores the window.
+- Rows: booking number (link to the booking), customer, instalment (number, label, amount as entered), due date, remaining, days overdue (overdue tab) or "Not yet due" (upcoming), and the state badge. The page shows "As of today" from the server.
+- **Load more** follows the server's cursor; the list is ordered by the server (due date, booking number, instalment).
+- Empty states: "No overdue instalments." and "No instalments due in the next N days." Failed loads show the error state with Retry; 403 shows the forbidden state.
 
 ## Access and error handling (UX rules)
 - Nav groups and feature buttons follow `GET /me` grants and entity `allowedActions`. Client checks are cosmetic; the API enforces.
