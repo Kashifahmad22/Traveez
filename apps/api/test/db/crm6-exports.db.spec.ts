@@ -38,6 +38,13 @@ beforeAll(async () => {
     { module: "enquiries", action: "export", scope: "own" },
   ]);
   await addCrm6Person(ctx, "EXP_ALL", CRM6_PEOPLE.VIEW_ALL);
+  // Views its own records only but holds the export keys at scope all: the view scope still bounds it.
+  await addCrm6Person(ctx, "VIEWOWN_EXPALL", [
+    { module: "customers", action: "view", scope: "own" },
+    { module: "customers", action: "export", scope: "all" },
+    { module: "enquiries", action: "view", scope: "own" },
+    { module: "enquiries", action: "export", scope: "all" },
+  ]);
   // Views everything but holds the export keys at own scope only: the export follows both scopes.
   await addCrm6Person(ctx, "VIEWALL_EXPOWN", [
     { module: "customers", action: "view", scope: "all" },
@@ -84,6 +91,16 @@ describe("GET /customers/export", () => {
     expect(ownText).not.toContain(other);
     const allText = (await call(who("EXP_ALL"), "get", `${API}/customers/export`)).text;
     expect(allText).toContain(other);
+  });
+
+  it("is bounded by the view scope too: view own + export all exports only own customers", async () => {
+    const me = ctx.people.VIEWOWN_EXPALL?.employeeId as string;
+    const mine = await apiCustomer(ctx, "View-scope mine", me);
+    const other = await apiCustomer(ctx, "View-scope other", (await ownerOf(ctx)).employeeId);
+    const res = await call(who("VIEWOWN_EXPALL"), "get", `${API}/customers/export`);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(mine);
+    expect(res.text).not.toContain(other);
   });
 
   it("is bounded by the export key's own scope too: view all + export own exports only own customers", async () => {
@@ -186,6 +203,21 @@ describe("GET /enquiries/export", () => {
     expect(ok.status).toBe(200);
     expect(ok.headers["content-type"]).toBe("text/csv; charset=utf-8");
     expect(ok.text.slice(1).split("\r\n")[0]).toBe(ENQUIRY_EXPORT_COLUMNS.join(","));
+  });
+
+  it("is bounded by the view scope too: view own + export all exports only own enquiries", async () => {
+    const me = ctx.people.VIEWOWN_EXPALL?.employeeId as string;
+    const owner = (await ownerOf(ctx)).employeeId;
+    const mine = await apiEnquiry(ctx, await apiCustomer(ctx, "Enq view-scope mine", me), me);
+    const other = await apiEnquiry(
+      ctx,
+      await apiCustomer(ctx, "Enq view-scope other", owner),
+      owner,
+    );
+    const res = await call(who("VIEWOWN_EXPALL"), "get", `${API}/enquiries/export`);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(mine);
+    expect(res.text).not.toContain(other);
   });
 
   it("is bounded by the export key's own scope too: view all + export own exports only own enquiries", async () => {

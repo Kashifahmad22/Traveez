@@ -449,8 +449,10 @@ add "M93 reminders due at 00:00 Asia/Kolkata instead of 18:00 (the due instant i
 
 add "M94 customer export ignores the caller's scope (every customer of the organisation is exported)" \
   src/customers/customers.service.ts \
-  'AND: [await this.access.listWhere(p, "customers.view"), ...customerFilters(q)],' \
-  'AND: [{ organizationId: p.organizationId }, ...customerFilters(q)],'
+  '        await this.access.listWhere(p, "customers.view"),
+        await this.access.listWhere(p, "customers.export"),' \
+  '        { organizationId: p.organizationId },
+        await this.access.listWhere(p, "customers.export"),'
 add "M94b enquiry export ignores the caller's scope (every enquiry of the organisation is exported)" \
   src/enquiries/enquiries.service.ts \
   '      AND: [
