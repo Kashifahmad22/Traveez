@@ -19,6 +19,7 @@ import { LifecycleControl, PriorityControl, StatusControl } from "./enquiry-cont
 import { ReassignEnquiryDialog } from "./reassign-enquiry-dialog";
 import { EnquiryItinerariesSection } from "@/features/itineraries/enquiry/enquiry-itineraries-section";
 import { EnquiryQuotationsSection } from "@/features/quotations/enquiry/enquiry-quotations-section";
+import { TaskPanel } from "@/features/tasks/panel/task-panel";
 
 /**
  * One enquiry. A missing, out-of-scope or malformed id shows the same not-found state (the API answers 404
@@ -99,6 +100,8 @@ function EnquiryView({ enquiry }: { enquiry: EnquiryDetail }) {
       <EnquiryQuotationsSection enquiry={enquiry} />
 
       {canCrm ? <NotesSection source={enquiryNotesSource(enquiry.id)} /> : null}
+
+      <TaskPanel link={{ enquiryId: enquiry.id }} sectionId="enquiry-tasks" />
 
       <TimelineList
         headingId="enquiry-activity-heading"

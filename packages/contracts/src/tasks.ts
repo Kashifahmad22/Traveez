@@ -3,7 +3,8 @@
  *
  *   GET   /tasks                        [followups.view]   → taskListResultSchema (scoped, page + total)
  *   POST  /tasks                        [followups.create] → 201 taskSchema
- *   GET   /tasks/assignee-candidates    [followups.assign] → ownerCandidateListSchema
+ *   GET   /tasks/assignee-candidates    [followups.assign] → ownerCandidateListSchema (?q, page, pageSize:
+ *                                                             ownerCandidateQuerySchema)
  *   GET   /tasks/:id                    [followups.view]   → taskSchema
  *   PATCH /tasks/:id                    [followups.edit]   → taskSchema (title, details, dueAt, isPrivate)
  *   POST  /tasks/:id/complete           [followups.edit]   → taskSchema (OPEN → DONE)
@@ -20,7 +21,7 @@
  * or shown on the timeline.
  *
  * Links: a FOLLOW_UP task is linked to exactly one customer or one enquiry (its customer is then the
- * enquiry's customer); a GENERAL task may be unlinked. Linking needs the caller to see that record
+ * enquiry's customer, so `customerId` is set on every linked task); a GENERAL task may be unlinked. Linking needs the caller to see that record
  * (`customers.view` / `enquiries.view` scope), else 404 as if it did not exist. The link never changes.
  * The view always carries the linked ids; `customer` (id + name) is present only when the viewer may see
  * that customer, otherwise absent (never null).

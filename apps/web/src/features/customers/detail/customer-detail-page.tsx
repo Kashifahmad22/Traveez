@@ -15,6 +15,7 @@ import { CustomerActions } from "./customer-actions";
 import { CustomerDetailsView } from "./customer-details-view";
 import { CustomerTimeline } from "./customer-timeline";
 import { CustomerEnquiriesSection } from "@/features/enquiries/customer-enquiries-section";
+import { TaskPanel } from "@/features/tasks/panel/task-panel";
 
 /**
  * One customer. A missing or out-of-scope id shows the same not-found state (the API answers 404 for both).
@@ -69,6 +70,7 @@ export function CustomerDetailPage() {
       )}
       <CustomerEnquiriesSection customerId={customer.id} />
       <CustomerCrmSections customerId={customer.id} />
+      <TaskPanel link={{ customerId: customer.id }} sectionId="customer-tasks" />
       <CustomerTimeline customerId={customer.id} version={customer.version} />
     </section>
   );

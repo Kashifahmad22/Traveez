@@ -1,6 +1,13 @@
 # UI/UX Specification
 
-Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.15 (FIN-002 instalment schedules and the due and overdue list, D-080; contract in `packages/contracts/src/schedules.ts`). v0.14 (FIN-001 customer payments on the booking page, D-079; contract in `packages/contracts/src/payments.ts`). v0.13 (BOOK-001 booking conversion and booking screens, D-078; contract in `packages/contracts/src/bookings.ts`). v0.12 (QUO-001/QUO-002 quotation screens, PDF and manual WhatsApp sharing, D-076, D-077; contract in `packages/contracts/src/quotations.ts`). v0.11 (ENG-2, itinerary options and day plan editor on the enquiry, D-075; contract in `packages/contracts/src/itineraries.ts`). v0.10 (ENG-1, hotel and vehicle catalogue and cost-free picker, D-074; contract in `packages/contracts/src/catalog.ts`). v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+Owner: frontend-engineer (maintains), orchestrator (approves). Status: v0.16 (CRM-5 follow-up tasks, D-081; contract in `packages/contracts/src/tasks.ts`). v0.15 (FIN-002 instalment schedules and the due and overdue list, D-080; contract in `packages/contracts/src/schedules.ts`). v0.14 (FIN-001 customer payments on the booking page, D-079; contract in `packages/contracts/src/payments.ts`). v0.13 (BOOK-001 booking conversion and booking screens, D-078; contract in `packages/contracts/src/bookings.ts`). v0.12 (QUO-001/QUO-002 quotation screens, PDF and manual WhatsApp sharing, D-076, D-077; contract in `packages/contracts/src/quotations.ts`). v0.11 (ENG-2, itinerary options and day plan editor on the enquiry, D-075; contract in `packages/contracts/src/itineraries.ts`). v0.10 (ENG-1, hotel and vehicle catalogue and cost-free picker, D-074; contract in `packages/contracts/src/catalog.ts`). v0.9 (SUP-1, supplier directory UI; contract in `packages/contracts/src/suppliers.ts`). v0.8 (8 Dec 2026, CRM-4 enquiries UI; contract D-072). v0.7 (6 Dec 2026, CRM-1 customers implemented; contract D-060 to D-064). v0.6 recorded FE-003 (dashboard area on Home; contract in PR #9). v0.5 set the admin dashboard v1 display rules. v0.4 recorded FE-002 (merged, PR #7); v0.3 recorded FE-001. Detailed analysis: `agent-reports/frontend-analysis.md`.
+
+## Changed in v0.16 (CRM-5, follow-up tasks, D-081)
+- New **Follow-ups** page (`/sales/follow-ups`, `followups.view`) lists tasks by tab: Today, Overdue, Upcoming, No due date, Created by me and All. A status filter (Open, Done, Cancelled) applies to every tab. Details in "Follow-up tasks (CRM-5)" below (`apps/web/src/features/tasks`).
+- A **Follow-ups** panel on the customer page and on the enquiry page lists that record's tasks and offers **Add follow-up**, linked to the record. Both need `followups.view`; adding needs `followups.create`.
+- The customer 360 and enquiry activity lists render the five `task.*` events (created, updated, completed, cancelled, reassigned) from their ids and codes, with the text read from the event data only.
+- **Due.** Due dates are typed in IST and sent as one instant. "Today", "Overdue" and the Overdue badge come from the server's IST due date and `isOverdue`; the browser clock never decides overdue.
+- **Money.** None. Tasks carry no amounts.
 
 ## Changed in v0.15 (FIN-002, instalment schedules, D-080)
 - The booking page gains an **Instalment schedule** section after Payments, shown only to users with `finance.view` and `sensitive.customer_payments` (the Payments gate). Details in "Instalment schedules (FIN-002)" below (`apps/web/src/features/schedules`).
@@ -107,7 +114,7 @@ Routes are UI-level. Read key gates the screen; action keys gate buttons (also v
 |---|---|---|---|
 | `/` | Home (every signed-in user; own profile and accessible areas, see v0.3) plus the dashboard area for `dashboard.view` (FE-003, see v0.5: sections only as returned, an explicit empty state when none) | — (dashboard area: `dashboard.view`; team figures: `employees.view`; recent activity: owner) | — |
 | `/sales/enquiries[/:id]` | Enquiries | `enquiries.view` | `enquiries.create`, `.edit`, `.assign` |
-| `/sales/follow-ups` | Follow-ups (tasks) | `followups.view` | `followups.create`, `.edit`, `.assign` |
+| `/sales/follow-ups` | Follow-ups (tasks) | `followups.view` | `followups.create`, `.edit`, `.delete` (cancel), `.assign` |
 | `/sales/customers[/:id]` | Customer 360 | `customers.view` | `customers.create`, `.edit`, `.assign` |
 | `/trips/itineraries/:id` | Itinerary builder | `itineraries.view` | `itineraries.create`, `.edit` |
 | `/trips/quotations[/:id]` | Quotations | `quotations.view` | `quotations.create`, `.edit`, `.approve` |
@@ -302,6 +309,23 @@ Routes: `SCHEDULE_ROUTES` in `packages/contracts/src/schedules.ts` only. `GET /b
 - Rows: booking number (link to the booking), customer, instalment (number, label, amount as entered), due date, remaining, days overdue (overdue tab) or "Not yet due" (upcoming), and the state badge. The page shows "As of today" from the server.
 - **Load more** follows the server's cursor; the list is ordered by the server (due date, booking number, instalment).
 - Empty states: "No overdue instalments." and "No instalments due in the next N days." Failed loads show the error state with Retry; 403 shows the forbidden state.
+
+## Follow-up tasks (CRM-5)
+Source: `packages/contracts/src/tasks.ts` (`TASK_ROUTES`, 8 routes, D-081). Code: `apps/web/src/features/tasks`. Every list and action is the API's; the UI shows `allowedActions`, `isOverdue` and `dueDate` as returned.
+
+- **My tasks page.** Tabs: Today, Overdue, Upcoming and No due date (the caller's tasks, `view=assigned`, by IST due date), Created by me (`view=created`) and All (`view=all`). The status filter defaults to Open. Pages of 25 with "Showing x–y of total"; the total counts only tasks the caller may see (private tasks of others are excluded). When a due tab shows Done or Cancelled, the page says that due filters apply to open tasks. "New general task" (`followups.create`) creates an unlinked GENERAL task.
+- **Rows.** Title, type, status (when not open), Overdue badge, Private badge, linked customer and enquiry, due date and time in IST, assignee, and the outcome or cancel reason of a closed task. The linked customer's name appears only when the view carries it; otherwise the row reads "Customer (no access)". Buttons follow `allowedActions`; an empty list shows no buttons.
+- **Record panels.** The customer page and the enquiry page list that record's tasks (`view=all`, status Open by default, switchable). The link is the record itself and is never picked in the dialog. The panel is hidden without `followups.view`.
+- **Create.** Type (Follow-up or General; a linked task is a Follow-up unless changed), title (required, 200 characters), details (optional), due date and due time in IST (time defaults to 10:00; no date means no due date), a Private switch (visible only to the creator, the assignee and the owner; never on the timeline), and an assignee picker only with `followups.assign`. Leaving the picker empty keeps the task with the caller.
+- **Edit.** Title, details, due date and time, and Private. Only changed fields are sent; clearing details or the due date sends null. Nothing changed shows "Nothing has changed." Type, link and assignee do not change here.
+- **Mark done.** A follow-up needs an outcome (client hint, server 422 `outcome_required`); a general task may leave it empty. There is no reopen action.
+- **Cancel.** Reason of at least 5 characters. The copy says a cancelled task cannot be reopened and a new task is needed.
+- **Reassign.** Candidates come from `/tasks/assignee-candidates` (`followups.assign`). The current assignee is refused without a request.
+- **Follow-up after done.** A finished linked task shows "Marked done: {title}." with **Create follow-up**, which opens the create dialog as a Follow-up on the same record with the same title. Dismiss hides the offer.
+- **Errors.** 409 (`VERSION_CONFLICT`) asks the user to reload and refreshes the task lists. 422 `task_closed`, `outcome_required`, `assignee_cannot_see_record` and `assignee_unchanged` show fixed copy, never server text. 404 shows "Not found or no access."; 403 shows the shared permission copy. A failed create keeps what was typed.
+- **Refresh.** Every task write refreshes all task queries and the customer and enquiry activity lists, because a linked task writes a timeline event.
+- **Timeline copy.** "Added a task: {title}", "Updated a task: {fields}", "Completed a task: {outcome}" (or "Completed a task"), "Cancelled a task: {reason}", "Reassigned a task from {A} to {B}" and "Assigned a task to {B}".
+- **Not in this release** (D-081): payment reminder tasks, WhatsApp and email reminders, and bookings as task links.
 
 ## Access and error handling (UX rules)
 - Nav groups and feature buttons follow `GET /me` grants and entity `allowedActions`. Client checks are cosmetic; the API enforces.
