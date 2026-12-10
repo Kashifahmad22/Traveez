@@ -1,6 +1,7 @@
 import { type DynamicModule, Module, type ModuleMetadata } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { DiscoveryModule } from "@nestjs/core";
+import { ScheduleModule } from "@nestjs/schedule";
 import { LoggerModule } from "nestjs-pino";
 import type { Env } from "./config/env";
 import { AuthGuard } from "./access/auth.guard";
@@ -9,6 +10,7 @@ import { AccessReviewModule } from "./access-review/access-review.module";
 import { AssignmentsModule } from "./assignments/assignments.module";
 import { BookingsModule } from "./bookings/bookings.module";
 import { PaymentsModule } from "./payments/payments.module";
+import { RemindersModule } from "./reminders/reminders.module";
 import { AuthModule } from "./auth/auth.module";
 import { CrmModule } from "./crm/crm.module";
 import { CustomersModule } from "./customers/customers.module";
@@ -54,6 +56,8 @@ export class AppModule {
         }),
         DiscoveryModule,
         HealthModule,
+        // Daily payment reminder run (D-082). Cron jobs stay off under NODE_ENV=test so no timer starts in tests.
+        ScheduleModule.forRoot({ cronJobs: options.env.NODE_ENV !== "test" }),
         ...(options.extraModules ?? []),
         EnvModule.forRoot(options.env),
         DatabaseModule,
@@ -77,6 +81,7 @@ export class AppModule {
         QuotationsModule,
         BookingsModule,
         PaymentsModule,
+        RemindersModule,
       ],
       providers: [
         // The single global guard: session, second factor, CSRF, permission (EMPLOYEE_ACCESS §8).

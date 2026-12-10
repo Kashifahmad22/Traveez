@@ -11,11 +11,17 @@ import { taskInScope, type TaskRow } from "./task-access";
 
 const ref = (e: { id: string; name: string }) => ({ employeeId: e.id, name: e.name });
 
-/** The actions the caller may take on `row` right now (keys, record scope and OPEN). */
+/**
+ * The actions the caller may take on `row` right now (keys, record scope and OPEN). A payment reminder is
+ * system-managed (D-082 (4)): no "edit"; it can be completed, cancelled and reassigned like any task.
+ */
 export function allowedActionsOf(p: Principal, row: TaskRow): TaskAllowedAction[] {
   if (row.status !== "OPEN") return [];
   const actions: TaskAllowedAction[] = [];
-  if (taskInScope(p, "followups.edit", row)) actions.push("edit", "complete");
+  if (taskInScope(p, "followups.edit", row)) {
+    if (row.type !== "PAYMENT_REMINDER") actions.push("edit");
+    actions.push("complete");
+  }
   if (taskInScope(p, "followups.delete", row)) actions.push("cancel");
   if (taskInScope(p, "followups.assign", row)) actions.push("reassign");
   return actions;
@@ -29,11 +35,16 @@ export function taskViewOf(
   p: Principal,
   row: TaskRow,
   customerVisible: boolean,
+  bookingVisible = false,
   now: Date = new Date(),
 ): Task {
   const customer =
     row.customer !== null && customerVisible
       ? { customer: { id: row.customer.id, displayName: row.customer.displayName } }
+      : {};
+  const booking =
+    row.booking !== null && bookingVisible
+      ? { booking: { id: row.booking.id, number: row.booking.number } }
       : {};
   return {
     id: row.id,
@@ -47,9 +58,11 @@ export function taskViewOf(
     status: row.status,
     customerId: row.customerId,
     enquiryId: row.enquiryId,
+    bookingId: row.bookingId,
     ...customer,
+    ...booking,
     assignee: ref(row.assignee),
-    createdBy: ref(row.createdBy),
+    createdBy: row.createdBy ? ref(row.createdBy) : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     outcome: row.outcome,

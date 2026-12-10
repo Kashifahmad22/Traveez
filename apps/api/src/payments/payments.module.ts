@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { BookingsCoreModule } from "../bookings/bookings-core.module";
 import { QuotationsModule } from "../quotations/quotations.module";
+import { RemindersModule } from "../reminders/reminders.module";
 import { PaymentsController } from "./payments.controller";
 import { PaymentsService } from "./payments.service";
 import { SchedulesController } from "./schedules.controller";
@@ -12,7 +13,7 @@ import { SchedulesService } from "./schedules.service";
  * from BookingsCoreModule; the receipt PDF reuses the quotation PDF renderer (one headless browser).
  */
 @Module({
-  imports: [BookingsCoreModule, QuotationsModule],
+  imports: [BookingsCoreModule, QuotationsModule, RemindersModule],
   controllers: [PaymentsController, SchedulesController],
   providers: [PaymentsService, SchedulesService],
 })

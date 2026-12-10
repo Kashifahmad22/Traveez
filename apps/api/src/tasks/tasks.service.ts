@@ -24,6 +24,7 @@ import { can, type Principal } from "../access/access-core";
 import { PermissionDeniedException, VersionConflictException } from "../access/exceptions";
 import { ActivityWriter } from "../activity/activity-writer";
 import { AuditService } from "../audit/audit.service";
+import { BookingAccessService } from "../bookings/booking-access.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
 import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
@@ -67,6 +68,7 @@ export class TasksService {
     @Inject(EnquiryAccessService) private readonly enquiries: EnquiryAccessService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ActivityWriter) private readonly activity: ActivityWriter,
+    @Inject(BookingAccessService) private readonly bookings: BookingAccessService,
   ) {}
 
   async list(p: Principal, q: TaskListQuery): Promise<TaskListPage> {
@@ -84,6 +86,13 @@ export class TasksService {
     if (q.enquiryId) {
       await this.enquiries.loadScoped(p, "enquiries.view", q.enquiryId);
       filters.push({ enquiryId: q.enquiryId });
+    }
+    if (q.bookingId) {
+      // The booking must be visible to the caller (bookings.view scope or the finance reach), else 404.
+      if (!(await this.bookings.visibleIds(p, [q.bookingId])).has(q.bookingId)) {
+        throw new NotFoundException();
+      }
+      filters.push({ bookingId: q.bookingId });
     }
     if (q.due) filters.push(dueWhere(q.due, istDateOf(now)));
     const where: Prisma.TaskWhereInput = { AND: filters };
@@ -170,7 +179,14 @@ export class TasksService {
   }
 
   async update(p: Principal, id: string, b: UpdateTaskRequest, meta: CrmMeta): Promise<Task> {
-    await this.access.loadScoped(p, "followups.edit", id);
+    const scoped = await this.access.loadScoped(p, "followups.edit", id);
+    // Checked after the scope (404 first, as for every task): the server owns payment reminders (D-082 (4)).
+    if (scoped.type === "PAYMENT_REMINDER") {
+      throw taskBusinessRule(
+        "task_system_managed",
+        "A payment reminder is managed by the system; complete, cancel or reassign it instead",
+      );
+    }
     const row = await this.prisma.$transaction(async (tx) => {
       const cur = await lockTask(tx, p.organizationId, id);
       assertOpen(cur);
@@ -459,7 +475,10 @@ export class TasksService {
     });
   }
 
-  /** Views of many rows; the customer key is computed in one query (never per row). */
+  /**
+   * Views of many rows; the customer and booking keys are computed in one query each (never per row). A
+   * booking link is shown only when the viewer may see the booking (FIN-003, D-082 (3)).
+   */
   private async views(p: Principal, rows: TaskRow[], now: Date): Promise<Task[]> {
     const customerIds = [...new Set(rows.flatMap((r) => (r.customerId ? [r.customerId] : [])))];
     const visible = new Set<string>();
@@ -472,8 +491,16 @@ export class TasksService {
       });
       for (const c of found) visible.add(c.id);
     }
+    const bookingIds = [...new Set(rows.flatMap((r) => (r.bookingId ? [r.bookingId] : [])))];
+    const bookingVisible = await this.bookings.visibleIds(p, bookingIds);
     return rows.map((r) =>
-      taskViewOf(p, r, r.customerId !== null && visible.has(r.customerId), now),
+      taskViewOf(
+        p,
+        r,
+        r.customerId !== null && visible.has(r.customerId),
+        r.bookingId !== null && bookingVisible.has(r.bookingId),
+        now,
+      ),
     );
   }
 

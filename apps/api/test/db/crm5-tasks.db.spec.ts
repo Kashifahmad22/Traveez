@@ -203,7 +203,11 @@ describe("database rules", () => {
       }),
     ).rejects.toThrow();
     await expect(ctx.prisma.task.delete({ where: { id } })).rejects.toThrow(/cannot be deleted/);
-    await expect(rawQuery('TRUNCATE "Task"')).rejects.toThrow(/cannot be truncated/);
+    // FIN-003 added a foreign key to Task (PaymentReminder): PostgreSQL then refuses the TRUNCATE before the
+    // trigger runs. Either refusal keeps the audit trail whole.
+    await expect(rawQuery('TRUNCATE "Task"')).rejects.toThrow(
+      /cannot be truncated|cannot truncate a table referenced/,
+    );
     expect((await rowOf(id)).status).toBe("CANCELLED");
   });
 

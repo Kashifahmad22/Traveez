@@ -36,6 +36,7 @@ import {
 } from "../quotations/quotation-views";
 import { toJsonInput } from "../quotations/quotation-json";
 import type { Prisma } from "../generated/prisma/client";
+import { ReminderSyncService } from "../reminders/reminder-sync.service";
 import { BookingAccessService } from "./booking-access.service";
 import {
   allocateBookingSeq,
@@ -72,6 +73,7 @@ export class BookingsService {
     @Inject(CustomerAccessService) private readonly customers: CustomerAccessService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ActivityWriter) private readonly activity: ActivityWriter,
+    @Inject(ReminderSyncService) private readonly reminders: ReminderSyncService,
   ) {}
 
   // ---- reads -------------------------------------------------------------------------------------
@@ -451,6 +453,7 @@ export class BookingsService {
         entityId: id,
         after: { from: lock.status, to: b.to } as Prisma.InputJsonObject,
       });
+      await this.reminders.syncBooking(tx, p.organizationId, id, kolkataToday(new Date()));
     });
     return this.reload(p, id);
   }

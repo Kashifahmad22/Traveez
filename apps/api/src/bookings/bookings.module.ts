@@ -3,6 +3,7 @@ import { ActivityModule } from "../activity/activity.module";
 import { CustomerCoreModule } from "../customers/customer-core.module";
 import { EnquiriesCoreModule } from "../enquiries/enquiries-core.module";
 import { QuotationsModule } from "../quotations/quotations.module";
+import { RemindersModule } from "../reminders/reminders.module";
 import { BookingsCoreModule } from "./bookings-core.module";
 import { BookingsController } from "./bookings.controller";
 import { BookingsService } from "./bookings.service";
@@ -18,6 +19,7 @@ import { BookingsService } from "./bookings.service";
     EnquiriesCoreModule,
     QuotationsModule,
     ActivityModule,
+    RemindersModule,
   ],
   controllers: [BookingsController],
   providers: [BookingsService],
