@@ -392,6 +392,10 @@ export const AUDIT_ACTIONS = {
   // Sensitive reads (EMPLOYEE_ACCESS §8): the ledger of a booking (entity = booking) and a receipt (payment)
   PAYMENTS_VIEWED: { category: "finance", module: "finance" },
   PAYMENT_RECEIPT_DOWNLOADED: { category: "finance", module: "finance" },
+  // FIN-002 (D-080): schedule revision set (entity = booking); sensitive reads of a schedule and the due list
+  PAYMENT_SCHEDULE_SET: { category: "finance", module: "finance" },
+  PAYMENT_SCHEDULE_VIEWED: { category: "finance", module: "finance" },
+  INSTALMENTS_DUE_VIEWED: { category: "finance", module: "finance" },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

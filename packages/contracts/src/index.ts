@@ -24,3 +24,4 @@ export * from "./itineraries.js";
 export * from "./quotations.js";
 export * from "./bookings.js";
 export * from "./payments.js";
+export * from "./schedules.js";
