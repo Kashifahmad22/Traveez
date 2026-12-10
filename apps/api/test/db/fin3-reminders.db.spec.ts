@@ -176,6 +176,14 @@ beforeAll(async () => {
     SALES: salesGrants,
     SALES_FU: [...salesGrants, ...FU],
     SALES_OFF: [...salesGrants, ...FU],
+    // CRM-6 (D-083): a leaver whose reminders are handed over, and a target who sees customers and
+    // enquiries but holds no bookings.view.
+    SALES_LEAVER: [...salesGrants, ...FU],
+    TARGET_NOBOOK: [
+      g("customers", "view", "all"),
+      g("enquiries", "view", "all"),
+      g("followups", "view", "all"),
+    ],
     VIEWER: [g("customers", "view", "all"), g("followups", "view", "all")],
     OWN_EDIT: [
       g("customers", "view", "all"),
@@ -843,5 +851,26 @@ describe("settings (GET/PUT /settings/payment-reminders)", () => {
     await planAt(s.id, 4);
     const rs = await remindersOf(s.id);
     expect(rs.map((r) => r.kind)).toEqual(["AFTER_DUE"]);
+  });
+});
+
+describe("CRM-6 handover of payment reminders (D-083)", () => {
+  it("moves a leaver's reminder to a target who sees the customer and enquiry but not the booking", async () => {
+    // As a single reassignment (D-081 (3)): only the linked customer and enquiry must be visible. A
+    // reminder carries no amount and shows its booking link only to viewers of the booking (D-082 (3)).
+    const b = await bookingFor("Handover booking", "SALES_LEAVER", -3, 30);
+    const leaver = await empIdOf("SALES_LEAVER");
+    const target = await empIdOf("TARGET_NOBOOK");
+    const open = await ctx.prisma.task.findMany({ where: { bookingId: b.id, status: "OPEN" } });
+    expect(open.map((t) => [t.type, t.assigneeId])).toEqual([["PAYMENT_REMINDER", leaver]]);
+
+    const res = await call(ctx.owner, "post", `${API}/employees/${leaver}/crm-handover`, {
+      tasks: { toEmployeeId: target },
+      reason: REASON,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ tasks: { moved: 1 } });
+    const moved = await ctx.prisma.task.findUniqueOrThrow({ where: { id: at(open).id } });
+    expect(moved.assigneeId).toBe(target);
   });
 });

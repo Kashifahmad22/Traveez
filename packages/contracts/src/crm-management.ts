@@ -24,16 +24,18 @@
  * Each requested type needs HANDOVER_TYPE_PERMISSIONS[type] at scope all (403 otherwise). The target
  * must be ACTIVE, not the source, and hold the type's view permission (customers.view, enquiries.view,
  * followups.view) or be the organisation owner: 422 `handover_target_invalid` (path the type). Types run
- * in the order customers → enquiries → tasks in one transaction; a task whose linked customer, enquiry
- * or booking the target still cannot see fails the whole request with 422 `assignee_cannot_see_record`
- * (D-081 (3)). Every moved record bumps its version and is audited and put on the timeline exactly like
+ * in the order customers → enquiries → tasks in one transaction; a task whose linked customer or enquiry
+ * the target still cannot see fails the whole request with 422 `assignee_cannot_see_record` (D-081 (3),
+ * as a single reassignment; a payment reminder's booking is not required, D-082 (3)). A non-owner never
+ * hands records to themselves (D-050: 403). Every moved record bumps its version and is audited and put on the timeline exactly like
  * a single transfer (CUSTOMER_OWNER_CHANGED, ENQUIRY_OWNER_CHANGED, TASK_REASSIGNED, with the reason),
  * plus one CRM_HANDOVER_COMPLETED on the employee with the counts. Moving nothing is allowed (moved 0).
  * Shared-access (SECONDARY/OPS) assignments are not moved here: POST /assignments/bulk-transfer does that.
  * The preview's sections, and the result's, are present only for the types the caller may move / moved.
  *
- * Exports. The list filters of GET /customers / GET /enquiries (no paging, no sort), the caller's record
- * scope only (AC-22: without the export key 403). Rows are ordered by createdAt then id. More than
+ * Exports. The list filters of GET /customers / GET /enquiries (no paging, no sort). Rows are bounded by
+ * both the caller's view scope and the export key's own scope (view all + export own exports only own
+ * records; AC-22: without the export key 403). Rows are ordered by createdAt then id. More than
  * EXPORT_MAX_ROWS matching rows answers 422 `export_too_large` (narrow the filters); nothing is written.
  * Body: csv.ts (UTF-8 BOM, CRLF, formula guard); `Content-Type: text/csv; charset=utf-8`,
  * `Content-Disposition: attachment; filename="<exportFileName>"`, `Cache-Control: no-store`.

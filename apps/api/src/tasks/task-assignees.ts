@@ -42,6 +42,38 @@ export function eligibleTaskAssigneeWhere(p: Principal): Prisma.EmployeeWhereInp
   };
 }
 
+/** The select a target employee's principal is built from (grants, departments, owner flag). */
+export const ASSIGNEE_PRINCIPAL_SELECT = {
+  id: true,
+  primaryDepartmentId: true,
+  user: { select: { id: true, status: true, ownedOrganization: { select: { id: true } } } },
+  memberships: { select: { departmentId: true } },
+  permissions: { select: { module: true, action: true, scope: true } },
+} satisfies Prisma.EmployeeSelect;
+
+/**
+ * The record-scope principal of an employee, built from ASSIGNEE_PRINCIPAL_SELECT. Scope checks only:
+ * no sensitive keys, discounts or session data are read for an assignee.
+ */
+export function assigneePrincipalOf(
+  organizationId: string,
+  e: Prisma.EmployeeGetPayload<{ select: typeof ASSIGNEE_PRINCIPAL_SELECT }>,
+): Principal {
+  return {
+    userId: e.user.id,
+    employeeId: e.id,
+    organizationId,
+    isOwner: e.user.ownedOrganization?.id === organizationId,
+    departmentIds: e.memberships.map((m) => m.departmentId),
+    grants: new Map<PermissionKey, Scope>(
+      e.permissions.map((g) => [`${g.module}.${g.action}` as PermissionKey, g.scope as Scope]),
+    ),
+    sensitive: new Set(),
+    maxDiscountBps: 0,
+    permissionsVersion: 0,
+  };
+}
+
 export interface ValidatedAssignee {
   employeeId: string;
   primaryDepartmentId: string | null;
@@ -104,13 +136,7 @@ export class TaskAssigneesService {
     const db = tx ?? this.prisma;
     const e = await db.employee.findFirst({
       where: { id: assigneeId, organizationId: p.organizationId },
-      select: {
-        id: true,
-        primaryDepartmentId: true,
-        user: { select: { id: true, status: true, ownedOrganization: { select: { id: true } } } },
-        memberships: { select: { departmentId: true } },
-        permissions: { select: { module: true, action: true, scope: true } },
-      },
+      select: ASSIGNEE_PRINCIPAL_SELECT,
     });
     if (!e) throw new NotFoundException();
 
@@ -128,20 +154,7 @@ export class TaskAssigneesService {
     if (e.user.status !== "ACTIVE" || !holdsView) throw cannotSee();
 
     // The assignee's own record scope decides whether they can see the linked record.
-    const assignee: Principal = {
-      userId: e.user.id,
-      employeeId: e.id,
-      organizationId: p.organizationId,
-      isOwner,
-      departmentIds: e.memberships.map((m) => m.departmentId),
-      grants: new Map<PermissionKey, Scope>(
-        e.permissions.map((g) => [`${g.module}.${g.action}` as PermissionKey, g.scope as Scope]),
-      ),
-      sensitive: new Set(),
-      maxDiscountBps: 0,
-      // Scope checks only: no sensitive keys, discounts or session data are read for the assignee.
-      permissionsVersion: 0,
-    };
+    const assignee = assigneePrincipalOf(p.organizationId, e);
     if (
       link.customer &&
       !(await this.customers.canAccess(assignee, "customers.view", link.customer))

@@ -42,7 +42,7 @@ function callWith(b: Browser, r: RouteSpec, id: string) {
 
 describe("consistent 404 across organisations", () => {
   it("owner A: foreign, missing and malformed ids are indistinguishable on every :id route", async () => {
-    expect(idRoutes.length).toBe(124);
+    expect(idRoutes.length).toBe(128);
     const before = await fingerprint();
     for (const r of idRoutes) {
       const kind = r.idKind as NonNullable<RouteSpec["idKind"]>;
@@ -71,7 +71,7 @@ describe("consistent 404 across organisations", () => {
     const scoped = idRoutes.filter(
       (r) => r.guard.kind !== "owner" && (r.idKind === "employee" || r.idKind === "assignment"),
     );
-    expect(scoped.length).toBe(16);
+    expect(scoped.length).toBe(18);
     const before = await fingerprint();
     for (const r of scoped) {
       const target = r.idKind === "employee" ? w.people.SALES_OUT.employeeId : w.A.assignment;

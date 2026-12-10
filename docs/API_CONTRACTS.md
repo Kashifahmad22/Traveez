@@ -220,7 +220,7 @@ Source: `packages/contracts/src/crm-management.ts` (`CRM_MANAGEMENT_ROUTES`, 6 r
 |---|---|---|
 | `GET /customers/:id/assignment-history` | `customers.view` | `assignmentHistorySchema`: owner periods (creation + every `CUSTOMER_OWNER_CHANGED`) and ResourceAssignment periods, newest first; 404 out of scope |
 | `GET /enquiries/:id/assignment-history` | `enquiries.view` | Same shape for an enquiry (`ENQUIRY_OWNER_CHANGED`) |
-| `GET /customers/export` | `customers.export` | CSV of the list filters, caller's scope only, `CUSTOMER_EXPORT_COLUMNS` (phone and email included); over 10 000 rows 422 `export_too_large`. Audit `CUSTOMERS_EXPORTED` (count + filters) |
+| `GET /customers/export` | `customers.export` | CSV of the list filters, rows within both the view and the export key's scope, `CUSTOMER_EXPORT_COLUMNS` (phone and email included); over 10 000 rows 422 `export_too_large`. Audit `CUSTOMERS_EXPORTED` (count + filters) |
 | `GET /enquiries/export` | `enquiries.export` | CSV, `ENQUIRY_EXPORT_COLUMNS` (no requirements/remarks text; budget in rupees). Audit `ENQUIRIES_EXPORTED` |
 | `GET /employees/:id/crm-handover` | `employees.view` | Preview counts per type the caller may move (`<module>.assign` scope all); absent otherwise |
 | `POST /employees/:id/crm-handover` | `employees.edit` | `{customers?, enquiries?, tasks?: {toEmployeeId}, reason}`; per type `<module>.assign` scope all (403); target active, not the source, holds the type's view key or is the org owner (422 `handover_target_invalid`); tasks the target cannot see 422 `assignee_cannot_see_record`; one transaction; per-record audit + timeline, plus `CRM_HANDOVER_COMPLETED` |

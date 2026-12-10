@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ActivityModule } from "../activity/activity.module";
+import { CrmManagementModule } from "../crm-management/crm-management.module";
 import { CrmModule } from "../crm/crm.module";
 import { CustomerCoreModule } from "../customers/customer-core.module";
 import { EnquiriesCoreModule } from "./enquiries-core.module";
@@ -12,7 +13,13 @@ import { EnquiryOwnerCandidatesService } from "./enquiry-owner-candidates.servic
  * timeline reuse the CRM-3 services (NotesService, TimelineService).
  */
 @Module({
-  imports: [CustomerCoreModule, EnquiriesCoreModule, ActivityModule, CrmModule],
+  imports: [
+    CustomerCoreModule,
+    EnquiriesCoreModule,
+    ActivityModule,
+    CrmModule,
+    CrmManagementModule,
+  ],
   controllers: [EnquiriesController],
   providers: [EnquiriesService, EnquiryOwnerCandidatesService],
   exports: [EnquiriesService],

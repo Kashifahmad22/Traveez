@@ -38,12 +38,6 @@ const DEFERRED: readonly [id: string, title: string, enabledBy: string][] = [
   ["AC-14", "S1 approves own quotation → 403 (and forbidSelfApproval)", "Phase 4 approvals"],
   ["AC-16", "S1 GET /employees/{S2}/performance → 404", "Phase 6 analytics"],
   ["AC-17", "S1 cannot read S2's PRIVATE note on a shared customer", "Phase 2 CRM (notes)"],
-  ["AC-21", "dashboard/report counts equal what S1 can list", "Phase 6 analytics"],
-  [
-    "AC-22",
-    "export endpoints: 403 without .export; scoped rows with it",
-    "first module with exports",
-  ],
   [
     "AC-25",
     "itinerary builder selection endpoints return no rate/supplier/contact keys",

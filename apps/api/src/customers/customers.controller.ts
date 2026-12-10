@@ -9,18 +9,22 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from "@nestjs/common";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import {
   archiveCustomerRequestSchema,
+  assignmentHistorySchema,
   createCustomerRequestSchema,
   customerDetailSchema,
+  customerExportQuerySchema,
   customerListQuerySchema,
   customerSummarySchema,
   pageResultSchema,
   restoreCustomerRequestSchema,
   transferCustomerOwnerRequestSchema,
   updateCustomerRequestSchema,
+  type CustomerExportQuery,
   type CustomerListQuery,
 } from "@ghar/contracts";
 import type { z } from "zod";
@@ -30,6 +34,9 @@ import type { RequestAuth } from "../access/principal.service";
 import { requestMeta } from "../common/request-meta";
 import { uuidParam } from "../common/uuid.pipe";
 import { ZodPipe } from "../common/zod.pipe";
+import { AssignmentHistoryService } from "../crm-management/assignment-history.service";
+import { csvDownload } from "../crm-management/crm-exports";
+import { istDateOf } from "../tasks/task-due";
 import { CustomersService } from "./customers.service";
 
 const listResult = pageResultSchema(customerSummarySchema);
@@ -40,7 +47,10 @@ const listResult = pageResultSchema(customerSummarySchema);
  */
 @Controller("customers")
 export class CustomersController {
-  constructor(@Inject(CustomersService) private readonly svc: CustomersService) {}
+  constructor(
+    @Inject(CustomersService) private readonly svc: CustomersService,
+    @Inject(AssignmentHistoryService) private readonly history: AssignmentHistoryService,
+  ) {}
 
   @Get()
   @Requires("customers.view")
@@ -49,6 +59,19 @@ export class CustomersController {
     @Query(ZodPipe(customerListQuerySchema)) q: CustomerListQuery,
   ) {
     return listResult.parse(await this.svc.list(a.principal, q));
+  }
+
+  /** Literal path: declared before `:id` so it is never read as an id (CRM-6, D-083). */
+  @Get("export")
+  @Requires("customers.export")
+  async export(
+    @Auth() a: RequestAuth,
+    @Query(ZodPipe(customerExportQuerySchema)) q: CustomerExportQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const out = await this.svc.exportCsv(a.principal, q, requestMeta(req));
+    return csvDownload(res, "customers", istDateOf(new Date()), out.csv);
   }
 
   @Post()
@@ -67,6 +90,12 @@ export class CustomersController {
   @Requires("customers.view")
   async get(@Auth() a: RequestAuth, @Param("id", uuidParam) id: string) {
     return customerDetailSchema.parse(await this.svc.get(a.principal, id));
+  }
+
+  @Get(":id/assignment-history")
+  @Requires("customers.view")
+  async assignmentHistory(@Auth() a: RequestAuth, @Param("id", uuidParam) id: string) {
+    return assignmentHistorySchema.parse(await this.history.forCustomer(a.principal, id));
   }
 
   @Patch(":id")
