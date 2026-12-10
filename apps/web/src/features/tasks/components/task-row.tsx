@@ -3,10 +3,17 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
+import { bookingPath } from "@/features/bookings/paths";
 import { formatDateTime } from "@/lib/format-date";
 import { TASK_STATUS_LABELS, TASK_TYPE_LABELS } from "../labels";
 import { TASK_CUSTOMER_NO_ACCESS } from "../messages";
 import { TaskActions } from "./task-actions";
+
+const TYPE_TONES: Record<Task["type"], BadgeTone> = {
+  FOLLOW_UP: "info",
+  GENERAL: "neutral",
+  PAYMENT_REMINDER: "warning",
+};
 
 const STATUS_TONES: Record<Task["status"], BadgeTone> = {
   OPEN: "neutral",
@@ -68,6 +75,24 @@ function LinkedRecord({ task }: { task: Task }) {
   );
 }
 
+/** The booking a payment reminder belongs to. Present only when the viewer may see that booking. */
+function BookingLink({ task }: { task: Task }) {
+  if (!task.booking) return null;
+  return (
+    <p>
+      Booking:{" "}
+      <Link to={bookingPath(task.booking.id)} className="text-accent hover:underline">
+        {task.booking.number}
+      </Link>
+    </p>
+  );
+}
+
+/** Who created the task. Server-created payment reminders have no creator. */
+function CreatedBy({ task }: { task: Task }) {
+  return <p>{task.createdBy ? `Created by ${task.createdBy.name}` : "Created by system"}</p>;
+}
+
 /** One task. Due and overdue come from the server (`dueAt`, `isOverdue`); buttons follow `allowedActions`. */
 export function TaskRow({
   task,
@@ -80,9 +105,7 @@ export function TaskRow({
     <li className="rounded-md border border-border bg-surface p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-medium text-foreground">{task.title}</h3>
-        <Badge tone={task.type === "FOLLOW_UP" ? "info" : "neutral"}>
-          {TASK_TYPE_LABELS[task.type]}
-        </Badge>
+        <Badge tone={TYPE_TONES[task.type]}>{TASK_TYPE_LABELS[task.type]}</Badge>
         {task.status !== "OPEN" ? (
           <Badge tone={STATUS_TONES[task.status]}>{TASK_STATUS_LABELS[task.status]}</Badge>
         ) : null}
@@ -101,7 +124,9 @@ export function TaskRow({
             "No due date"
           )}
         </p>
+        <BookingLink task={task} />
         <p>Assigned to {task.assignee.name}</p>
+        <CreatedBy task={task} />
         {task.status === "DONE" && task.outcome ? <p>Outcome: {task.outcome}</p> : null}
         {task.status === "CANCELLED" && task.cancelReason ? (
           <p>Reason: {task.cancelReason}</p>

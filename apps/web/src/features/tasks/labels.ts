@@ -4,6 +4,7 @@ import type { TabDef } from "@/components/ui/tabs";
 export const TASK_TYPE_LABELS: Record<TaskType, string> = {
   FOLLOW_UP: "Follow-up",
   GENERAL: "General task",
+  PAYMENT_REMINDER: "Payment reminder",
 };
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {

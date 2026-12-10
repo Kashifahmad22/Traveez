@@ -14,6 +14,7 @@ export const TASK_BUSINESS_MESSAGES: Readonly<Record<TaskBusinessRuleCode, strin
   assignee_cannot_see_record:
     "This employee cannot see the linked customer or enquiry, so they cannot take this task. Choose someone else.",
   assignee_unchanged: "This task already belongs to that employee. Choose someone else.",
+  task_system_managed: "Payment reminders are managed automatically and can't be edited.",
 };
 
 /** The task business-rule sub-code this error carries (422 fieldErrors with an empty path), if any. */
