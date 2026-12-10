@@ -404,6 +404,11 @@ export const AUDIT_ACTIONS = {
   TASK_REASSIGNED: { category: "customers", module: "followups" },
   // FIN-003 (D-082)
   PAYMENT_REMINDER_SETTINGS_UPDATED: { category: "finance", module: "settings" },
+  // CRM-6 (D-083): exports (row count and filters, never row data); handover summary on the employee
+  // (each moved record is also audited as *_OWNER_CHANGED / TASK_REASSIGNED)
+  CUSTOMERS_EXPORTED: { category: "customers", module: "customers" },
+  ENQUIRIES_EXPORTED: { category: "customers", module: "enquiries" },
+  CRM_HANDOVER_COMPLETED: { category: "assignments", module: null },
   SEED_RUN: { category: "system", module: null },
 } as const satisfies Record<
   string,

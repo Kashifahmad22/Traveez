@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ENQUIRY_ACTIVITY_PAYLOADS,
   ENQUIRY_ROUTES,
+  ENQUIRY_STAGES,
   ENQUIRY_STATUSES,
   ENQUIRY_TRANSITIONS,
   canTransitionEnquiry,
@@ -270,5 +271,25 @@ describe("enquiry routes", () => {
     const ids = ENQUIRY_ROUTES.map((r) => `${r.method} ${r.path}`);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ENQUIRY_ROUTES.some((r) => r.method === "DELETE")).toBe(false);
+  });
+});
+
+describe("enquiry stages and dashboard filters (CRM-6, D-083)", () => {
+  it("splits every status into exactly one stage", () => {
+    expect(ENQUIRY_STAGES).toEqual({
+      lead: ["NEW", "CONTACTED"],
+      active: ["QUALIFIED", "QUOTATION_IN_PROGRESS", "QUOTATION_SENT"],
+      closed: ["WON", "LOST"],
+    });
+    const all = Object.values(ENQUIRY_STAGES).flat();
+    expect([...all].sort()).toEqual([...ENQUIRY_STATUSES].sort());
+  });
+
+  it("the list takes a stage and a created-from IST date, which only narrow", () => {
+    expect(
+      enquiryListQuerySchema.parse({ stage: "active", createdFrom: "2026-12-01" }),
+    ).toMatchObject({ stage: "active", createdFrom: "2026-12-01" });
+    expect(() => enquiryListQuerySchema.parse({ stage: "on_hold" })).toThrow();
+    expect(() => enquiryListQuerySchema.parse({ createdFrom: "2026-12-01T00:00:00Z" })).toThrow();
   });
 });

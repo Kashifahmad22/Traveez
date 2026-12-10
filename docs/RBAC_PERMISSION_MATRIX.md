@@ -71,6 +71,8 @@ Follow-up tasks (D-081): `followups.view/create/edit/delete/assign` with record 
 
 Payment reminder tasks (D-082): read and handled with `followups.*` like other tasks (assigned to the booking owner, else the organisation owner); they carry no amounts, so no `sensitive.*` key is involved. Reminder timing: `settings.view` / `settings.edit`.
 
+CRM-6 (D-083): CSV exports need `customers.export` / `enquiries.export` and contain only rows in the caller's view scope (AC-22). The leaver handover needs `employees.edit` (`employees.view` for its preview) plus, for each record type moved, `customers.assign` / `enquiries.assign` / `followups.assign` at scope all. Assignment history follows the record's view key. Dashboard CRM counts follow `enquiries.view` scope and the caller's own tasks (AC-21).
+
 Instalment schedules (D-080): viewing a booking's schedule and the due & overdue list needs `finance.view`; setting or revising a schedule needs `finance.edit`; both with `sensitive.customer_payments` and the booking in the key's record scope. No other role sees schedules or due dates.
 
 ## Test generation
