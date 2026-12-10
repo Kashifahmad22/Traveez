@@ -572,7 +572,9 @@ test("6. accounts records an advance and a cheque, confirms it, downloads a rece
     const dialog = page.getByRole("dialog", { name: "Record payment" });
     await dialog.getByLabel("Amount (₹)").fill(rupeesText(amount));
     await dialog.getByLabel("Method").selectOption(method);
-    await dialog.getByLabel(status === "Received" ? "Received" : /^Pending/).check();
+    await dialog
+      .getByRole("radio", { name: status === "Received" ? "Received" : /Pending/ })
+      .check();
     await dialog.getByLabel("Reference (optional)").fill(reference);
     await dialog.getByRole("button", { name: "Review entry" }).click();
     await dialog.getByRole("button", { name: "Record payment" }).click();
@@ -613,7 +615,7 @@ test("6. accounts records an advance and a cheque, confirms it, downloads a rece
   // A partial refund of the advance, with a reason: net received and the outstanding balance follow.
   await section.getByRole("button", { name: "Refund / reverse" }).first().click();
   const ret = page.getByRole("dialog", { name: "Refund or reverse payment" });
-  await ret.getByLabel("Refund money to the customer").check();
+  await ret.getByRole("radio", { name: /Refund money to the customer/ }).check();
   await ret.getByLabel("Amount to refund (₹)").fill(rupeesText(refund));
   await ret.getByLabel("Method").selectOption("BANK_TRANSFER");
   await ret.getByLabel("Reason").fill("Customer dropped one excursion");
