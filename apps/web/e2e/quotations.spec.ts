@@ -538,6 +538,8 @@ async function summaryOf(page: Page): Promise<Summary> {
 }
 
 test("6. accounts records an advance and a cheque, confirms it, downloads a receipt and refunds part", async () => {
+  // Enrolment plus five ledger entries through the UI: longer than the default 30 s.
+  test.setTimeout(120_000);
   const page = accounts.page as Page;
   // Holding sensitive.customer_payments requires an authenticator: first sign-in enrols one.
   await signInAndEnroll(page, accounts.email, accounts.password);
