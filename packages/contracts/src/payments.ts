@@ -244,6 +244,6 @@ export const PAYMENT_ROUTES: readonly CrmRoute[] = Object.freeze([
   { method: "GET", path: "/payments/:id/receipt", permission: "finance.view" },
 ]);
 
-/** Keys that must never appear in a booking or customer view (leak guard for tests). */
+/** Keys that must never appear in a booking or customer view (leak guard for tests; FIN-002 adds schedule keys). */
 export const PAYMENT_VIEW_KEY =
-  /(payment(?!Terms)|receipt|refund|reversal|outstanding|collect|received|netReceived)/i;
+  /(payment(?!Terms)|receipt|refund|reversal|outstanding|collect|received|netReceived|instal|overdue|nextDue|schedul)/i;

@@ -1304,6 +1304,58 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     }
   });
 
+  it("FIN-002: a schedule set (one row, revision number only) and the sensitive reads, no amounts", async () => {
+    // The fully privileged non-owner: finance.edit and sensitive.customer_payments through its grants.
+    const actor = w.people.SUPER.userId;
+    const bk = w.A.booking;
+    const { totalPaise } = await w.prisma.booking.findUniqueOrThrow({
+      where: { id: bk },
+      select: { totalPaise: true },
+    });
+    const first = totalPaise / 2n;
+    await audited(
+      "PUT /bookings/:id/schedule",
+      () =>
+        send(SUPER, "put", `/api/v1/bookings/${bk}/schedule`, {
+          expectedRevision: 0,
+          instalments: [
+            { label: "Advance", dueDate: "2026-12-20", amountPaise: first.toString() },
+            {
+              label: "Balance",
+              dueDate: "2027-01-20",
+              amountPaise: (totalPaise - first).toString(),
+            },
+          ],
+        }),
+      [{ action: "PAYMENT_SCHEDULE_SET", entityId: bk }],
+      actor,
+    );
+    await audited(
+      "GET /bookings/:id/schedule",
+      () => send(SUPER, "get", `/api/v1/bookings/${bk}/schedule`),
+      [{ action: "PAYMENT_SCHEDULE_VIEWED", entityId: bk }],
+      actor,
+    );
+    await audited(
+      "GET /finance/instalments/due",
+      () => send(SUPER, "get", "/api/v1/finance/instalments/due"),
+      [{ action: "INSTALMENTS_DUE_VIEWED", entityId: w.A.organizationId }],
+      actor,
+    );
+    const rows = await w.prisma.auditLog.findMany({
+      where: {
+        action: {
+          in: ["PAYMENT_SCHEDULE_SET", "PAYMENT_SCHEDULE_VIEWED", "INSTALMENTS_DUE_VIEWED"],
+        },
+      },
+    });
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    for (const r of rows) {
+      const text = JSON.stringify(r.after ?? {});
+      expect(text, r.action).not.toMatch(/amount|paise|label|reason|Advance|Balance/i);
+    }
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

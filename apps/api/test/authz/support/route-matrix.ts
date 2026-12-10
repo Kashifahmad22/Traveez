@@ -713,6 +713,20 @@ export const ROUTES: readonly RouteSpec[] = [
   }),
   route("GET", "/payments/:id/receipt", P("finance.view"), { idKind: "payment" }),
 
+  // ---- FIN-002-BE: instalment schedules (D-080). Every route also needs sensitive.customer_payments. The sample
+  // PUT names a revision that never matches (409 VERSION_CONFLICT), so the sample booking never changes.
+  route("GET", "/bookings/:id/schedule", P("finance.view"), { idKind: "booking" }),
+  route("PUT", "/bookings/:id/schedule", P("finance.edit"), {
+    idKind: "booking",
+    okStatus: 409,
+    body: () => ({
+      expectedRevision: 99,
+      reason,
+      instalments: [{ label: "Matrix", dueDate: "2026-12-01", amountPaise: "100" }],
+    }),
+  }),
+  route("GET", "/finance/instalments/due", P("finance.view")),
+
   // ---- ORC-005: tax rules, exchange rates, GST registrations, financial settings, pricing ----
   route("GET", "/tax-rules", P("gst.view")),
   route("POST", "/tax-rules", P("gst.edit"), { body: () => sampleTaxRule() }),

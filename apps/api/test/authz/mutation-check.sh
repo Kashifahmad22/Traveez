@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -309,6 +309,24 @@ add "M62 booking record scope skipped for payment routes (any finance holder rea
   'if (!b || !(await this.access.canAccess(p, key, b))) throw new NotFoundException();' \
   'if (!b) throw new NotFoundException();'
 
+add "M63 sensitive.customer_payments check skipped on setting a schedule (any finance.edit holder sets instalments)" \
+  src/payments/schedules.service.ts \
+  '    assertSensitive(p);
+    const b = await this.bookingFor(p, "finance.edit", bookingId);' \
+  '    const b = await this.bookingFor(p, "finance.edit", bookingId);'
+add "M64 record scope and organisation filter dropped from the due list (every booking with a schedule is listed)" \
+  src/payments/schedules.service.ts \
+  'const scope = await this.access.listWhere(p, "finance.view");' \
+  'const scope = {} as never;'
+add "M65 instalment total check skipped (a schedule that does not add up to the booking total is stored)" \
+  src/payments/schedules.service.ts \
+  'if (sum !== b.totalPaise) {' \
+  'if (false && sum !== b.totalPaise) {'
+add "M66 expected revision check skipped (a stale edit overwrites the current schedule revision)" \
+  src/payments/schedules.service.ts \
+  'if (body.expectedRevision !== currentNumber) {' \
+  'if (false && body.expectedRevision !== currentNumber) {'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -332,7 +350,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

@@ -37,6 +37,9 @@ import { timeStep } from "./support/totp";
  *    booking, records a received advance and a pending cheque, confirms the cheque, downloads a receipt and
  *    refunds part of the advance; the summary follows the D-079 formulas; sales gets 403 on the payments
  *    and its booking view carries no payment field
+ *  7 (FIN-002) accounts sets an instalment schedule (one instalment past due, one due later): the received money
+ *    covers it oldest first, the past one is overdue for its remainder, the due list shows it; a revision
+ *    needs a reason and keeps the first revision in the history; sales gets 403 on the schedule
  */
 
 test.describe.configure({ mode: "serial" });
@@ -220,6 +223,7 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
       { module: "bookings", action: "view", scope: "all" },
       { module: "finance", action: "view", scope: "all" },
       { module: "finance", action: "create", scope: "all" },
+      { module: "finance", action: "edit", scope: "all" },
       { module: "finance", action: "approve", scope: "all" },
     ],
     ["sensitive.customer_payments"],
@@ -641,4 +645,122 @@ test("6. accounts records an advance and a cheque, confirms it, downloads a rece
   await salesPage.goto(`/trips/bookings/${bookingId}`);
   await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
   await expect(salesPage.getByRole("region", { name: "Payments" })).toHaveCount(0);
+});
+
+/** A calendar date in Asia/Kolkata, `days` from today. */
+function istDate(days: number): string {
+  const at = new Date(Date.now() + days * 86_400_000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(at);
+}
+
+interface ScheduleView {
+  bookingNumber: string;
+  totalPaise: string;
+  netReceivedPaise: string;
+  current: {
+    revision: number;
+    overduePaise: string;
+    instalments: {
+      label: string;
+      coveredPaise: string;
+      remainingPaise: string;
+      state: string;
+      isOverdue: boolean;
+    }[];
+  } | null;
+  history: { revision: number; reason: string | null }[];
+}
+
+test("7. accounts sets and revises an instalment schedule; overdue money shows in the due list", async () => {
+  test.setTimeout(120_000);
+  const page = accounts.page as Page;
+  await page.goto(`/trips/bookings/${bookingId}`);
+  const section = page.getByRole("region", { name: "Instalment schedule" });
+  await expect(section.getByText("No schedule yet")).toBeVisible();
+
+  const read = async () =>
+    (await (await api(page, "GET", `/bookings/${bookingId}/schedule`)).json()) as ScheduleView;
+  const start = await read();
+  const total = BigInt(start.totalPaise);
+  const net = BigInt(start.netReceivedPaise);
+  // The first instalment is more than what was received (step 6 left about half the total net), so part of it
+  // stays open and, being past due, overdue.
+  const first = ((net + total) / 2n / 100n) * 100n;
+  const second = total - first;
+  expect(first > net && second > 0n).toBeTruthy();
+
+  async function fill(
+    dialogName: string,
+    rows: { label: string; dueDate: string; amount: bigint }[],
+    reason?: string,
+  ) {
+    const dialog = page.getByRole("dialog", { name: dialogName });
+    for (let i = 0; i < rows.length; i++) {
+      if (i >= (await dialog.getByLabel("Label").count())) {
+        await dialog.getByRole("button", { name: "Add instalment" }).click();
+      }
+      const row = rows[i] as { label: string; dueDate: string; amount: bigint };
+      await dialog.getByLabel("Label").nth(i).fill(row.label);
+      await dialog.getByLabel("Due date").nth(i).fill(row.dueDate);
+      await dialog.getByLabel("Amount (₹)").nth(i).fill(rupeesText(row.amount));
+    }
+    if (reason !== undefined) await dialog.getByLabel("Reason for the revision").fill(reason);
+    await dialog.getByRole("button", { name: "Save schedule" }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  await section.getByRole("button", { name: "Set schedule" }).click();
+  await fill("Set instalment schedule", [
+    { label: "Advance", dueDate: istDate(-3), amount: first },
+    { label: "Balance", dueDate: istDate(10), amount: second },
+  ]);
+  await expect(section.getByText("Overdue", { exact: true }).first()).toBeVisible();
+
+  let s = await read();
+  expect(s.current?.revision).toBe(1);
+  expect(
+    s.current?.instalments.map((i) => [i.label, i.coveredPaise, i.state, i.isOverdue]),
+  ).toEqual([
+    ["Advance", net.toString(), net > 0n ? "PARTIALLY_PAID" : "UNPAID", true],
+    ["Balance", "0", "UNPAID", false],
+  ]);
+  expect(s.current?.overduePaise).toBe((first - net).toString());
+
+  // The due list shows the overdue remainder, and the balance under Upcoming (30 days).
+  await page.goto("/finance/instalments");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Due and overdue instalments" }),
+  ).toBeVisible();
+  const overdueRow = page.getByRole("row", { name: new RegExp(s.bookingNumber) });
+  await expect(overdueRow.filter({ hasText: "Advance" })).toBeVisible();
+  await page.getByRole("tab", { name: "Upcoming" }).click();
+  await page.getByLabel("Due within").selectOption("30");
+  await expect(
+    page.getByRole("row", { name: new RegExp(s.bookingNumber) }).filter({ hasText: "Balance" }),
+  ).toBeVisible();
+
+  // A revision moves the balance and needs a reason; the first revision stays in the history.
+  await page.goto(`/trips/bookings/${bookingId}`);
+  await section.getByRole("button", { name: "Revise schedule" }).click();
+  await fill(
+    "Revise instalment schedule",
+    [
+      { label: "Advance", dueDate: istDate(-3), amount: first },
+      { label: "Balance", dueDate: istDate(20), amount: second },
+    ],
+    "Customer asked to move the balance",
+  );
+  s = await read();
+  expect(s.current?.revision).toBe(2);
+  expect(s.history.map((h) => [h.revision, h.reason])).toEqual([
+    [2, "Customer asked to move the balance"],
+    [1, null],
+  ]);
+
+  // Sales sees the booking but never the schedule.
+  const salesPage = sales.page as Page;
+  expect((await api(salesPage, "GET", `/bookings/${bookingId}/schedule`)).status()).toBe(403);
+  await salesPage.goto(`/trips/bookings/${bookingId}`);
+  await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
+  await expect(salesPage.getByRole("region", { name: "Instalment schedule" })).toHaveCount(0);
 });

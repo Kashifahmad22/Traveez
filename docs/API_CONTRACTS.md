@@ -193,7 +193,19 @@ Source: `packages/contracts/src/payments.ts` (`PAYMENT_ROUTES`, 6 routes). Every
 | `POST /payments/:id/refunds` | `finance.approve` | `{kind: REFUND, idempotencyKey, amountPaise, method, returnedOn, reference?, reason}` or `{kind: REVERSAL, idempotencyKey, reason}` → 201 `paymentSchema`. 422 `payment_not_received`, `exceeds_refundable`, `reversal_after_refund`, `date_in_future`, `idempotency_key_reused` |
 | `GET /payments/:id/receipt` | `finance.view` | `application/pdf` from the frozen receipt snapshot; RECEIVED only (422 `payment_not_received`). A payment receipt, not a tax invoice; no GSTIN or address |
 
-Formulas and status: D-079 (2). Errors: 400 schema; 403 missing key; 404 scope; 422 `PAYMENT_BUSINESS_RULE_CODES`. Audit: `PAYMENT_RECORDED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REVERSED`; reads `PAYMENTS_VIEWED` (ledger) and `PAYMENT_RECEIPT_DOWNLOADED`. No booking or customer view carries a payment field (`PAYMENT_VIEW_KEY` leak guard). The earlier Phase 5 sketch above (`/bookings/{id}/schedule`, refund requests, adjustments, invoices) is not built.
+Formulas and status: D-079 (2). Errors: 400 schema; 403 missing key; 404 scope; 422 `PAYMENT_BUSINESS_RULE_CODES`. Audit: `PAYMENT_RECORDED`, `PAYMENT_CONFIRMED`, `PAYMENT_FAILED`, `PAYMENT_REFUNDED`, `PAYMENT_REVERSED`; reads `PAYMENTS_VIEWED` (ledger) and `PAYMENT_RECEIPT_DOWNLOADED`. No booking or customer view carries a payment field (`PAYMENT_VIEW_KEY` leak guard). The earlier Phase 5 sketch above (refund requests, adjustments, invoices) is not built.
+
+## FIN-002 instalment schedules (D-080)
+
+Source: `packages/contracts/src/schedules.ts` (`SCHEDULE_ROUTES`, 3 routes). Access and errors as FIN-001: `sensitive.customer_payments` (403), booking in the key's record scope (404), 400 schema, 409 VERSION_CONFLICT, 422 `SCHEDULE_BUSINESS_RULE_CODES`.
+
+| Route | Key | Notes |
+|---|---|---|
+| `GET /bookings/:id/schedule` | `finance.view` | `bookingScheduleSchema`: `today` (Asia/Kolkata), `totalPaise`, `netReceivedPaise`, `current` (null until set: revision, reason, instalments with `coveredPaise`, `remainingPaise`, `state`, `isOverdue`; `overduePaise`, `nextDue`), `history` (every revision, newest first), `canEdit` |
+| `PUT /bookings/:id/schedule` | `finance.edit` | `{expectedRevision, instalments: [{label, dueDate, amountPaise}] (1–24, due-date order), reason? (required when expectedRevision > 0)}` → 200 `bookingScheduleSchema`. 422 `schedule_total_mismatch`, `schedule_unchanged`, `booking_cancelled` |
+| `GET /finance/instalments/due` | `finance.view` | `?filter=overdue\|upcoming&withinDays=1..90 (7)&cursor&limit` → `{today, items, nextCursor}`; open instalments of non-cancelled bookings in scope, ordered by due date, booking number, seq |
+
+Allocation (no manual allocation; oldest due first) and overdue rules: D-080 (2). Audit: `PAYMENT_SCHEDULE_SET`; reads `PAYMENT_SCHEDULE_VIEWED`, `INSTALMENTS_DUE_VIEWED`. This replaces the Phase 5 sketch line for `/bookings/{id}/schedule` above.
 
 ## QUO-002 quotation PDF and manual WhatsApp sharing (contracts 0.15.0, D-077)
 

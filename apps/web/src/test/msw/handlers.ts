@@ -2,6 +2,7 @@ import { CSRF_HEADER_NAME } from "@ghar/contracts";
 import { http, HttpResponse } from "msw";
 import { makeUser, TEST_CSRF_TOKEN, TEST_OTPAUTH_URL, TEST_SECRET } from "../fixtures";
 import { paymentDefaultHandlers } from "./payment-handlers";
+import { scheduleDefaultHandlers } from "./schedule-handlers";
 import { problem } from "./problems";
 
 export interface RecordedRequest {
@@ -66,6 +67,7 @@ export function defaultHandlers() {
       HttpResponse.json({ generatedAt: "2026-12-06T08:00:00.000Z" }),
     ),
     ...paymentDefaultHandlers(),
+    ...scheduleDefaultHandlers(),
   ];
 }
 

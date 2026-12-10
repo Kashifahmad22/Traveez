@@ -8,6 +8,8 @@ import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { enquiryPath } from "@/features/itineraries/paths";
 import { canSeePayments } from "@/features/payments/permissions";
 import { PaymentsSection } from "@/features/payments/payments-section";
+import { canSeeSchedules } from "@/features/schedules/permissions";
+import { InstalmentScheduleSection } from "@/features/schedules/schedule-section";
 import { quotationPath } from "@/features/quotations/paths";
 import { isApiError } from "@/lib/api/errors";
 import { bookingsApi } from "../api/bookings-api";
@@ -135,6 +137,7 @@ function BookingView({ booking }: { booking: BookingDetail }) {
       <OperationalDetails booking={booking} />
 
       {canSeePayments(user) ? <PaymentsSection bookingId={booking.id} /> : null}
+      {canSeeSchedules(user) ? <InstalmentScheduleSection bookingId={booking.id} /> : null}
 
       <section aria-labelledby="accepted-heading" className="space-y-4">
         <h2 id="accepted-heading" className="text-lg font-semibold text-foreground">
