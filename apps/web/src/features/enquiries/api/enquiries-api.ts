@@ -1,5 +1,6 @@
 import {
   archiveEnquiryRequestSchema,
+  assignmentHistorySchema,
   changeEnquiryStatusRequestSchema,
   createEnquiryRequestSchema,
   createNoteRequestSchema,
@@ -12,7 +13,9 @@ import {
   timelineResultSchema,
   transferEnquiryOwnerRequestSchema,
   updateEnquiryRequestSchema,
+  type AssignmentHistory,
   type ChangeEnquiryStatusRequest,
+  type EnquiryExportQuery,
   type CreateEnquiryRequest,
   type CreateNoteRequest,
   type EnquiryDetail,
@@ -25,7 +28,7 @@ import {
 } from "@ghar/contracts";
 import type { z } from "zod";
 import { type PageOf, toQueryString } from "@/features/customers/api/customers-api";
-import type { ApiClient } from "@/lib/api/client";
+import type { ApiClient, DownloadedFile } from "@/lib/api/client";
 import { apiClient } from "@/lib/api/instance";
 
 /**
@@ -54,6 +57,8 @@ export function createEnquiriesApi(client: ApiClient) {
           q: query.q,
           customerId: query.customerId,
           status: query.status,
+          stage: query.stage,
+          createdFrom: query.createdFrom,
           priority: query.priority,
           ownerEmployeeId: query.ownerEmployeeId,
           includeArchived: query.includeArchived ? "true" : "false",
@@ -67,6 +72,33 @@ export function createEnquiriesApi(client: ApiClient) {
     /** GET /enquiries/:id [enquiries.view]. 404 covers missing and out of scope. */
     get(enquiryId: string, signal?: AbortSignal): Promise<EnquiryDetail> {
       return client.get(`/enquiries/${id(enquiryId)}`, enquiryDetailSchema, { signal });
+    },
+
+    /** GET /enquiries/:id/assignment-history [enquiries.view] (CRM-6). Newest first; 404 out of scope. */
+    assignmentHistory(enquiryId: string, signal?: AbortSignal): Promise<AssignmentHistory> {
+      return client.get(`/enquiries/${id(enquiryId)}/assignment-history`, assignmentHistorySchema, {
+        signal,
+      });
+    },
+
+    /**
+     * GET /enquiries/export [enquiries.export] (CRM-6). The list filters (including stage and createdFrom),
+     * no page, size or sort. The server builds the CSV and names the file; this only saves it.
+     */
+    exportCsv(query: EnquiryExportQuery, signal?: AbortSignal): Promise<DownloadedFile> {
+      return client.getFile(
+        `/enquiries/export${toQueryString({
+          q: query.q,
+          customerId: query.customerId,
+          status: query.status,
+          stage: query.stage,
+          createdFrom: query.createdFrom,
+          priority: query.priority,
+          ownerEmployeeId: query.ownerEmployeeId,
+          includeArchived: query.includeArchived ? "true" : "false",
+        })}`,
+        { expectedType: "text/csv", signal },
+      );
     },
 
     /** POST /enquiries [enquiries.create]. */

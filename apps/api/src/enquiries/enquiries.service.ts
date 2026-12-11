@@ -15,10 +15,13 @@
 import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
 import {
   canTransitionEnquiry,
+  ENQUIRY_STAGES,
   ENQUIRY_UPDATABLE_FIELDS,
+  EXPORT_MAX_ROWS,
   type ChangeEnquiryStatusRequest,
   type CreateEnquiryRequest,
   type EnquiryDetail,
+  type EnquiryExportQuery,
   type EnquiryListQuery,
   type EnquirySummary,
   type UpdateEnquiryRequest,
@@ -36,6 +39,12 @@ import { CustomerAccessService } from "../customers/customer-access.service";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import { lockCustomerActive, scopedCustomer, type CrmMeta } from "../crm/crm-common";
+import {
+  enquiryExportCsv,
+  exportAuditFilters,
+  withinExportLimit,
+} from "../crm-management/crm-exports";
+import { istDayStart } from "../tasks/task-due";
 import {
   EnquiryAccessService,
   ENQUIRY_ROW_INCLUDE,
@@ -103,13 +112,10 @@ export class EnquiriesService {
   ) {}
 
   async list(p: Principal, q: EnquiryListQuery): Promise<EnquiryListPage> {
-    const filters: Prisma.EnquiryWhereInput[] = [await this.access.listWhere(p, "enquiries.view")];
-    if (q.customerId) filters.push({ customerId: q.customerId });
-    if (q.status) filters.push({ status: q.status });
-    if (q.priority) filters.push({ priority: q.priority });
-    if (q.ownerEmployeeId) filters.push({ ownerId: q.ownerEmployeeId });
-    if (!q.includeArchived) filters.push({ archivedAt: null });
-    if (q.q) filters.push(await this.searchWhere(p.organizationId, q.q));
+    const filters: Prisma.EnquiryWhereInput[] = [
+      await this.access.listWhere(p, "enquiries.view"),
+      ...(await this.filtersOf(p.organizationId, q)),
+    ];
     const where: Prisma.EnquiryWhereInput = { AND: filters };
 
     const [total, rows] = await Promise.all([
@@ -128,6 +134,68 @@ export class EnquiriesService {
       pageSize: q.pageSize,
       total,
     };
+  }
+
+  /**
+   * GET /enquiries/export (CRM-6, D-083): the list filters within the caller's view scope, createdAt then
+   * id, at most EXPORT_MAX_ROWS rows (422 export_too_large otherwise, nothing written). Audited with the
+   * row count and the filters only.
+   */
+  async exportCsv(
+    p: Principal,
+    q: EnquiryExportQuery,
+    meta: CrmMeta,
+  ): Promise<{ csv: string; rowCount: number }> {
+    // Both scopes bound an export: what the caller may list AND what the export key reaches (D-083).
+    const where: Prisma.EnquiryWhereInput = {
+      AND: [
+        await this.access.listWhere(p, "enquiries.view"),
+        await this.access.listWhere(p, "enquiries.export"),
+        ...(await this.filtersOf(p.organizationId, q)),
+      ],
+    };
+    const rows = withinExportLimit(
+      await this.prisma.enquiry.findMany({
+        where,
+        include: ENQUIRY_ROW_INCLUDE,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: EXPORT_MAX_ROWS + 1,
+      }),
+    );
+    const csv = enquiryExportCsv(rows);
+    await this.prisma.$transaction((tx) =>
+      this.audit.record(tx, {
+        organizationId: p.organizationId,
+        actorUserId: p.userId,
+        actorIp: meta.ip,
+        requestId: meta.requestId,
+        action: "ENQUIRIES_EXPORTED",
+        entityType: "Enquiry",
+        after: { rowCount: rows.length, filters: exportAuditFilters(q) },
+      }),
+    );
+    return { csv, rowCount: rows.length };
+  }
+
+  /**
+   * The list filters of GET /enquiries and its export (the record scope is added by the caller).
+   * `stage` keeps the statuses of its stage (ANDed with `status`); `createdFrom` keeps enquiries created
+   * from that Asia/Kolkata date on.
+   */
+  private async filtersOf(
+    organizationId: string,
+    q: EnquiryExportQuery,
+  ): Promise<Prisma.EnquiryWhereInput[]> {
+    const filters: Prisma.EnquiryWhereInput[] = [];
+    if (q.customerId) filters.push({ customerId: q.customerId });
+    if (q.status) filters.push({ status: q.status });
+    if (q.stage) filters.push({ status: { in: [...ENQUIRY_STAGES[q.stage]] } });
+    if (q.createdFrom) filters.push({ createdAt: { gte: istDayStart(q.createdFrom) } });
+    if (q.priority) filters.push({ priority: q.priority });
+    if (q.ownerEmployeeId) filters.push({ ownerId: q.ownerEmployeeId });
+    if (!q.includeArchived) filters.push({ archivedAt: null });
+    if (q.q) filters.push(await this.searchWhere(organizationId, q.q));
+    return filters;
   }
 
   /**

@@ -74,6 +74,18 @@ export function canTransitionEnquiry(from: EnquiryStatus, to: EnquiryStatus): bo
   return (ENQUIRY_TRANSITIONS[from] as readonly EnquiryStatus[]).includes(to);
 }
 
+/**
+ * Pipeline stages (CRM-6, D-083): every status is in exactly one. A lead is an enquiry in NEW or
+ * CONTACTED (D-019). The dashboard CRM counts use the same split as the `stage` list filter.
+ */
+export const ENQUIRY_STAGES = Object.freeze({
+  lead: ["NEW", "CONTACTED"],
+  active: ["QUALIFIED", "QUOTATION_IN_PROGRESS", "QUOTATION_SENT"],
+  closed: ["WON", "LOST"],
+} as const satisfies Record<string, readonly EnquiryStatus[]>);
+export type EnquiryStage = keyof typeof ENQUIRY_STAGES;
+export const ENQUIRY_STAGE_KEYS = Object.keys(ENQUIRY_STAGES) as [EnquiryStage, ...EnquiryStage[]];
+
 export const ENQUIRY_LOST_REASONS = [
   "PRICE",
   "PLANS_CHANGED",
@@ -297,11 +309,17 @@ export const ENQUIRY_SORTS = [
   "-travelStart",
 ] as const;
 
-/** GET /enquiries. `q` matches customer name, phone digits or a destination. Filters only narrow. */
+/**
+ * GET /enquiries. `q` matches customer name, phone digits or a destination. Filters only narrow.
+ * `stage` keeps the statuses of ENQUIRY_STAGES (with `status`, both apply). `createdFrom` keeps
+ * enquiries created on or after that Asia/Kolkata calendar date (CRM-6: the dashboard links here).
+ */
 export const enquiryListQuerySchema = pageQuerySchema.extend({
   q: z.string().trim().min(1).max(100).optional(),
   customerId: idSchema.optional(),
   status: enquiryStatusSchema.optional(),
+  stage: z.enum(ENQUIRY_STAGE_KEYS).optional(),
+  createdFrom: calendarDateSchema.optional(),
   priority: priority.optional(),
   ownerEmployeeId: idSchema.optional(),
   includeArchived: z

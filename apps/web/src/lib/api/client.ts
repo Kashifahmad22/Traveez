@@ -2,6 +2,7 @@ import { CSRF_HEADER_NAME, csrfTokenResponseSchema } from "@ghar/contracts";
 import type { z } from "zod";
 import { readCsrfCookie } from "./csrf";
 import { ApiError, apiErrorFromResponse } from "./errors";
+import { filenameFromContentDisposition } from "./content-disposition";
 
 /**
  * Typed API client. Security properties (FE-001 orchestrator review):
@@ -53,6 +54,16 @@ export interface ApiClient {
    * anything else is an INVALID_RESPONSE. Same credentials, no-store and error handling as JSON.
    */
   getBlob(path: string, options: BlobRequestOptions): Promise<Blob>;
+  /**
+   * GET a binary download whose name the server chooses (Content-Disposition). Same checks as
+   * getBlob; a missing or unsafe filename is an INVALID_RESPONSE, so nothing is saved under a made-up name.
+   */
+  getFile(path: string, options: BlobRequestOptions): Promise<DownloadedFile>;
+}
+
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string;
 }
 
 export interface BlobRequestOptions {
@@ -180,6 +191,22 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     return parsed.data;
   }
 
+  async function getFile(path: string, options: BlobRequestOptions): Promise<DownloadedFile> {
+    const res = await send("GET", path, undefined, undefined, options.signal, options.expectedType);
+    if (!res.ok) return fail(res, options.handles401 ?? false);
+    const type = (res.headers.get("content-type") ?? "").split(";")[0]?.trim().toLowerCase();
+    const filename = filenameFromContentDisposition(res.headers.get("content-disposition"));
+    if (type !== options.expectedType.toLowerCase() || filename === undefined) {
+      throw new ApiError({
+        status: res.status,
+        code: "INVALID_RESPONSE",
+        message: "The server sent an unexpected response.",
+        correlationId: res.headers.get("x-request-id") ?? undefined,
+      });
+    }
+    return { blob: await res.blob(), filename };
+  }
+
   async function getBlob(path: string, options: BlobRequestOptions): Promise<Blob> {
     const res = await send("GET", path, undefined, undefined, options.signal, options.expectedType);
     if (!res.ok) return fail(res, options.handles401 ?? false);
@@ -198,6 +225,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
   return {
     request,
     getBlob,
+    getFile,
     get: (path, schema, options) => request(path, { ...options, schema, method: "GET" }),
     post: (path, body, schema, options) =>
       request(path, { ...options, schema, method: "POST", body }),

@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ENQUIRY_PRIORITIES,
   ENQUIRY_SORTS,
+  ENQUIRY_STAGE_KEYS,
   ENQUIRY_STATUSES,
   hasPermission,
   permissionKey,
@@ -15,16 +16,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
+import { formatCalendarDate } from "@/lib/format-date";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { ExportCsvButton } from "@/features/customers/exports/export-csv-button";
 import { enquiriesApi } from "../api/enquiries-api";
 import { enquiryKeys } from "../query-keys";
-import { PRIORITY_LABELS, SORT_LABELS, STATUS_LABELS } from "../labels";
+import { PRIORITY_LABELS, SORT_LABELS, STAGE_LABELS, STATUS_LABELS } from "../labels";
 import { EnquiryCards, EnquiryTable } from "./enquiry-results";
 import {
   DEFAULT_ENQUIRY_SORT,
   ENQUIRY_SEARCH_DEBOUNCE_MS,
   hasActiveEnquiryFilters,
   parseEnquiryFilters,
+  toEnquiryExportQuery,
   toEnquiryListQuery,
   withEnquiryFilters,
   type EnquiryFilterPatch,
@@ -39,6 +43,7 @@ export function EnquiryListPage() {
   const query = toEnquiryListQuery(filters);
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const canCreate = hasPermission(user, permissionKey("enquiries", "create"));
+  const canExport = hasPermission(user, permissionKey("enquiries", "export"));
   const [searchText, setSearchText] = useState(filters.q);
 
   const list = useQuery({
@@ -135,11 +140,16 @@ export function EnquiryListPage() {
         <h1 id="enquiries-heading" className="text-2xl font-semibold text-foreground">
           Enquiries
         </h1>
-        {canCreate ? (
-          <Button asChild>
-            <Link to="/sales/enquiries/new">New enquiry</Link>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {canExport ? (
+            <ExportCsvButton run={() => enquiriesApi.exportCsv(toEnquiryExportQuery(filters))} />
+          ) : null}
+          {canCreate ? (
+            <Button asChild>
+              <Link to="/sales/enquiries/new">New enquiry</Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <form
@@ -159,6 +169,21 @@ export function EnquiryListPage() {
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
           />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="enquiry-stage">Stage</Label>
+          <Select
+            id="enquiry-stage"
+            value={filters.stage ?? ""}
+            onChange={(event) => update({ stage: event.target.value || undefined })}
+          >
+            <option value="">All stages</option>
+            {ENQUIRY_STAGE_KEYS.map((stage) => (
+              <option key={stage} value={stage}>
+                {STAGE_LABELS[stage]}
+              </option>
+            ))}
+          </Select>
         </div>
         <div className="space-y-2">
           <Label htmlFor="enquiry-status">Status</Label>
@@ -223,6 +248,11 @@ export function EnquiryListPage() {
       {filters.customerId ? (
         <p role="status" className="text-sm text-muted-foreground">
           Showing the enquiries of one customer.
+        </p>
+      ) : null}
+      {filters.createdFrom ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Showing enquiries created since {formatCalendarDate(filters.createdFrom)}.
         </p>
       ) : null}
       {hasActiveEnquiryFilters(filters) ? (

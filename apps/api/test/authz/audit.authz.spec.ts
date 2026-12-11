@@ -1436,6 +1436,60 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     }
   });
 
+  it("CRM-6: the leaver handover audits each moved record and one summary; the exports audit a count, no rows", async () => {
+    const o = () => w.ownerA;
+    const leaver = await createEmployee(w.prisma, w.A.organizationId, {
+      email: "crm6-leaver@ghar-a.test",
+      name: "CRM6 Leaver",
+      departmentCode: "SALES",
+      grants: [
+        g("customers", "view", "all"),
+        g("enquiries", "view", "all"),
+        g("followups", "view", "all"),
+      ],
+    });
+    const target = await createEmployee(w.prisma, w.A.organizationId, {
+      email: "crm6-target@ghar-a.test",
+      name: "CRM6 Target",
+      departmentCode: "SALES",
+      grants: [g("customers", "view", "all"), g("followups", "view", "all")],
+    });
+    const customer = (
+      await o().post("/api/v1/customers", {
+        type: "INDIVIDUAL",
+        displayName: "CRM6 audit secret name",
+        phone: randomMobile(),
+        ownerEmployeeId: leaver.employeeId,
+      })
+    ).body.id as string;
+    await audited(
+      "POST /employees/:id/crm-handover",
+      () =>
+        send(o(), "post", `/api/v1/employees/${leaver.employeeId}/crm-handover`, {
+          customers: { toEmployeeId: target.employeeId },
+          reason,
+        }),
+      [
+        { action: "CUSTOMER_OWNER_CHANGED", entityId: customer, diff: true },
+        { action: "CRM_HANDOVER_COMPLETED", entityId: leaver.employeeId },
+      ],
+    );
+    await audited("GET /customers/export", () => send(o(), "get", "/api/v1/customers/export"), [
+      { action: "CUSTOMERS_EXPORTED" },
+    ]);
+    await audited(
+      "GET /enquiries/export",
+      () => send(o(), "get", "/api/v1/enquiries/export?stage=lead"),
+      [{ action: "ENQUIRIES_EXPORTED" }],
+    );
+    const exportRows = await w.prisma.auditLog.findMany({
+      where: { action: { in: ["CUSTOMERS_EXPORTED", "ENQUIRIES_EXPORTED"] } },
+    });
+    expect(exportRows.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(exportRows)).not.toContain("CRM6 audit secret name");
+    expect(JSON.stringify(exportRows)).not.toContain(customer);
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

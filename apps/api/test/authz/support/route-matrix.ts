@@ -299,6 +299,13 @@ export const ROUTES: readonly RouteSpec[] = [
     }),
   }),
   route("GET", "/employees/:id/departments/history", P("employees.view"), { idKind: "employee" }),
+  // CRM-6 (D-083): the leaver handover. The preview needs employees.view; the move needs employees.edit
+  // plus the assign key of each requested type at scope all (checked by the service).
+  route("GET", "/employees/:id/crm-handover", P("employees.view"), { idKind: "employee" }),
+  route("POST", "/employees/:id/crm-handover", P("employees.edit"), {
+    idKind: "employee",
+    body: (r) => ({ customers: { toEmployeeId: r.otherEmployee }, reason }),
+  }),
 
   // ---- permission templates ----
   route("GET", "/permission-templates", P("employees.view")),
@@ -310,6 +317,8 @@ export const ROUTES: readonly RouteSpec[] = [
 
   // ---- CRM-1: customers, phone deduplication, access requests (D-060…D-065) ----
   route("GET", "/customers", P("customers.view")),
+  // CRM-6 (D-083): the export is declared before /customers/:id, as in the controller.
+  route("GET", "/customers/export", P("customers.export")),
   route("POST", "/customers", P("customers.create"), {
     body: () => ({ type: "INDIVIDUAL", displayName: "Matrix customer", phone: randomMobile() }),
   }),
@@ -318,6 +327,7 @@ export const ROUTES: readonly RouteSpec[] = [
   }),
   route("GET", "/customers/:id", P("customers.view"), { idKind: "customer" }),
   route("GET", "/customers/:id/timeline", P("customers.view"), { idKind: "customer" }),
+  route("GET", "/customers/:id/assignment-history", P("customers.view"), { idKind: "customer" }),
   route("PATCH", "/customers/:id", P("customers.edit"), {
     idKind: "customer",
     body: () => ({ expectedVersion: 1, displayName: "Matrix edit" }),
@@ -400,6 +410,7 @@ export const ROUTES: readonly RouteSpec[] = [
 
   // ---- CRM-4-BE: enquiries, owner, timeline, enquiry notes (D-072) ----
   route("GET", "/enquiries", P("enquiries.view")),
+  route("GET", "/enquiries/export", P("enquiries.export")),
   route("POST", "/enquiries", P("enquiries.create"), {
     body: (r) => ({ customerId: r.customer, destinations: ["Goa"], adults: 2 }),
   }),
@@ -429,6 +440,7 @@ export const ROUTES: readonly RouteSpec[] = [
     idKind: "enquiry",
   }),
   route("GET", "/enquiries/:id/timeline", P("enquiries.view"), { idKind: "enquiry" }),
+  route("GET", "/enquiries/:id/assignment-history", P("enquiries.view"), { idKind: "enquiry" }),
   route("GET", "/enquiries/:id/notes", P("crm.view"), { idKind: "enquiry" }),
   route("POST", "/enquiries/:id/notes", P("crm.create"), {
     idKind: "enquiry",

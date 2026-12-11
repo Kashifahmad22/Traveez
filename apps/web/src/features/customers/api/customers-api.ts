@@ -1,6 +1,7 @@
 import {
   approveCustomerAccessRequestSchema,
   archiveCustomerRequestSchema,
+  assignmentHistorySchema,
   createCustomerAccessRequestSchema,
   createCustomerRequestSchema,
   customerAccessRequestListQuerySchema,
@@ -19,9 +20,11 @@ import {
   timelineResultSchema,
   transferCustomerOwnerRequestSchema,
   updateCustomerRequestSchema,
+  type AssignmentHistory,
   type CustomerAccessRequest,
   type CustomerAccessRequestReview,
   type CustomerDetail,
+  type CustomerExportQuery,
   type CustomerListQuery,
   type CustomerLookupResponse,
   type CustomerSummary,
@@ -30,7 +33,7 @@ import {
   type UpdateCustomerRequest,
 } from "@ghar/contracts";
 import type { z } from "zod";
-import type { ApiClient } from "@/lib/api/client";
+import type { ApiClient, DownloadedFile } from "@/lib/api/client";
 import { apiClient } from "@/lib/api/instance";
 
 /**
@@ -160,6 +163,31 @@ export function createCustomersApi(client: ApiClient) {
         `/customers/owner-candidates${toQueryString({ page, pageSize: 25, q: q || undefined })}`,
         ownerCandidateListSchema,
         { signal },
+      );
+    },
+
+    /** GET /customers/:id/assignment-history [customers.view] (CRM-6). Newest first; 404 out of scope. */
+    assignmentHistory(customerId: string, signal?: AbortSignal): Promise<AssignmentHistory> {
+      return client.get(
+        `/customers/${id(customerId)}/assignment-history`,
+        assignmentHistorySchema,
+        { signal },
+      );
+    },
+
+    /**
+     * GET /customers/export [customers.export] (CRM-6). The list filters only (no page, size or sort), as
+     * parsed by customerExportQuerySchema. The server builds the CSV and names the file; this only saves it.
+     */
+    exportCsv(query: CustomerExportQuery, signal?: AbortSignal): Promise<DownloadedFile> {
+      return client.getFile(
+        `/customers/export${toQueryString({
+          q: query.q,
+          type: query.type,
+          lifecycle: query.lifecycle,
+          includeArchived: query.includeArchived ? "true" : "false",
+        })}`,
+        { expectedType: "text/csv", signal },
       );
     },
 

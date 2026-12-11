@@ -1,5 +1,10 @@
 import type { ENQUIRY_PRIORITIES, ENQUIRY_SORTS, TRIP_TYPES } from "@ghar/contracts";
-import { ENQUIRY_LOST_REASONS, ENQUIRY_STATUSES, type EnquiryStatus } from "@ghar/contracts";
+import {
+  ENQUIRY_LOST_REASONS,
+  ENQUIRY_STATUSES,
+  type EnquiryStage,
+  type EnquiryStatus,
+} from "@ghar/contracts";
 
 /** Display copy for the CRM-4 enums. Keys come from the contract, so a new value fails to typecheck. */
 
@@ -11,6 +16,13 @@ export const STATUS_LABELS: Record<EnquiryStatus, string> = {
   QUOTATION_SENT: "Quotation sent",
   WON: "Won",
   LOST: "Lost",
+};
+
+/** Pipeline stage filter labels (CRM-6): lead = NEW or CONTACTED, closed = WON or LOST. */
+export const STAGE_LABELS: Record<EnquiryStage, string> = {
+  lead: "Lead",
+  active: "Active",
+  closed: "Closed",
 };
 
 export type LostReason = (typeof ENQUIRY_LOST_REASONS)[number];

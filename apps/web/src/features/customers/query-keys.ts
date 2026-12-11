@@ -17,6 +17,8 @@ export const customerKeys = {
     ["customers", "candidates", "transfer", customerId, q] as const,
   /** Owner candidates for a customer being created (prefix: ["customers","candidates","owner"]). */
   ownerCandidates: (q: string) => ["customers", "candidates", "owner", q] as const,
+  /** Assignment history of one customer (CRM-6). Changes to ownership refresh it via ["customers"]. */
+  history: (customerId: string) => ["customers", "history", customerId] as const,
   mine: (query: object) => ["customers", "access-requests", "mine", query] as const,
   queue: (query: object) => ["customers", "access-requests", "queue", query] as const,
 };

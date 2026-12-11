@@ -11,6 +11,7 @@ import { MembershipsTab } from "../department-screens/memberships-tab";
 import { adminApi } from "../api/admin-api";
 import { adminKeys } from "../query-keys";
 import { ActivationCard } from "./activation-card";
+import { CrmHandoverCard } from "./crm-handover/crm-handover-card";
 import { LifecycleCard } from "./lifecycle-card";
 import { EmployeeHeader } from "./employee-header";
 import { ProfileTab } from "./profile-tab";
@@ -84,6 +85,7 @@ export function EmployeeDetailPage() {
             <ProfileTab employee={employee} />
             <ActivationCard employee={employee} />
             <LifecycleCard employee={employee} />
+            <CrmHandoverCard employee={employee} />
           </div>
         )}
       </Tabs>

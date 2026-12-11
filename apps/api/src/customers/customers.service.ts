@@ -6,9 +6,11 @@
 import { ForbiddenException, Inject, Injectable } from "@nestjs/common";
 import {
   CUSTOMER_TIMELINE_FIELDS,
+  EXPORT_MAX_ROWS,
   normalizePhone,
   type CreateCustomerRequest,
   type CustomerDetail,
+  type CustomerExportQuery,
   type CustomerListQuery,
   type CustomerSummary,
   type FieldError,
@@ -23,6 +25,11 @@ import {
 } from "../access/exceptions";
 import { ActivityWriter } from "../activity/activity-writer";
 import { AuditService } from "../audit/audit.service";
+import {
+  customerExportCsv,
+  exportAuditFilters,
+  withinExportLimit,
+} from "../crm-management/crm-exports";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 import {
@@ -171,6 +178,19 @@ function searchWhere(q: string): Prisma.CustomerWhereInput {
   return { OR: or };
 }
 
+/** The list filters of GET /customers and GET /customers/export (the caller's record scope is added by the caller). */
+function customerFilters(q: CustomerExportQuery): Prisma.CustomerWhereInput[] {
+  const filters: Prisma.CustomerWhereInput[] = [];
+  if (q.type) filters.push({ type: q.type });
+  if (q.lifecycle) filters.push({ lifecycle: q.lifecycle });
+  if (q.ownerEmployeeId) filters.push({ ownerId: q.ownerEmployeeId });
+  if (q.departmentId) filters.push({ departmentId: q.departmentId });
+  if (q.tag) filters.push({ tags: { has: q.tag } });
+  if (!q.includeArchived) filters.push({ archivedAt: null });
+  if (q.q) filters.push(searchWhere(q.q));
+  return filters;
+}
+
 @Injectable()
 export class CustomersService {
   constructor(
@@ -190,14 +210,10 @@ export class CustomersService {
     pageSize: number;
     total: number;
   }> {
-    const filters: Prisma.CustomerWhereInput[] = [await this.access.listWhere(p, "customers.view")];
-    if (q.type) filters.push({ type: q.type });
-    if (q.lifecycle) filters.push({ lifecycle: q.lifecycle });
-    if (q.ownerEmployeeId) filters.push({ ownerId: q.ownerEmployeeId });
-    if (q.departmentId) filters.push({ departmentId: q.departmentId });
-    if (q.tag) filters.push({ tags: { has: q.tag } });
-    if (!q.includeArchived) filters.push({ archivedAt: null });
-    if (q.q) filters.push(searchWhere(q.q));
+    const filters: Prisma.CustomerWhereInput[] = [
+      await this.access.listWhere(p, "customers.view"),
+      ...customerFilters(q),
+    ];
     const where: Prisma.CustomerWhereInput = { AND: filters };
 
     const [total, rows] = await Promise.all([
@@ -211,6 +227,47 @@ export class CustomersService {
       }),
     ]);
     return { items: rows.map(summaryOf), page: q.page, pageSize: q.pageSize, total };
+  }
+
+  /**
+   * GET /customers/export (CRM-6, D-083): the list filters within the caller's view scope, createdAt then
+   * id, at most EXPORT_MAX_ROWS rows (422 export_too_large otherwise, nothing written). Audited with the
+   * row count and the filters only.
+   */
+  async exportCsv(
+    p: Principal,
+    q: CustomerExportQuery,
+    meta: CustomerMeta,
+  ): Promise<{ csv: string; rowCount: number }> {
+    // Both scopes bound an export: what the caller may list AND what the export key reaches (D-083).
+    const where: Prisma.CustomerWhereInput = {
+      AND: [
+        await this.access.listWhere(p, "customers.view"),
+        await this.access.listWhere(p, "customers.export"),
+        ...customerFilters(q),
+      ],
+    };
+    const rows = withinExportLimit(
+      await this.prisma.customer.findMany({
+        where,
+        include: CUSTOMER_ROW_INCLUDE,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: EXPORT_MAX_ROWS + 1,
+      }),
+    );
+    const csv = customerExportCsv(rows);
+    await this.prisma.$transaction((tx) =>
+      this.audit.record(tx, {
+        organizationId: p.organizationId,
+        actorUserId: p.userId,
+        actorIp: meta.ip,
+        requestId: meta.requestId,
+        action: "CUSTOMERS_EXPORTED",
+        entityType: "Customer",
+        after: { rowCount: rows.length, filters: exportAuditFilters(q) },
+      }),
+    );
+    return { csv, rowCount: rows.length };
   }
 
   async get(p: Principal, id: string): Promise<CustomerDetail> {

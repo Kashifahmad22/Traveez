@@ -147,3 +147,43 @@ describe("dashboard summary contract", () => {
     expect(parse({ team }).success).toBe(false);
   });
 });
+
+describe("dashboard CRM section (CRM-6, D-083)", () => {
+  const crm = {
+    enquiries: { scope: "own", leads: 4, active: 2, createdThisMonth: 3, monthStart: "2026-12-01" },
+    followUps: { dueToday: 1, overdue: 2 },
+  };
+
+  it("accepts both sub-sections, or either alone", () => {
+    expect(parse({ generatedAt: AT, crm }).success).toBe(true);
+    expect(parse({ generatedAt: AT, crm: { followUps: crm.followUps } }).success).toBe(true);
+    expect(parse({ generatedAt: AT, crm: { enquiries: crm.enquiries } }).success).toBe(true);
+  });
+
+  it("is absent, never empty, when the caller may see neither", () => {
+    expect(parse({ generatedAt: AT, crm: {} }).success).toBe(false);
+    expect(parse({ generatedAt: AT, crm: null }).success).toBe(false);
+  });
+
+  it("counts are non-negative integers and the month starts on day 1", () => {
+    expect(
+      parse({ generatedAt: AT, crm: { followUps: { dueToday: -1, overdue: 0 } } }).success,
+    ).toBe(false);
+    expect(
+      parse({
+        generatedAt: AT,
+        crm: { enquiries: { ...crm.enquiries, monthStart: "2026-12-02" } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("has no on-hold figure (enquiries have no ON_HOLD status) and no money", () => {
+    expect(
+      parse({ generatedAt: AT, crm: { enquiries: { ...crm.enquiries, onHold: 1 } } }).success,
+    ).toBe(false);
+    expect(
+      parse({ generatedAt: AT, crm: { enquiries: { ...crm.enquiries, budgetPaise: "1" } } })
+        .success,
+    ).toBe(false);
+  });
+});

@@ -10,6 +10,13 @@
  *                   employees inside the caller's `employees.view` record scope (the same scope as
  *                   GET /employees), so out-of-scope employees never contribute.
  *   recentActivity  present only for the organisation owner (D-046: the audit log is owner-only).
+ *   crm             CRM-6 (D-083), present when at least one of its parts is:
+ *     enquiries     with `enquiries.view`: non-archived enquiries in that scope by stage (ENQUIRY_STAGES),
+ *                   and those created since the first day of the current Asia/Kolkata month. Each figure
+ *                   equals the `total` of GET /enquiries with the matching filter (AC-21):
+ *                   leads = ?stage=lead, active = ?stage=active, createdThisMonth = ?createdFrom=monthStart.
+ *     followUps     with `followups.view`: the caller's own OPEN tasks due today / overdue (IST), equal to
+ *                   GET /tasks?view=assigned&due=today / &due=overdue (private tasks are the caller's own).
  * The scope attached to `dashboard.view` itself does not narrow these sections in v1; each section
  * follows the permission of the data it counts (EMPLOYEE_ACCESS §5: aggregates go through the same
  * scope as lists).
@@ -17,7 +24,7 @@
  * No money, supplier, margin, payment or tax data is part of this contract.
  */
 import { z } from "zod";
-import { instantSchema } from "./common.js";
+import { calendarDateSchema, instantSchema } from "./common.js";
 import { auditEventSchema } from "./admin.js";
 import { scopeSchema } from "./permissions.js";
 
@@ -89,10 +96,40 @@ export const dashboardRecentActivitySchema = z.strictObject({
   items: z.array(dashboardActivityItemSchema).max(DASHBOARD_ACTIVITY_LIMIT),
 });
 
+export const dashboardCrmEnquiriesSchema = z.strictObject({
+  /** The caller's own enquiries.view scope that bounded these counts (for labelling only). */
+  scope: scopeSchema,
+  leads: count,
+  active: count,
+  createdThisMonth: count,
+  /** First day of the current Asia/Kolkata month (the createdFrom of createdThisMonth). */
+  monthStart: calendarDateSchema.refine((d) => d.endsWith("-01"), {
+    error: "monthStart must be the first day of a month",
+  }),
+});
+export type DashboardCrmEnquiries = z.infer<typeof dashboardCrmEnquiriesSchema>;
+
+export const dashboardCrmFollowUpsSchema = z.strictObject({
+  dueToday: count,
+  overdue: count,
+});
+export type DashboardCrmFollowUps = z.infer<typeof dashboardCrmFollowUpsSchema>;
+
+export const dashboardCrmSchema = z
+  .strictObject({
+    enquiries: dashboardCrmEnquiriesSchema.optional(),
+    followUps: dashboardCrmFollowUpsSchema.optional(),
+  })
+  .refine((c) => c.enquiries !== undefined || c.followUps !== undefined, {
+    error: "crm is absent, never empty",
+  });
+export type DashboardCrm = z.infer<typeof dashboardCrmSchema>;
+
 export const dashboardSummarySchema = z.strictObject({
   /** When the server computed the figures. */
   generatedAt: instantSchema,
   team: dashboardTeamSchema.optional(),
   recentActivity: dashboardRecentActivitySchema.optional(),
+  crm: dashboardCrmSchema.optional(),
 });
 export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;

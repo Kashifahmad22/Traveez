@@ -4,6 +4,7 @@
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
 #   bash test/authz/mutation-check.sh
+#   MUTANT_FILTER='^M(9[4-9]|1[0-9][0-9])' bash test/authz/mutation-check.sh   # only the mutants whose name matches (extended regex)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -446,6 +447,59 @@ add "M93 reminders due at 00:00 Asia/Kolkata instead of 18:00 (the due instant i
   'export const REMINDER_DUE_HOUR_IST = "18:00:00";' \
   'export const REMINDER_DUE_HOUR_IST = "00:00:00";'
 
+add "M94 customer export ignores the caller's scope (every customer of the organisation is exported)" \
+  src/customers/customers.service.ts \
+  '        await this.access.listWhere(p, "customers.view"),
+        await this.access.listWhere(p, "customers.export"),' \
+  '        { organizationId: p.organizationId },
+        await this.access.listWhere(p, "customers.export"),'
+add "M94b enquiry export ignores the caller's scope (every enquiry of the organisation is exported)" \
+  src/enquiries/enquiries.service.ts \
+  '      AND: [
+        await this.access.listWhere(p, "enquiries.view"),' \
+  '      AND: [
+        { organizationId: p.organizationId },'
+add "M95 customer export answers to customers.view instead of customers.export" \
+  src/customers/customers.controller.ts \
+  '@Requires("customers.export")' \
+  '@Requires("customers.view")'
+add "M95b enquiry export answers to enquiries.view instead of enquiries.export" \
+  src/enquiries/enquiries.controller.ts \
+  '@Requires("enquiries.export")' \
+  '@Requires("enquiries.view")'
+add "M96 handover accepts a caller with any scope on the assign key (not only scope all)" \
+  src/crm-management/crm-handover.service.ts \
+  'if (scopeOf(p, key) !== "all") throw new PermissionDeniedException(key);' \
+  'if (scopeOf(p, key) === undefined) throw new PermissionDeniedException(key);'
+add "M97 handover target is not checked for the type's view key (a target without customers.view receives customers)" \
+  src/crm-management/crm-handover.service.ts \
+  'eligibleTargetWhere(p, type)],' \
+  '{ organizationId: p.organizationId }],'
+add "M98 handover moves tasks the target cannot see (task visibility check removed)" \
+  src/crm-management/crm-handover.service.ts \
+  'if (!(await this.targetSees(tx, to, row))) throw cannotSeeRecord();' \
+  'if (false && !(await this.targetSees(tx, to, row))) throw cannotSeeRecord();'
+add "M99 assignment history readable for any customer of the organisation (record scope removed)" \
+  src/crm-management/assignment-history.service.ts \
+  'const row = await this.customers.loadScoped(p, "customers.view", id);' \
+  'const row = await this.customers.loadScoped({ ...p, isOwner: true }, "customers.view", id);'
+add "M100 dashboard CRM enquiry counts ignore the caller's scope (organisation-wide counts)" \
+  src/dashboard/dashboard.service.ts \
+  'AND: [await this.enquiries.listWhere(p, "enquiries.view"), { archivedAt: null }],' \
+  'AND: [{ organizationId: p.organizationId }, { archivedAt: null }],'
+add "M101 enquiry stage filter widened to every status (stage=lead returns all enquiries)" \
+  src/enquiries/enquiries.service.ts \
+  'if (q.stage) filters.push({ status: { in: [...ENQUIRY_STAGES[q.stage]] } });' \
+  'if (q.stage) filters.push({ status: { in: Object.values(ENQUIRY_STAGES).flat() } });'
+add "M102 customer export ignores the export key's own scope (view all + export own exports every customer)" \
+  src/customers/customers.service.ts \
+  'await this.access.listWhere(p, "customers.export"),' \
+  '{},'
+add "M102b enquiry export ignores the export key's own scope (view all + export own exports every enquiry)" \
+  src/enquiries/enquiries.service.ts \
+  'await this.access.listWhere(p, "enquiries.export"),' \
+  '{},'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -453,6 +507,7 @@ for f in "${FILES[@]}"; do cp "$f" "$BACKUP/$(echo "$f" | tr / _)"; done
 
 status=0
 for i in "${!NAMES[@]}"; do
+  if [ -n "${MUTANT_FILTER:-}" ] && ! echo "${NAMES[$i]}" | grep -Eq "$MUTANT_FILTER"; then continue; fi
   f=${FILES[$i]}
   python3 - "$f" "${FROMS[$i]}" "${TOS[$i]}" <<'PY' || { echo "SETUP FAILED: ${NAMES[$i]}"; status=1; continue; }
 import sys
@@ -469,8 +524,8 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
-    pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
+    pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
   restore

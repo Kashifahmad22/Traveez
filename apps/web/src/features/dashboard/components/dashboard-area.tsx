@@ -9,6 +9,7 @@ import { dashboardApi } from "../api/dashboard-api";
 import { dashboardKeys } from "../api/dashboard-keys";
 import { DASHBOARD_EMPTY_MESSAGE } from "../dashboard-model";
 import { RecentActivity } from "./recent-activity";
+import { CrmEnquiries, CrmFollowUps } from "./crm-summary";
 import { TeamSummary } from "./team-summary";
 
 /**
@@ -47,9 +48,9 @@ function DashboardContent() {
 }
 
 function DashboardSections({ summary }: { summary: DashboardSummary }) {
-  const { team, recentActivity } = summary;
+  const { team, recentActivity, crm } = summary;
   // UI spec v0.5: with no sections, the single empty state and nothing else (no "Updated" line).
-  if (!team && !recentActivity) {
+  if (!team && !recentActivity && !crm) {
     return (
       <p
         role="status"
@@ -67,6 +68,8 @@ function DashboardSections({ summary }: { summary: DashboardSummary }) {
       <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         {team ? <TeamSummary team={team} /> : null}
         {recentActivity ? <RecentActivity items={recentActivity.items} /> : null}
+        {crm?.enquiries ? <CrmEnquiries enquiries={crm.enquiries} /> : null}
+        {crm?.followUps ? <CrmFollowUps followUps={crm.followUps} /> : null}
       </div>
     </div>
   );

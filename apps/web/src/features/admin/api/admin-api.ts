@@ -13,6 +13,9 @@ import {
   bulkTransferResponseSchema,
   copyAccessFromRequestSchema,
   createAssignmentRequestSchema,
+  crmHandoverPreviewSchema,
+  crmHandoverRequestSchema,
+  crmHandoverResultSchema,
   createDepartmentRequestSchema,
   cursorResultSchema,
   deactivateEmployeeRequestSchema,
@@ -156,6 +159,29 @@ export function createAdminApi(client: ApiClient) {
         method: "POST",
         schema: inviteEmployeeResponseSchema, // service returns { employeeId, userId, activationUrl, activationExpiresAt }
       });
+    },
+    /**
+     * GET /employees/:id/crm-handover — employees.view (CRM-6). Counts of what the employee still owns or has
+     * open; only the types the caller may move are present in the answer.
+     */
+    getCrmHandoverPreview(employeeId: string, signal?: AbortSignal) {
+      return client.get(`/employees/${id(employeeId)}/crm-handover`, crmHandoverPreviewSchema, {
+        signal,
+      });
+    },
+    /**
+     * POST /employees/:id/crm-handover — employees.edit (CRM-6). One target per type; customers, enquiries and
+     * tasks move in one transaction. The server answers 422 for a bad target or an assignee who cannot see a
+     * linked record; nothing moves in that case.
+     */
+    handOverCrm(employeeId: string, body: In<typeof crmHandoverRequestSchema>) {
+      return send(
+        "POST",
+        `/employees/${id(employeeId)}/crm-handover`,
+        crmHandoverRequestSchema,
+        body,
+        crmHandoverResultSchema,
+      );
     },
     /** POST /employees/:id/deactivate — employees.edit; never the owner or yourself. */
     deactivate(employeeId: string, body: In<typeof deactivateEmployeeRequestSchema>) {

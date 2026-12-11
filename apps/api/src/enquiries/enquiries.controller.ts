@@ -9,10 +9,13 @@ import {
   Patch,
   Query,
   Req,
+  Res,
 } from "@nestjs/common";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import {
   archiveEnquiryRequestSchema,
+  assignmentHistorySchema,
+  enquiryExportQuerySchema,
   changeEnquiryStatusRequestSchema,
   createEnquiryRequestSchema,
   createNoteRequestSchema,
@@ -32,6 +35,7 @@ import {
   type ChangeEnquiryStatusRequest,
   type CreateEnquiryRequest,
   type CreateNoteRequest,
+  type EnquiryExportQuery,
   type EnquiryListQuery,
   type OwnerCandidateQuery,
   type TimelineQuery,
@@ -44,7 +48,10 @@ import { Auth } from "../access/request-auth.decorator";
 import { requestMeta } from "../common/request-meta";
 import { uuidParam } from "../common/uuid.pipe";
 import { ZodPipe } from "../common/zod.pipe";
+import { AssignmentHistoryService } from "../crm-management/assignment-history.service";
+import { csvDownload } from "../crm-management/crm-exports";
 import { NotesService } from "../crm/notes.service";
+import { istDateOf } from "../tasks/task-due";
 import { TimelineService } from "../activity/timeline.service";
 import { EnquiriesService } from "./enquiries.service";
 import { EnquiryOwnerCandidatesService } from "./enquiry-owner-candidates.service";
@@ -64,6 +71,7 @@ export class EnquiriesController {
     @Inject(EnquiryOwnerCandidatesService) private readonly owners: EnquiryOwnerCandidatesService,
     @Inject(TimelineService) private readonly timeline: TimelineService,
     @Inject(NotesService) private readonly notes: NotesService,
+    @Inject(AssignmentHistoryService) private readonly history: AssignmentHistoryService,
   ) {}
 
   @Get()
@@ -80,6 +88,19 @@ export class EnquiriesController {
     @Req() req: Request,
   ) {
     return enquiryDetailSchema.parse(await this.svc.create(a.principal, b, requestMeta(req)));
+  }
+
+  /** Literal path: declared before `:id` so it is never read as an id (CRM-6, D-083). */
+  @Get("export")
+  @Requires("enquiries.export")
+  async export(
+    @Auth() a: RequestAuth,
+    @Query(ZodPipe(enquiryExportQuerySchema)) q: EnquiryExportQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const out = await this.svc.exportCsv(a.principal, q, requestMeta(req));
+    return csvDownload(res, "enquiries", istDateOf(new Date()), out.csv);
   }
 
   @Get("owner-candidates")
@@ -178,6 +199,12 @@ export class EnquiriesController {
     @Query(ZodPipe(ownerCandidateQuerySchema)) q: OwnerCandidateQuery,
   ) {
     return ownerCandidateListSchema.parse(await this.owners.forEnquiry(a.principal, id, q));
+  }
+
+  @Get(":id/assignment-history")
+  @Requires("enquiries.view")
+  async assignmentHistory(@Auth() a: RequestAuth, @Param("id", uuidParam) id: string) {
+    return assignmentHistorySchema.parse(await this.history.forEnquiry(a.principal, id));
   }
 
   @Get(":id/timeline")
