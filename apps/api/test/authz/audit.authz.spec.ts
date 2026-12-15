@@ -1393,16 +1393,20 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
       select: { totalPaise: true },
     });
     const first = totalPaise / 2n;
+    // Due dates relative to today and beyond the widest reminder window (30 days), so that setting
+    // the schedule never also creates a payment reminder task (FIN-003) whatever day the suite runs.
+    const inDays = (n: number) =>
+      new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
     await audited(
       "PUT /bookings/:id/schedule",
       () =>
         send(SUPER, "put", `/api/v1/bookings/${bk}/schedule`, {
           expectedRevision: 0,
           instalments: [
-            { label: "Advance", dueDate: "2026-12-20", amountPaise: first.toString() },
+            { label: "Advance", dueDate: inDays(60), amountPaise: first.toString() },
             {
               label: "Balance",
-              dueDate: "2027-01-20",
+              dueDate: inDays(90),
               amountPaise: (totalPaise - first).toString(),
             },
           ],
