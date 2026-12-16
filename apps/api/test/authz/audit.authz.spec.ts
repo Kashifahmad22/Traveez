@@ -1494,6 +1494,175 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     expect(JSON.stringify(exportRows)).not.toContain(customer);
   });
 
+  it("SUP-2: rooms, availability, contracts and rates, one audit row per change, no amounts or notes text", async () => {
+    const o = () => w.ownerA;
+    const H = (
+      await send(o(), "post", "/api/v1/hotels", {
+        supplierId: w.A.hotelSupplier,
+        name: "Audit SUP-2 hotel",
+        city: "Jaipur",
+      })
+    ).body.id as string;
+    const R = (
+      await audited(
+        "POST /hotels/:id/rooms",
+        () =>
+          send(o(), "post", `/api/v1/hotels/${H}/rooms`, {
+            name: "Audit room",
+            maxAdults: 2,
+            maxChildren: 1,
+            maxOccupancy: 3,
+            description: "Audit room description text",
+          }),
+        [{ action: "HOTEL_ROOM_CREATED" }],
+      )
+    ).body.id as string;
+    // Versions: create 1, update 2, archive 3, restore 4.
+    await audited(
+      "PATCH /hotel-rooms/:id",
+      () =>
+        send(o(), "patch", `/api/v1/hotel-rooms/${R}`, {
+          expectedVersion: 1,
+          name: "Audit room renamed",
+        }),
+      [{ action: "HOTEL_ROOM_UPDATED", entityId: R }],
+    );
+    await audited(
+      "POST /hotel-rooms/:id/archive",
+      () => send(o(), "post", `/api/v1/hotel-rooms/${R}/archive`, { expectedVersion: 2, reason }),
+      [{ action: "HOTEL_ROOM_ARCHIVED", entityId: R }],
+    );
+    await audited(
+      "POST /hotel-rooms/:id/restore",
+      () => send(o(), "post", `/api/v1/hotel-rooms/${R}/restore`, { expectedVersion: 3, reason }),
+      [{ action: "HOTEL_ROOM_RESTORED", entityId: R }],
+    );
+    const AV = (
+      await audited(
+        "POST /hotels/:id/availability",
+        () =>
+          send(o(), "post", `/api/v1/hotels/${H}/availability`, {
+            roomCategoryId: R,
+            dateFrom: "2027-07-01",
+            dateTo: "2027-07-03",
+            status: "STOP_SALE",
+            note: "Audit availability note text",
+          }),
+        [{ action: "HOTEL_AVAILABILITY_SET" }],
+      )
+    ).body.id as string;
+    await audited(
+      "POST /hotel-availability/:id/remove",
+      () => send(o(), "post", `/api/v1/hotel-availability/${AV}/remove`),
+      [{ action: "HOTEL_AVAILABILITY_REMOVED", entityId: AV }],
+    );
+    // Versions: create 1, update 2, cancel uses 2.
+    const C = (
+      await audited(
+        "POST /hotels/:id/contracts",
+        () =>
+          send(o(), "post", `/api/v1/hotels/${H}/contracts`, {
+            name: "Audit contract",
+            reference: "AUD-REF-1",
+            notes: "Audit contract notes text",
+            validFrom: "2027-01-01",
+            validTo: "2027-12-31",
+          }),
+        [{ action: "HOTEL_CONTRACT_CREATED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "PATCH /hotel-contracts/:id",
+      () =>
+        send(o(), "patch", `/api/v1/hotel-contracts/${C}`, {
+          expectedVersion: 1,
+          name: "Audit contract renamed",
+          notes: "Audit contract notes changed",
+        }),
+      [{ action: "HOTEL_CONTRACT_UPDATED", entityId: C }],
+    );
+    const RT = (
+      await audited(
+        "POST /hotels/:id/rates",
+        () =>
+          send(o(), "post", `/api/v1/hotels/${H}/rates`, {
+            roomCategoryId: R,
+            mealPlan: "CP",
+            seasonName: "Audit season",
+            validFrom: "2027-04-01",
+            validTo: "2027-04-10",
+            days: [1, 2, 3, 4, 5, 6, 7],
+            currency: "INR",
+            singleMinor: "123456",
+            doubleMinor: "234567",
+            extraAdultMinor: null,
+            childWithBedMinor: null,
+            childNoBedMinor: null,
+            taxInclusive: false,
+            contractId: C,
+          }),
+        [{ action: "HOTEL_RATE_CREATED" }],
+      )
+    ).body.id as string;
+    const NEW = (
+      await audited(
+        "POST /hotel-rates/:id/revise",
+        () =>
+          send(o(), "post", `/api/v1/hotel-rates/${RT}/revise`, {
+            expectedVersion: 1,
+            reason,
+            rate: {
+              roomCategoryId: R,
+              mealPlan: "CP",
+              seasonName: "Audit season",
+              validFrom: "2027-04-01",
+              validTo: "2027-04-10",
+              days: [1, 2, 3, 4, 5, 6, 7],
+              currency: "INR",
+              singleMinor: "130000",
+              doubleMinor: "240000",
+              extraAdultMinor: null,
+              childWithBedMinor: null,
+              childNoBedMinor: null,
+              taxInclusive: false,
+              contractId: C,
+            },
+          }),
+        [{ action: "HOTEL_RATE_REVISED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "POST /hotel-rates/:id/retire",
+      () => send(o(), "post", `/api/v1/hotel-rates/${NEW}/retire`, { expectedVersion: 1, reason }),
+      [{ action: "HOTEL_RATE_RETIRED", entityId: NEW }],
+    );
+    await audited(
+      "POST /hotel-contracts/:id/cancel",
+      () =>
+        send(o(), "post", `/api/v1/hotel-contracts/${C}/cancel`, { expectedVersion: 2, reason }),
+      [{ action: "HOTEL_CONTRACT_CANCELLED", entityId: C }],
+    );
+    // No amount, note, description or reason text anywhere in this chain of audit rows.
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityId: { in: [H, R, AV, C, RT, NEW] } },
+    });
+    expect(rows.length).toBeGreaterThanOrEqual(12);
+    const text = JSON.stringify(rows);
+    for (const secret of [
+      "123456",
+      "234567",
+      "130000",
+      "240000",
+      "Audit room description text",
+      "Audit availability note text",
+      "Audit contract notes",
+      "AUD-REF-1",
+      reason,
+    ]) {
+      expect(text, secret).not.toContain(secret);
+    }
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

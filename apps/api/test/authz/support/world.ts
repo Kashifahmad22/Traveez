@@ -94,6 +94,14 @@ export interface OrgRecords {
   hotel: string;
   /** A TRANSPORT vehicle created by the owner, through POST /transport/vehicles (ENG-1-BE). */
   vehicle: string;
+  /** A room category of `hotel`, created by the owner through POST /hotels/{id}/rooms (SUP-2-BE). */
+  hotelRoom: string;
+  /** A contract of `hotel`, created by the owner through POST /hotels/{id}/contracts (SUP-2-BE). */
+  hotelContract: string;
+  /** An ACTIVE rate of `hotelRoom` under `hotelContract`, created through POST /hotels/{id}/rates (SUP-2-BE). */
+  hotelRate: string;
+  /** A whole-hotel availability period of `hotel`, created through POST /hotels/{id}/availability (SUP-2-BE). */
+  hotelAvailability: string;
 }
 
 export interface World {
@@ -325,6 +333,51 @@ async function buildRecords(
     throw new Error(
       `vehicle create failed: ${vehicleRec.status} ${JSON.stringify(vehicleRec.body)}`,
     );
+  const hotelId = hotelRec.body.id as string;
+  const roomRec = await owner.post(`/api/v1/hotels/${hotelId}/rooms`, {
+    name: `Matrix room ${tag}`,
+    maxAdults: 2,
+    maxChildren: 1,
+    maxOccupancy: 3,
+  });
+  if (roomRec.status !== 201)
+    throw new Error(`room create failed: ${roomRec.status} ${JSON.stringify(roomRec.body)}`);
+  const contractRec = await owner.post(`/api/v1/hotels/${hotelId}/contracts`, {
+    name: `Matrix contract ${tag}`,
+    validFrom: "2027-01-01",
+    validTo: "2027-12-31",
+  });
+  if (contractRec.status !== 201)
+    throw new Error(
+      `contract create failed: ${contractRec.status} ${JSON.stringify(contractRec.body)}`,
+    );
+  const rateRec = await owner.post(`/api/v1/hotels/${hotelId}/rates`, {
+    roomCategoryId: roomRec.body.id as string,
+    mealPlan: "CP",
+    seasonName: "Matrix season",
+    validFrom: "2027-04-01",
+    validTo: "2027-04-30",
+    currency: "INR",
+    singleMinor: "100000",
+    doubleMinor: "120000",
+    extraAdultMinor: null,
+    childWithBedMinor: null,
+    childNoBedMinor: null,
+    taxInclusive: false,
+    contractId: contractRec.body.id as string,
+  });
+  if (rateRec.status !== 201)
+    throw new Error(`rate create failed: ${rateRec.status} ${JSON.stringify(rateRec.body)}`);
+  const availRec = await owner.post(`/api/v1/hotels/${hotelId}/availability`, {
+    roomCategoryId: null,
+    dateFrom: "2027-06-01",
+    dateTo: "2027-06-02",
+    status: "ON_REQUEST",
+  });
+  if (availRec.status !== 201)
+    throw new Error(
+      `availability create failed: ${availRec.status} ${JSON.stringify(availRec.body)}`,
+    );
   const enq = await owner.post("/api/v1/enquiries", {
     customerId: cust.body.id as string,
     destinations: ["Goa"],
@@ -499,6 +552,10 @@ async function buildRecords(
     supplier: otherSup.body.id as string,
     hotel: hotelRec.body.id as string,
     vehicle: vehicleRec.body.id as string,
+    hotelRoom: roomRec.body.id as string,
+    hotelContract: contractRec.body.id as string,
+    hotelRate: rateRec.body.id as string,
+    hotelAvailability: availRec.body.id as string,
   };
 }
 
@@ -560,6 +617,7 @@ export async function buildWorld(): Promise<World> {
       quotation: A.quotation,
       hotelSupplier: A.hotelSupplier,
       vendor: A.vendor,
+      hotelRoom: A.hotelRoom,
     },
     async close() {
       await app.close();
