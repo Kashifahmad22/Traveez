@@ -9,7 +9,6 @@
 import { describe, it } from "vitest";
 
 const DEFERRED: readonly [id: string, title: string, enabledBy: string][] = [
-  ["AC-06", "H1 GET /transport/vendors, /transport-rates → 403", "Phase 3 transport"],
   [
     "AC-09",
     "S1 GET /quotations/{id} has no cost/net/margin/markup/supplier keys",
