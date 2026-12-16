@@ -36,6 +36,20 @@ export const catalogKeys = {
     rateHistory: (rateId: string) => ["catalog", "hotels", "rate-history", rateId] as const,
     rateHistoryRoot: ["catalog", "hotels", "rate-history"] as const,
   },
+  /** SUP-3 children of one vehicle. Under ["catalog", "vehicles"] so a vehicle write can refresh them together. */
+  vehicleRates: {
+    availability: (vehicleId: string, from: string, to: string) =>
+      ["catalog", "vehicles", "availability", vehicleId, from, to] as const,
+    availabilityRoot: (vehicleId: string) =>
+      ["catalog", "vehicles", "availability", vehicleId] as const,
+    rates: (vehicleId: string, status: "active" | "all") =>
+      ["catalog", "vehicles", "transport-rates", vehicleId, status] as const,
+    ratesRoot: (vehicleId: string) =>
+      ["catalog", "vehicles", "transport-rates", vehicleId] as const,
+    rateHistory: (rateId: string) =>
+      ["catalog", "vehicles", "transport-rate-history", rateId] as const,
+    rateHistoryRoot: ["catalog", "vehicles", "transport-rate-history"] as const,
+  },
   /** Active or all suppliers of one family, for the supplier pickers. */
   supplierOptions: (family: string, includeArchived: boolean) =>
     ["catalog", "supplier-options", family, includeArchived] as const,
