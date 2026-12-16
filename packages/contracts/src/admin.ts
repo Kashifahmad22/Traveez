@@ -376,6 +376,12 @@ export const AUDIT_ACTIONS = {
   VEHICLE_UPDATED: { category: "suppliers", module: "transport" },
   VEHICLE_ARCHIVED: { category: "suppliers", module: "transport" },
   VEHICLE_RESTORED: { category: "suppliers", module: "transport" },
+  // SUP-3 (D-086): transport rates and vehicle availability; ids, dates, basis and charge types only
+  TRANSPORT_RATE_CREATED: { category: "suppliers", module: "transport" },
+  TRANSPORT_RATE_REVISED: { category: "suppliers", module: "transport" },
+  TRANSPORT_RATE_RETIRED: { category: "suppliers", module: "transport" },
+  VEHICLE_AVAILABILITY_SET: { category: "suppliers", module: "transport" },
+  VEHICLE_AVAILABILITY_REMOVED: { category: "suppliers", module: "transport" },
   ITINERARY_CREATED: { category: "customers", module: "itineraries" },
   ITINERARY_UPDATED: { category: "customers", module: "itineraries" },
   ITINERARY_DAYS_UPDATED: { category: "customers", module: "itineraries" },
