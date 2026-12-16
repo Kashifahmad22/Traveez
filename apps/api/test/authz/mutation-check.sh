@@ -543,8 +543,10 @@ add 'M109 assigned hotel scope ignores ResourceAssignment (single-record checks)
 # assigned scope, the vendor check in assignments, the service overlap check and the PostgreSQL overlap.
 add 'M110 sensitive.transport_costs check removed from the vehicle rate routes (transport-child-access)' \
   'src/catalog/transport-child-access.ts' \
-  '  if (!hasSensitive(p, TRANSPORT_COSTS_KEY)) throw new PermissionDeniedException(TRANSPORT_COSTS_KEY);' \
-  '  if (false && !hasSensitive(p, TRANSPORT_COSTS_KEY)) throw new PermissionDeniedException(TRANSPORT_COSTS_KEY);'
+  '  if (!hasSensitive(p, TRANSPORT_COSTS_KEY))
+    throw new PermissionDeniedException(TRANSPORT_COSTS_KEY);' \
+  '  if (false && !hasSensitive(p, TRANSPORT_COSTS_KEY))
+    throw new PermissionDeniedException(TRANSPORT_COSTS_KEY);'
 add 'M111 assigned vehicle scope ignores the vendor assignment (vehicle lists)' \
   'src/catalog/catalog-access.service.ts' \
   '    const suppliers = await this.assignments.assignedResourceIds(p, "TRANSPORT_VENDOR");' \
