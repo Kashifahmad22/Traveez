@@ -43,8 +43,8 @@
  * rates → 422 `contract_has_active_rates`; changing its dates so a linked ACTIVE rate falls outside
  * → 422 `outside_contract`.
  *
- * Rooms: an archived room category keeps its rates for history but cannot take new ones →
- * 422 `room_archived`. A room or availability period of another hotel → 404 like any other.
+ * Rooms: an archived room category keeps its rates for history but cannot take new rates or
+ * availability periods → 422 `room_archived`; editing it → 422 `record_archived` (restore first). A room or availability period of another hotel → 404 like any other.
  *
  * Every write carries `expectedVersion` where it changes a row (409 when stale) and is audited in
  * the same transaction; rate and contract audit rows carry ids, dates, codes and the meal plan only,
@@ -253,13 +253,20 @@ const rateAmounts = {
   childWithBedMinor: amount.nullable(),
   childNoBedMinor: amount.nullable(),
 };
+/** In requests the three optional amounts may be left out, meaning "not offered". */
+const rateAmountsInput = {
+  ...rateAmounts,
+  extraAdultMinor: amount.nullable().default(null),
+  childWithBedMinor: amount.nullable().default(null),
+  childNoBedMinor: amount.nullable().default(null),
+};
 
 export const rateInputSchema = dateRange({
   roomCategoryId: idSchema,
   mealPlan: mealPlanSchema,
   seasonName: label(80),
   days: weekdaysSchema.default([...ALL_DAYS]),
-  ...rateAmounts,
+  ...rateAmountsInput,
   /** Whether the hotel's amounts already include its GST. Never used to compute tax here. */
   taxInclusive: z.boolean(),
   contractId: idSchema.nullable().default(null),

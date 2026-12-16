@@ -139,10 +139,19 @@ describe("contracts", () => {
 });
 
 describe("rates", () => {
-  it("defaults: every day of the week, no contract", () => {
+  it("defaults: every day of the week, no contract, optional amounts not offered", () => {
     expect(createRateRequestSchema.parse(rate())).toMatchObject({
       days: [1, 2, 3, 4, 5, 6, 7],
       contractId: null,
+    });
+    const bare = rate();
+    delete (bare as Record<string, unknown>).extraAdultMinor;
+    delete (bare as Record<string, unknown>).childNoBedMinor;
+    delete (bare as Record<string, unknown>).childWithBedMinor;
+    expect(createRateRequestSchema.parse(bare)).toMatchObject({
+      extraAdultMinor: null,
+      childWithBedMinor: null,
+      childNoBedMinor: null,
     });
   });
 
