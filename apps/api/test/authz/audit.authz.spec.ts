@@ -1663,6 +1663,99 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     }
   });
 
+  it("SUP-3: vehicle rates with charges and availability, one audit row per change, no amount, route, name, label or note text", async () => {
+    const o = () => w.ownerA;
+    const V = (
+      await send(o(), "post", "/api/v1/transport/vehicles", {
+        supplierId: w.A.vendor,
+        name: "Audit SUP-3 vehicle",
+        vehicleType: "SEDAN",
+        seats: 4,
+        baseCity: "Jaipur",
+      })
+    ).body.id as string;
+    const rate = {
+      basis: "PER_TRANSFER",
+      name: "SUP3 secret name",
+      routeFrom: "SUP3 secret route from",
+      routeTo: "SUP3 secret route to",
+      validFrom: "2027-08-01",
+      validTo: "2027-08-31",
+      days: [1, 2, 3, 4, 5, 6, 7],
+      currency: "INR",
+      amountMinor: "654321",
+      includedKm: null,
+      extraKmMinor: null,
+      minKmPerDay: null,
+      charges: [
+        { type: "OTHER", basis: "PER_TRIP", amountMinor: "65432198", label: "SUP3 secret label" },
+        { type: "TOLL", basis: "AT_ACTUALS", amountMinor: null },
+      ],
+      taxInclusive: false,
+    };
+    const RT = (
+      await audited(
+        "POST /transport/vehicles/:id/rates",
+        () => send(o(), "post", `/api/v1/transport/vehicles/${V}/rates`, rate),
+        [{ action: "TRANSPORT_RATE_CREATED" }],
+      )
+    ).body.id as string;
+    const NEW = (
+      await audited(
+        "POST /transport-rates/:id/revise",
+        () =>
+          send(o(), "post", `/api/v1/transport-rates/${RT}/revise`, {
+            expectedVersion: 1,
+            reason,
+            rate: { ...rate, amountMinor: "700001" },
+          }),
+        [{ action: "TRANSPORT_RATE_REVISED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "POST /transport-rates/:id/retire",
+      () =>
+        send(o(), "post", `/api/v1/transport-rates/${NEW}/retire`, { expectedVersion: 1, reason }),
+      [{ action: "TRANSPORT_RATE_RETIRED", entityId: NEW }],
+    );
+    const AV = (
+      await audited(
+        "POST /transport/vehicles/:id/availability",
+        () =>
+          send(o(), "post", `/api/v1/transport/vehicles/${V}/availability`, {
+            dateFrom: "2027-09-01",
+            dateTo: "2027-09-02",
+            status: "UNAVAILABLE",
+            note: "SUP3 availability note",
+          }),
+        [{ action: "VEHICLE_AVAILABILITY_SET" }],
+      )
+    ).body.id as string;
+    await audited(
+      "POST /transport-availability/:id/remove",
+      () => send(o(), "post", `/api/v1/transport-availability/${AV}/remove`),
+      [{ action: "VEHICLE_AVAILABILITY_REMOVED", entityId: AV }],
+    );
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityId: { in: [RT, NEW, AV] } },
+    });
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    const text = JSON.stringify(rows);
+    for (const secret of [
+      "654321",
+      "700001",
+      "65432198",
+      "SUP3 secret name",
+      "SUP3 secret route from",
+      "SUP3 secret route to",
+      "SUP3 secret label",
+      "SUP3 availability note",
+      reason,
+    ]) {
+      expect(text, secret).not.toContain(secret);
+    }
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

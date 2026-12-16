@@ -1,5 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { HOTEL_COMMERCIAL_KEY, SELECTION_FORBIDDEN_KEY } from "@ghar/contracts";
+import {
+  HOTEL_COMMERCIAL_KEY,
+  SELECTION_FORBIDDEN_KEY,
+  TRANSPORT_COMMERCIAL_KEY,
+} from "@ghar/contracts";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import {
   activate,
@@ -26,6 +30,10 @@ import { timeStep } from "./support/totp";
  *  4 the hotel-only employee is denied vehicles, and the vehicle API answers 403
  *  4a SUP-2: the owner adds a room, weekday and weekend rates, revises one (history kept), sets a stop-sale
  *  4b SUP-2: the hotel-only employee (no sensitive.hotel_rates) sees rooms, no rates tab; rates API 403
+ *  4c SUP-3: the owner adds a per-day rate with charges and a transfer, revises the per-day rate (history
+ *     kept) and blocks dates for the vehicle
+ *  4d SUP-3: the transport-only employee (no sensitive.transport_costs) sees availability, no rates tab;
+ *     rates API 403
  *  5 the owner archives the hotel: it leaves the picker, and its selection detail answers 404
  */
 
@@ -63,7 +71,12 @@ const hotelStaff: Person = {
   email: `e2e-cat-hotel-${RUN}@example.test`,
   password: randomPassword(),
 };
-const staff = [salesStaff, hotelStaff];
+const transportStaff: Person = {
+  name: "E2E Catalogue Transport",
+  email: `e2e-cat-transport-${RUN}@example.test`,
+  password: randomPassword(),
+};
+const staff = [salesStaff, hotelStaff, transportStaff];
 
 let owner: OwnerState;
 /** Last authenticator step the owner used (codes are single-use; see signInWithTotp). */
@@ -80,13 +93,22 @@ interface RateRow {
   doubleMinor: string;
 }
 
-/** Every key, at any depth, that a hotel room response must never carry (no commercial data). */
-function commercialKeys(value: unknown, path = "$"): string[] {
-  if (Array.isArray(value)) return value.flatMap((v, i) => commercialKeys(v, `${path}[${i}]`));
+interface TransportRateRow {
+  basis: string;
+  name: string;
+  status: string;
+  amountMinor: string;
+  charges: { type: string; basis: string; amountMinor: string | null }[];
+}
+
+/** Every key, at any depth, matching `pattern` (commercial data a response must never carry). */
+function commercialKeys(value: unknown, pattern = HOTEL_COMMERCIAL_KEY, path = "$"): string[] {
+  if (Array.isArray(value))
+    return value.flatMap((v, i) => commercialKeys(v, pattern, `${path}[${i}]`));
   if (value === null || typeof value !== "object") return [];
   return Object.entries(value).flatMap(([key, v]) => [
-    ...(HOTEL_COMMERCIAL_KEY.test(key) ? [`${path}.${key}`] : []),
-    ...commercialKeys(v, `${path}.${key}`),
+    ...(pattern.test(key) ? [`${path}.${key}`] : []),
+    ...commercialKeys(v, pattern, `${path}.${key}`),
   ]);
 }
 
@@ -187,6 +209,10 @@ test("0. the owner provisions the sales and hotel-only staff", async () => {
   // Hotel-only: the hotel property list, and nothing on vehicles.
   await grant(ownerPage, hotelStaff.employeeId as string, [
     { module: "hotels", action: "view", scope: "all" },
+  ]);
+  // Transport-only: vehicles and their availability, no transport cost key.
+  await grant(ownerPage, transportStaff.employeeId as string, [
+    { module: "transport", action: "view", scope: "all" },
   ]);
 });
 
@@ -440,6 +466,117 @@ test("4b. SUP-2: without sensitive.hotel_rates the hotel-only employee sees room
       "sensitive.hotel_rates",
     );
   }
+  await expectBrowserStorageEmpty(page);
+});
+
+test("4c. SUP-3: the owner adds a per-day rate with charges and a transfer, revises one, and blocks dates", async () => {
+  const day = (n: number) =>
+    new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+  await ownerPage.goto(`/catalog/vehicles/${vehicleId}?tab=rates`);
+  await expect(ownerPage.getByRole("heading", { level: 1, name: VEHICLE_NAME })).toBeVisible();
+  await expect(ownerPage.getByRole("tab")).toHaveText(["Details", "Availability", "Rates"]);
+
+  // A per-day rate with a driver allowance per day and tolls at actuals.
+  await ownerPage.getByRole("button", { name: "Add rate" }).click();
+  let dialog = ownerPage.getByRole("dialog");
+  await dialog.getByLabel("Basis").selectOption({ label: "Per day" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("E2E local per day");
+  await dialog.getByLabel("Valid from").fill(day(60));
+  await dialog.getByLabel("Valid to (inclusive)").fill(day(120));
+  await dialog.getByRole("textbox", { name: "Amount", exact: true }).fill("3500");
+  await dialog.getByLabel("Km included").fill("250");
+  await dialog.getByLabel("Extra km price").fill("18");
+  await dialog.getByRole("button", { name: "Add charge" }).click();
+  await dialog.getByLabel("Charge type").nth(0).selectOption({ label: "Driver allowance" });
+  await dialog.getByLabel("Charge basis").nth(0).selectOption({ label: "Per day" });
+  await dialog.getByLabel("Charge amount").nth(0).fill("300");
+  await dialog.getByRole("button", { name: "Add charge" }).click();
+  await dialog.getByLabel("Charge type").nth(1).selectOption({ label: "Toll" });
+  await dialog.getByLabel("Charge basis").nth(1).selectOption({ label: "At actuals" });
+  await dialog.getByRole("button", { name: "Save rate" }).click();
+  await expect(ownerPage.getByRole("status")).toContainText("Rate added.");
+
+  // An airport transfer.
+  await ownerPage.getByRole("button", { name: "Add rate" }).click();
+  dialog = ownerPage.getByRole("dialog");
+  await dialog.getByLabel("Basis").selectOption({ label: "Per transfer" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("E2E airport drop");
+  await dialog.getByRole("textbox", { name: "From", exact: true }).fill("Udaipur Airport");
+  await dialog.getByRole("textbox", { name: "To", exact: true }).fill("Lake Pichola");
+  await dialog.getByLabel("Valid from").fill(day(60));
+  await dialog.getByLabel("Valid to (inclusive)").fill(day(120));
+  await dialog.getByRole("textbox", { name: "Amount", exact: true }).fill("1200");
+  await dialog.getByRole("button", { name: "Save rate" }).click();
+  await expect(ownerPage.getByRole("status")).toContainText("Rate added.");
+
+  // Revise the per-day amount: the old row is kept in its history.
+  await ownerPage.getByRole("button", { name: "Revise E2E local per day" }).click();
+  dialog = ownerPage.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Amount", exact: true }).fill("3800");
+  await dialog.getByLabel("Reason for the change").fill("Vendor raised the daily rate");
+  await dialog.getByRole("button", { name: "Save revision" }).click();
+  await expect(ownerPage.getByRole("status")).toContainText("Rate revised.");
+  await ownerPage.getByRole("button", { name: "History for E2E local per day" }).click();
+  dialog = ownerPage.getByRole("dialog");
+  await expect(dialog.getByText("Superseded")).toBeVisible();
+  await expect(dialog.getByText("Active")).toBeVisible();
+  await ownerPage.keyboard.press("Escape");
+
+  const rates = await api(ownerPage, "GET", `${VEHICLES}/${vehicleId}/rates?status=all`);
+  expect(rates.status()).toBe(200);
+  const rows = ((await rates.json()) as { items: TransportRateRow[] }).items;
+  expect(rows.map((r) => [r.basis, r.name, r.status, r.amountMinor]).sort()).toEqual([
+    ["PER_DAY", "E2E local per day", "ACTIVE", "380000"],
+    ["PER_DAY", "E2E local per day", "SUPERSEDED", "350000"],
+    ["PER_TRANSFER", "E2E airport drop", "ACTIVE", "120000"],
+  ]);
+  const active = rows.find((r) => r.basis === "PER_DAY" && r.status === "ACTIVE");
+  expect(active?.charges.map((c) => [c.type, c.basis, c.amountMinor])).toEqual([
+    ["DRIVER_ALLOWANCE", "PER_DAY", "30000"],
+    ["TOLL", "AT_ACTUALS", null],
+  ]);
+
+  // Block the vehicle for three days.
+  await ownerPage.getByRole("tab", { name: "Availability" }).click();
+  await ownerPage.getByRole("button", { name: "Add period" }).click();
+  dialog = ownerPage.getByRole("dialog");
+  await dialog.getByLabel("First date").fill(day(3));
+  await dialog.getByLabel("Last date (inclusive)").fill(day(5));
+  await dialog.getByLabel("Status").selectOption({ label: "Unavailable" });
+  await dialog.getByRole("button", { name: "Save period" }).click();
+  await expect(ownerPage.getByRole("status")).toContainText("Availability period added.");
+});
+
+test("4d. SUP-3: without sensitive.transport_costs the transport-only employee sees availability but no rates, and the API refuses them", async () => {
+  const page = transportStaff.page as Page;
+  await signIn(page, transportStaff.email, transportStaff.password);
+  await expect(
+    page.getByRole("heading", { name: `Welcome, ${transportStaff.name}` }),
+  ).toBeVisible();
+  await page.goto(`/catalog/vehicles/${vehicleId}?tab=rates`);
+  await expect(page.getByRole("heading", { level: 1, name: VEHICLE_NAME })).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveText(["Details", "Availability"]);
+
+  const day = (n: number) =>
+    new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+  const availability = await api(
+    page,
+    "GET",
+    `${VEHICLES}/${vehicleId}/availability?from=${day(0)}&to=${day(30)}`,
+  );
+  expect(availability.status()).toBe(200);
+  const periods = (await availability.json()) as { items: { status: string }[] };
+  expect(periods.items.map((p) => p.status)).toEqual(["UNAVAILABLE"]);
+  expect(commercialKeys(periods, TRANSPORT_COMMERCIAL_KEY)).toEqual([]);
+  const vehicle = await api(page, "GET", `${VEHICLES}/${vehicleId}`);
+  expect(vehicle.status()).toBe(200);
+  expect(commercialKeys(await vehicle.json(), TRANSPORT_COMMERCIAL_KEY)).toEqual([]);
+
+  const rates = await api(page, "GET", `${VEHICLES}/${vehicleId}/rates`);
+  expect(rates.status()).toBe(403);
+  expect(((await rates.json()) as { requiredPermission?: string }).requiredPermission).toBe(
+    "sensitive.transport_costs",
+  );
   await expectBrowserStorageEmpty(page);
 });
 

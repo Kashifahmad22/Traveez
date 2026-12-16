@@ -103,7 +103,10 @@ export class VehiclesService {
   ) {}
 
   async list(p: Principal, q: VehicleListQuery): Promise<VehicleListPage> {
-    const scope = this.access.listWhere<Prisma.VehicleWhereInput>(p, catalogKey("vehicle", "view"));
+    const scope = await this.access.vehicleListWhere<Prisma.VehicleWhereInput>(
+      p,
+      catalogKey("vehicle", "view"),
+    );
     const filters: Prisma.VehicleWhereInput[] = [scope];
     if (!q.includeArchived) filters.push({ archivedAt: null });
     if (q.q) {
@@ -160,6 +163,7 @@ export class VehiclesService {
       const sup = await tx.supplier.findFirst({
         where: { id: b.supplierId, organizationId: p.organizationId },
         select: {
+          id: true,
           organizationId: true,
           category: true,
           archivedAt: true,
@@ -168,7 +172,7 @@ export class VehiclesService {
           departmentId: true,
         },
       });
-      if (!this.access.linkableSupplier(p, "vehicle", sup)) throw supplierNotAvailable();
+      if (!(await this.access.linkableVendor(p, sup))) throw supplierNotAvailable();
 
       const created = await tx.vehicle.create({
         data: {
@@ -237,6 +241,7 @@ export class VehiclesService {
         const sup = await tx.supplier.findFirst({
           where: { id: supplierId, organizationId: p.organizationId },
           select: {
+            id: true,
             organizationId: true,
             category: true,
             archivedAt: true,
@@ -245,7 +250,7 @@ export class VehiclesService {
             departmentId: true,
           },
         });
-        if (!this.access.linkableSupplier(p, "vehicle", sup)) throw supplierNotAvailable();
+        if (!(await this.access.linkableVendor(p, sup))) throw supplierNotAvailable();
       }
 
       const patch: Record<string, unknown> = {};
@@ -330,10 +335,10 @@ export class VehiclesService {
   }
 
   /** The detail view for one caller: allowedActions follow the caller's scope and archived state. */
-  private toDetail(p: Principal, row: VehicleDetailRow): VehicleDetail {
+  private async toDetail(p: Principal, row: VehicleDetailRow): Promise<VehicleDetail> {
     const allowed = allowedActionsOf(row, {
-      edit: this.access.canAccess(p, catalogKey("vehicle", "edit"), row),
-      remove: this.access.canAccess(p, catalogKey("vehicle", "delete"), row),
+      edit: await this.access.vehicleCanAccess(p, catalogKey("vehicle", "edit"), row),
+      remove: await this.access.vehicleCanAccess(p, catalogKey("vehicle", "delete"), row),
     });
     return vehicleDetailOf(row, allowed);
   }
@@ -348,7 +353,7 @@ export class VehiclesService {
       where: { id, organizationId: p.organizationId },
       include: VEHICLE_DETAIL_INCLUDE,
     });
-    if (!row || !this.access.canAccess(p, key, row)) throw new NotFoundException();
+    if (!row || !(await this.access.vehicleCanAccess(p, key, row))) throw new NotFoundException();
     return row;
   }
 

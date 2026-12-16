@@ -382,6 +382,24 @@ describe("6–9. assignments drive visibility (assigned scope, real rows)", () =
   });
 
   it("transport: assigned scope works the same; hotel staff never see vendors", async () => {
+    // The assignment API checks that the vendor is a TRANSPORT supplier of the organisation (SUP-3-BE),
+    // so the harness vendor id is a real supplier row here.
+    const anyEmployee = await prisma.employee.findFirstOrThrow({
+      where: { organizationId: orgId },
+      select: { id: true },
+    });
+    await prisma.supplier.upsert({
+      where: { id: vendorA },
+      update: {},
+      create: {
+        id: vendorA,
+        organizationId: orgId,
+        category: "TRANSPORT",
+        name: "Harness vendor A",
+        ownerId: anyEmployee.id,
+        createdById: anyEmployee.id,
+      },
+    });
     expect(
       (
         await owner.post("/api/v1/assignments", {
