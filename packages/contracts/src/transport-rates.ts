@@ -62,7 +62,6 @@ export type TransportRatesBusinessRuleCode = (typeof TRANSPORT_RATES_BUSINESS_RU
 
 /** Upper bound for km fields (included km, minimum km per day). */
 export const MAX_KM = 5000;
-export const MAX_CHARGES_PER_RATE = 10;
 
 const expectedVersion = z.number().int().min(1);
 const reason = z.string().trim().min(5).max(500);
@@ -82,6 +81,8 @@ export const TRANSPORT_CHARGE_TYPES = [
   "OTHER",
 ] as const;
 export const transportChargeTypeSchema = z.enum(TRANSPORT_CHARGE_TYPES);
+/** Each type at most once, so a rate carries at most one charge per type. */
+export const MAX_CHARGES_PER_RATE = TRANSPORT_CHARGE_TYPES.length;
 
 export const TRANSPORT_CHARGE_BASES = ["PER_DAY", "PER_NIGHT", "PER_TRIP", "AT_ACTUALS"] as const;
 export const transportChargeBasisSchema = z.enum(TRANSPORT_CHARGE_BASES);

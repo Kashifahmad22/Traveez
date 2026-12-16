@@ -176,18 +176,18 @@ describe("transport rates tab: extra charges", () => {
     expect(body?.charges).toEqual([{ type: "TOLL", basis: "AT_ACTUALS", amountMinor: null }]);
   });
 
-  it("adds and removes charge rows, and stops adding at 10", async () => {
+  it("adds and removes charge rows, and stops adding at 6 (one per charge type)", async () => {
     asRatesUser();
     renderApp(DETAIL_RATES);
 
     const dialog = await openAddRate();
     const add = within(dialog).getByRole("button", { name: "Add charge" });
-    for (let i = 0; i < 10; i += 1) await userEvent.click(add);
-    expect(within(dialog).getAllByRole("group", { name: /^Charge \d+$/ })).toHaveLength(10);
+    for (let i = 0; i < 6; i += 1) await userEvent.click(add);
+    expect(within(dialog).getAllByRole("group", { name: /^Charge \d+$/ })).toHaveLength(6);
     expect(add).toBeDisabled();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove charge 1" }));
-    expect(within(dialog).getAllByRole("group", { name: /^Charge \d+$/ })).toHaveLength(9);
+    expect(within(dialog).getAllByRole("group", { name: /^Charge \d+$/ })).toHaveLength(5);
     expect(add).toBeEnabled();
   });
 

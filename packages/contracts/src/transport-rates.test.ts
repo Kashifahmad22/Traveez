@@ -97,7 +97,7 @@ describe("createTransportRateRequestSchema", () => {
     ).toBe(false);
   });
 
-  it("charges: an amount unless at actuals, each type once, at most 10", () => {
+  it("charges: an amount unless at actuals, each type once (so at most 6)", () => {
     const ok = perDay({
       charges: [
         { type: "DRIVER_ALLOWANCE", basis: "PER_DAY", amountMinor: "30000" },
