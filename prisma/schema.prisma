@@ -174,6 +174,10 @@ model Organization {
   suppliers                Supplier[]
   hotels                   Hotel[]
   vehicles                 Vehicle[]
+  hotelRoomCategories      HotelRoomCategory[]
+  hotelContracts           HotelContract[]
+  hotelRates               HotelRate[]
+  hotelAvailability        HotelAvailability[]
   itineraries              Itinerary[]
   itineraryDays            ItineraryDay[]
   itineraryItems           ItineraryItem[]
@@ -370,6 +374,9 @@ model Employee {
   hotelsCreated              Hotel[]                       @relation("HotelCreatedBy")
   vehiclesOwned              Vehicle[]                     @relation("VehicleOwner")
   vehiclesCreated            Vehicle[]                     @relation("VehicleCreatedBy")
+  hotelContractsCreated      HotelContract[]               @relation("HotelContractCreatedBy")
+  hotelRatesCreated          HotelRate[]                   @relation("HotelRateCreatedBy")
+  hotelAvailabilityCreated   HotelAvailability[]           @relation("HotelAvailabilityCreatedBy")
   itinerariesOwned           Itinerary[]                   @relation("ItineraryOwner")
   itinerariesCreated         Itinerary[]                   @relation("ItineraryCreatedBy")
   quotationsOwned            Quotation[]                   @relation("QuotationOwner")
@@ -1341,6 +1348,10 @@ model Hotel {
   createdBy      Employee        @relation("HotelCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
   department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   itineraryItems ItineraryItem[]
+  roomCategories HotelRoomCategory[]
+  contracts      HotelContract[]
+  rates          HotelRate[]
+  availability   HotelAvailability[]
 
   @@unique([id, organizationId])
   @@index([organizationId, name])
@@ -2078,4 +2089,170 @@ model PaymentReminderSettings {
   updatedAt      DateTime @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+}
+
+// ---- SUP-2: hotel room categories, contracts, seasonal rates and availability (D-085) ---------------
+// Everything sits inside one hotel (composite FKs to Hotel, D-043). Rates are money: amounts are BIGINT
+// minor units (paise for INR). A HotelRate row is immutable except status, supersededById, endReason
+// and version (PostgreSQL trigger, migration 20261214000000_sup2_hotel_rates). `days` holds ISO weekdays
+// (1 = Monday … 7 = Sunday) as INTEGER[]. Two ACTIVE rates of one room category and meal plan may not
+// both apply on a date (trigger, mirrors ratesConflict in @ghar/contracts).
+
+enum BedType {
+  KING
+  QUEEN
+  DOUBLE
+  TWIN
+  SINGLE
+  BUNK
+  OTHER
+}
+
+enum HotelContractStatus {
+  ACTIVE
+  CANCELLED
+}
+
+enum HotelRateStatus {
+  ACTIVE
+  SUPERSEDED
+  RETIRED
+}
+
+enum HotelAvailabilityStatus {
+  AVAILABLE
+  ON_REQUEST
+  STOP_SALE
+}
+
+model HotelRoomCategory {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  hotelId        String    @db.Uuid
+  name           String
+  maxAdults      Int
+  maxChildren    Int
+  maxOccupancy   Int
+  bedType        BedType?
+  description    String?
+  archivedAt     DateTime? @db.Timestamptz(3)
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  hotel        Hotel               @relation(fields: [hotelId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  rates        HotelRate[]
+  availability HotelAvailability[]
+
+  @@unique([id, organizationId])
+  @@unique([id, hotelId, organizationId])
+  @@index([organizationId, hotelId])
+}
+
+model HotelContract {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @db.Uuid
+  hotelId        String              @db.Uuid
+  name           String
+  /// The hotel's own contract number, if any.
+  reference      String?
+  /// Management only: never in any rate or availability projection.
+  notes          String?
+  /// Calendar dates, both ends inclusive.
+  validFrom      DateTime            @db.Date
+  validTo        DateTime            @db.Date
+  status         HotelContractStatus @default(ACTIVE)
+  cancelReason   String?
+  createdById    String              @db.Uuid
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int                 @default(1)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  hotel        Hotel        @relation(fields: [hotelId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee     @relation("HotelContractCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  rates        HotelRate[]
+
+  @@unique([id, organizationId])
+  @@unique([id, hotelId, organizationId])
+  @@index([organizationId, hotelId])
+  @@index([organizationId, createdById])
+}
+
+model HotelRate {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  organizationId    String          @db.Uuid
+  hotelId           String          @db.Uuid
+  roomCategoryId    String          @db.Uuid
+  mealPlan          MealPlan
+  seasonName        String
+  /// Calendar dates, both ends inclusive.
+  validFrom         DateTime        @db.Date
+  validTo           DateTime        @db.Date
+  /// ISO weekdays, 1 = Monday … 7 = Sunday; sorted, no repeats.
+  days              Int[]
+  /// ISO 4217 code.
+  currency          String          @db.Char(3)
+  singleMinor       BigInt
+  doubleMinor       BigInt
+  extraAdultMinor   BigInt?
+  childWithBedMinor BigInt?
+  childNoBedMinor   BigInt?
+  taxInclusive      Boolean
+  contractId        String?         @db.Uuid
+  status            HotelRateStatus @default(ACTIVE)
+  /// The row this one replaced (set on the new row).
+  supersedesId      String?         @db.Uuid
+  /// The row that replaced this one (set on the old row when it is superseded).
+  supersededById    String?         @db.Uuid
+  /// The revise or retire reason that ended this row.
+  endReason         String?
+  createdById       String          @db.Uuid
+  /// Bumped by the status change that ends the row (409 VERSION_CONFLICT on stale writes).
+  version           Int             @default(1)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  hotel          Hotel             @relation(fields: [hotelId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  roomCategory   HotelRoomCategory @relation(fields: [roomCategoryId, hotelId, organizationId], references: [id, hotelId, organizationId], onDelete: Restrict)
+  contract       HotelContract?    @relation(fields: [contractId, hotelId, organizationId], references: [id, hotelId, organizationId], onDelete: Restrict)
+  createdBy      Employee          @relation("HotelRateCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  supersedes     HotelRate?        @relation("RateRevision", fields: [supersedesId, hotelId, organizationId], references: [id, hotelId, organizationId], onDelete: Restrict)
+  revisedBy      HotelRate[]       @relation("RateRevision")
+  supersededBy   HotelRate?        @relation("RateSupersession", fields: [supersededById, hotelId, organizationId], references: [id, hotelId, organizationId], onDelete: Restrict)
+  supersededRows HotelRate[]       @relation("RateSupersession")
+
+  @@unique([id, organizationId])
+  @@unique([id, hotelId, organizationId])
+  @@index([organizationId, hotelId, roomCategoryId, mealPlan, status])
+  @@index([organizationId, contractId])
+}
+
+model HotelAvailability {
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  organizationId String                  @db.Uuid
+  hotelId        String                  @db.Uuid
+  /// null = the whole hotel.
+  roomCategoryId String?                 @db.Uuid
+  dateFrom       DateTime                @db.Date
+  dateTo         DateTime                @db.Date
+  status         HotelAvailabilityStatus
+  /// Management only; never audited.
+  note           String?
+  createdById    String                  @db.Uuid
+  /// Removal is a stamp, not a delete: the period stays for history and leaves every listing.
+  removedAt      DateTime?               @db.Timestamptz(3)
+  createdAt      DateTime                @default(now()) @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  hotel        Hotel              @relation(fields: [hotelId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  roomCategory HotelRoomCategory? @relation(fields: [roomCategoryId, hotelId, organizationId], references: [id, hotelId, organizationId], onDelete: Restrict)
+  createdBy    Employee           @relation("HotelAvailabilityCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, hotelId, dateFrom, dateTo])
+  @@index([organizationId, createdById])
 }
