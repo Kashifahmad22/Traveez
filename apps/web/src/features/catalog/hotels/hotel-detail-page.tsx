@@ -1,19 +1,31 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { idSchema, type HotelDetail } from "@ghar/contracts";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { ApiErrorView } from "@/components/states/api-error-view";
 import { LoadingState } from "@/components/states/loading-state";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { Badge } from "@/components/ui/badge";
+import { Tabs } from "@/components/ui/tabs";
+import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { displayPhone } from "@/features/customers/labels";
 import { formatDate } from "@/lib/format-date";
 import { hotelsApi } from "../api/catalog-api";
+import { AvailabilitySection } from "../availability/availability-section";
+import { ContractsSection } from "../contracts/contracts-section";
+import { RatesSection } from "../rates/rates-section";
+import { RoomsSection } from "../rooms/rooms-section";
 import { HOTEL_CATEGORY_LABELS, MEAL_PLAN_LABELS } from "../labels";
 import { catalogKeys } from "../query-keys";
 import { LifecycleActions } from "../shared/lifecycle-actions";
 import { DetailItem, DetailSection } from "../shared/detail-parts";
 import { HOTELS_PATH } from "./hotel-list-page";
+import {
+  HOTEL_TAB_LABELS,
+  resolveHotelTab,
+  visibleHotelTabs,
+  type HotelTab,
+} from "./hotel-detail-tabs";
 
 /**
  * One hotel property. A missing or out-of-scope id answers 404 and shows the same not-found view.
@@ -45,6 +57,16 @@ function HotelView({ hotel }: { hotel: HotelDetail }) {
     void queryClient.invalidateQueries({ queryKey: catalogKeys.hotels.lists });
     void queryClient.invalidateQueries({ queryKey: catalogKeys.selection.root });
     setNotice(message);
+  }
+
+  const user = useAuthenticatedUser();
+  const tabs = visibleHotelTabs(user);
+  const [params, setParams] = useSearchParams();
+  const tab = resolveHotelTab(params.get("tab"), tabs);
+  const canEdit = hotel.allowedActions.includes("edit");
+
+  function selectTab(next: HotelTab) {
+    setParams(next === "details" ? {} : { tab: next }, { replace: true });
   }
 
   return (
@@ -84,65 +106,83 @@ function HotelView({ hotel }: { hotel: HotelDetail }) {
         </p>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <DetailSection title="Property">
-          <DetailItem label="Supplier" value={hotel.supplier.name} />
-          <DetailItem
-            label="Supplier status"
-            value={hotel.supplier.archived ? "Archived" : "Active"}
-          />
-          <DetailItem
-            label="Category"
-            value={hotel.starCategory ? HOTEL_CATEGORY_LABELS[hotel.starCategory] : null}
-          />
-          <DetailItem label="Owner" value={hotel.owner.name} />
-          <DetailItem label="Created" value={formatDate(hotel.createdAt)} />
-          <DetailItem label="Last updated" value={formatDate(hotel.updatedAt)} />
-        </DetailSection>
-
-        <DetailSection title="Location">
-          <DetailItem label="Address" value={hotel.addressLine} wide />
-          <DetailItem label="City" value={hotel.city} />
-          <DetailItem label="State code" value={hotel.stateCode} />
-          <DetailItem label="Country" value={hotel.country} />
-        </DetailSection>
-
-        <DetailSection title="Contact and stay">
-          <DetailItem
-            label="Phone"
-            value={hotel.contactPhoneE164 ? displayPhone(hotel.contactPhoneE164) : null}
-          />
-          <DetailItem label="Email" value={hotel.contactEmail} />
-          <DetailItem label="Check-in" value={hotel.checkInTime} />
-          <DetailItem label="Check-out" value={hotel.checkOutTime} />
-        </DetailSection>
-
-        <DetailSection title="Offer">
-          <DetailItem label="Description" value={hotel.description} wide />
-          <DetailItem
-            label="Amenities"
-            value={hotel.amenities.length > 0 ? hotel.amenities.join(", ") : null}
-            wide
-          />
-          <DetailItem
-            label="Meal plans"
-            value={
-              hotel.mealPlans.length > 0
-                ? hotel.mealPlans.map((plan) => MEAL_PLAN_LABELS[plan]).join(", ")
-                : null
-            }
-            wide
-          />
-        </DetailSection>
-
-        <DetailSection
-          title="Internal notes"
-          note="For the team only. Not shown to sales staff picking hotels."
-          wide
-        >
-          <DetailItem label="Notes" value={hotel.internalNotes} wide />
-        </DetailSection>
-      </div>
+      <Tabs
+        idPrefix="hotel-tabs"
+        label="Hotel sections"
+        tabs={tabs.map((id) => ({ id, label: HOTEL_TAB_LABELS[id] }))}
+        value={tab}
+        onValueChange={selectTab}
+      >
+        {tab === "details" ? <HotelDetails hotel={hotel} /> : null}
+        {tab === "rooms" ? <RoomsSection hotel={hotel} canEdit={canEdit} /> : null}
+        {tab === "availability" ? <AvailabilitySection hotel={hotel} canEdit={canEdit} /> : null}
+        {tab === "contracts" ? <ContractsSection hotel={hotel} canEdit={canEdit} /> : null}
+        {tab === "rates" ? <RatesSection hotel={hotel} canEdit={canEdit} /> : null}
+      </Tabs>
     </section>
+  );
+}
+
+function HotelDetails({ hotel }: { hotel: HotelDetail }) {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <DetailSection title="Property">
+        <DetailItem label="Supplier" value={hotel.supplier.name} />
+        <DetailItem
+          label="Supplier status"
+          value={hotel.supplier.archived ? "Archived" : "Active"}
+        />
+        <DetailItem
+          label="Category"
+          value={hotel.starCategory ? HOTEL_CATEGORY_LABELS[hotel.starCategory] : null}
+        />
+        <DetailItem label="Owner" value={hotel.owner.name} />
+        <DetailItem label="Created" value={formatDate(hotel.createdAt)} />
+        <DetailItem label="Last updated" value={formatDate(hotel.updatedAt)} />
+      </DetailSection>
+
+      <DetailSection title="Location">
+        <DetailItem label="Address" value={hotel.addressLine} wide />
+        <DetailItem label="City" value={hotel.city} />
+        <DetailItem label="State code" value={hotel.stateCode} />
+        <DetailItem label="Country" value={hotel.country} />
+      </DetailSection>
+
+      <DetailSection title="Contact and stay">
+        <DetailItem
+          label="Phone"
+          value={hotel.contactPhoneE164 ? displayPhone(hotel.contactPhoneE164) : null}
+        />
+        <DetailItem label="Email" value={hotel.contactEmail} />
+        <DetailItem label="Check-in" value={hotel.checkInTime} />
+        <DetailItem label="Check-out" value={hotel.checkOutTime} />
+      </DetailSection>
+
+      <DetailSection title="Offer">
+        <DetailItem label="Description" value={hotel.description} wide />
+        <DetailItem
+          label="Amenities"
+          value={hotel.amenities.length > 0 ? hotel.amenities.join(", ") : null}
+          wide
+        />
+        <DetailItem
+          label="Meal plans"
+          value={
+            hotel.mealPlans.length > 0
+              ? hotel.mealPlans.map((plan) => MEAL_PLAN_LABELS[plan]).join(", ")
+              : null
+          }
+          wide
+        />
+      </DetailSection>
+
+      <DetailSection
+        title="Internal notes"
+        note="For the team only. Not shown to sales staff picking hotels."
+        wide
+      >
+        <DetailItem label="Notes" value={hotel.internalNotes} wide />
+      </DetailSection>
+    </div>
   );
 }
