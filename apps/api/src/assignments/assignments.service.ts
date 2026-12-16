@@ -15,8 +15,10 @@
  *   caller's enquiry record scope (`enquiries.assign` to manage, `enquiries.view` to read).
  * - CUSTOMER resources (CRM-1): the customer must exist in the caller's organisation and lie in the
  *   caller's customer record scope (`customers.assign` to manage, `customers.view` to read), decided
- *   by CustomerAccessService; otherwise 404, exactly like an unknown id. Other resource rows
- *   (hotels, vendors…) arrive in Phase 3; their existence checks are added then.
+ *   by CustomerAccessService; otherwise 404, exactly like an unknown id.
+ * - TRANSPORT_VENDOR resources (SUP-3-BE): the supplier is a TRANSPORT supplier of the organisation and
+ *   lies in the caller's `transport.view` scope (assignments included); otherwise 404.
+ *   Other resource rows (hotels…) have no existence check yet.
  */
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
@@ -26,7 +28,7 @@ import {
   type ResourceType,
   scopeRank,
 } from "@ghar/contracts";
-import { can, type Principal, scopeFilter, scopeOf } from "../access/access-core";
+import { can, canAccessRecord, type Principal, scopeFilter, scopeOf } from "../access/access-core";
 import { InvalidInputException, PermissionDeniedException } from "../access/exceptions";
 import { AuditService } from "../audit/audit.service";
 import { CustomerAccessService } from "../customers/customer-access.service";
@@ -74,6 +76,37 @@ export class AssignmentsService {
       },
     });
     return c !== null && (await this.customers.canAccess(actor, key, c));
+  }
+
+  /** TRANSPORT_VENDOR resources: a TRANSPORT supplier of the organisation the caller sees (transport.view). */
+  private async transportVendorVisible(actor: Principal, supplierId: string): Promise<boolean> {
+    const v = await this.prisma.supplier.findFirst({
+      where: { id: supplierId, organizationId: actor.organizationId, category: "TRANSPORT" },
+      select: {
+        id: true,
+        organizationId: true,
+        ownerId: true,
+        createdById: true,
+        departmentId: true,
+      },
+    });
+    if (!v) return false;
+    const assignees = await this.prisma.resourceAssignment.findMany({
+      where: {
+        organizationId: actor.organizationId,
+        resourceType: "TRANSPORT_VENDOR",
+        resourceId: supplierId,
+        unassignedAt: null,
+      },
+      select: { employeeId: true },
+    });
+    return canAccessRecord(actor, "transport.view", {
+      organizationId: v.organizationId,
+      ownerId: v.ownerId,
+      createdById: v.createdById,
+      departmentId: v.departmentId,
+      activeAssigneeIds: assignees.map((a) => a.employeeId),
+    });
   }
 
   private requireAssign(actor: Principal, type: ResourceType): void {
@@ -222,6 +255,11 @@ export class AssignmentsService {
     if (
       input.resourceType === "BOOKING" &&
       !(await this.bookings.inScope(actor, "bookings.assign", input.resourceId))
+    )
+      throw new NotFoundException();
+    if (
+      input.resourceType === "TRANSPORT_VENDOR" &&
+      !(await this.transportVendorVisible(actor, input.resourceId))
     )
       throw new NotFoundException();
     const assignee = await this.assertAssignee(

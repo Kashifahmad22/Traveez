@@ -102,6 +102,10 @@ export interface OrgRecords {
   hotelRate: string;
   /** A whole-hotel availability period of `hotel`, created through POST /hotels/{id}/availability (SUP-2-BE). */
   hotelAvailability: string;
+  /** An ACTIVE PER_DAY rate of `vehicle` with one extra charge, created through POST /transport/vehicles/{id}/rates (SUP-3-BE). */
+  vehicleRate: string;
+  /** An availability period of `vehicle`, created through POST /transport/vehicles/{id}/availability (SUP-3-BE). */
+  vehicleAvailability: string;
 }
 
 export interface World {
@@ -378,6 +382,32 @@ async function buildRecords(
     throw new Error(
       `availability create failed: ${availRec.status} ${JSON.stringify(availRec.body)}`,
     );
+  const vehicleId = vehicleRec.body.id as string;
+  const vRateRec = await owner.post(`/api/v1/transport/vehicles/${vehicleId}/rates`, {
+    basis: "PER_DAY",
+    name: "Matrix day rate",
+    validFrom: "2027-06-01",
+    validTo: "2027-06-30",
+    currency: "INR",
+    amountMinor: "150000",
+    includedKm: 250,
+    extraKmMinor: "1200",
+    charges: [{ type: "TOLL", basis: "AT_ACTUALS", amountMinor: null }],
+    taxInclusive: false,
+  });
+  if (vRateRec.status !== 201)
+    throw new Error(
+      `vehicle rate create failed: ${vRateRec.status} ${JSON.stringify(vRateRec.body)}`,
+    );
+  const vAvailRec = await owner.post(`/api/v1/transport/vehicles/${vehicleId}/availability`, {
+    dateFrom: "2027-06-01",
+    dateTo: "2027-06-02",
+    status: "ON_REQUEST",
+  });
+  if (vAvailRec.status !== 201)
+    throw new Error(
+      `vehicle availability create failed: ${vAvailRec.status} ${JSON.stringify(vAvailRec.body)}`,
+    );
   const enq = await owner.post("/api/v1/enquiries", {
     customerId: cust.body.id as string,
     destinations: ["Goa"],
@@ -556,6 +586,8 @@ async function buildRecords(
     hotelContract: contractRec.body.id as string,
     hotelRate: rateRec.body.id as string,
     hotelAvailability: availRec.body.id as string,
+    vehicleRate: vRateRec.body.id as string,
+    vehicleAvailability: vAvailRec.body.id as string,
   };
 }
 

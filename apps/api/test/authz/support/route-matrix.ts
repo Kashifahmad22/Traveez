@@ -40,6 +40,8 @@ export type IdKind =
   | "hotelContract"
   | "hotelRate"
   | "hotelAvailability"
+  | "vehicleRate"
+  | "vehicleAvailability"
   | "vehicle"
   | "itinerary"
   | "quotation"
@@ -141,6 +143,20 @@ export const sampleTaxRule = () => ({
   reason,
 });
 
+/** A valid transport rate body (PER_DAY, no charges), on the given dates. */
+const sampleTransportRate = (validFrom: string, validTo: string) => ({
+  basis: "PER_DAY",
+  name: "Matrix day rate",
+  validFrom,
+  validTo,
+  days: [1, 2, 3, 4, 5, 6, 7],
+  currency: "INR",
+  amountMinor: "1000",
+  includedKm: null,
+  extraKmMinor: null,
+  charges: [],
+  taxInclusive: true,
+});
 /** A valid ACTIVE rate body for one room (EP, no contract), on the given dates. */
 const sampleRate = (roomCategoryId: string, validFrom: string, validTo: string) => ({
   roomCategoryId,
@@ -658,6 +674,46 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/hotel-rates/:id/retire", P("hotels.edit"), {
     idKind: "hotelRate",
     serviceRequires: "sensitive.hotel_rates",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  // ---- SUP-3-BE: vehicle rates with extra charges, and vehicle availability (D-086) ----
+  // Rate routes also need sensitive.transport_costs (checked in the service, 403 naming it).
+  route("GET", "/transport/vehicles/:id/availability", P("transport.view"), {
+    idKind: "vehicle",
+    query: () => "?from=2027-06-01&to=2027-06-30",
+  }),
+  route("POST", "/transport/vehicles/:id/availability", P("transport.edit"), {
+    idKind: "vehicle",
+    body: () => ({ dateFrom: "2027-07-01", dateTo: "2027-07-02", status: "UNAVAILABLE" }),
+  }),
+  route("POST", "/transport-availability/:id/remove", P("transport.edit"), {
+    idKind: "vehicleAvailability",
+  }),
+  route("GET", "/transport/vehicles/:id/rates", P("transport.view"), {
+    idKind: "vehicle",
+    serviceRequires: "sensitive.transport_costs",
+  }),
+  route("POST", "/transport/vehicles/:id/rates", P("transport.edit"), {
+    idKind: "vehicle",
+    serviceRequires: "sensitive.transport_costs",
+    body: () => sampleTransportRate("2029-01-01", "2029-01-02"),
+  }),
+  route("GET", "/transport-rates/:id/history", P("transport.view"), {
+    idKind: "vehicleRate",
+    serviceRequires: "sensitive.transport_costs",
+  }),
+  route("POST", "/transport-rates/:id/revise", P("transport.edit"), {
+    idKind: "vehicleRate",
+    serviceRequires: "sensitive.transport_costs",
+    body: () => ({
+      expectedVersion: 1,
+      reason,
+      rate: sampleTransportRate("2029-02-01", "2029-02-02"),
+    }),
+  }),
+  route("POST", "/transport-rates/:id/retire", P("transport.edit"), {
+    idKind: "vehicleRate",
+    serviceRequires: "sensitive.transport_costs",
     body: () => ({ expectedVersion: 1, reason }),
   }),
   route("GET", "/transport/vehicles", P("transport.view")),

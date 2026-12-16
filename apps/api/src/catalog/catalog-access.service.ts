@@ -8,8 +8,11 @@
  * - Hotels (`hotels.*`) honour `assigned`: a hotel with an ACTIVE ResourceAssignment (resourceType
  *   HOTEL) to the caller is visible at that scope and above (SUP-2-BE, AC-08). The lookups go through
  *   `hotelListWhere` / `hotelCanAccess`, which load the assignments with one indexed query.
- * - Vehicles (`transport.*`) have no assignments (there is no VEHICLE resource type): `assigned`
- *   behaves as `own` there, through `listWhere` / `canAccess`.
+ * - Vehicles (`transport.*`) honour `assigned` through their supplier: a vehicle is visible at scope
+ *   `assigned` and above when its TRANSPORT supplier (vendor) has an ACTIVE ResourceAssignment
+ *   (resourceType TRANSPORT_VENDOR) to the caller (SUP-3-BE). Use `vehicleListWhere` / `vehicleCanAccess`
+ *   for every vehicle path and `vendorCanAccess` for the vendor a vehicle is linked to. `listWhere` /
+ *   `canAccess` remain for records without assignments.
  * - A supplier may be linked only when it is of the module's category (HOTEL for hotels, TRANSPORT
  *   for vehicles), in the same organisation, not archived, and visible to the caller under the
  *   module's `view` scope. Every reason is the same refusal, so nothing about the supplier is disclosed.
@@ -105,6 +108,85 @@ export class CatalogAccessService {
       departmentId: h.departmentId,
       activeAssigneeIds: assignees,
     });
+  }
+
+  /**
+   * Vehicle list filter for `key` (transport.view/edit/delete), SUP-3-BE: organisation, record scope
+   * and, at scope `assigned` or wider, the vehicles whose supplier (the vendor) is actively assigned
+   * to the caller (ResourceAssignment TRANSPORT_VENDOR). AND it with the caller's filters.
+   */
+  async vehicleListWhere<T>(p: Principal, key: PermissionKey): Promise<T> {
+    const base = scopeWhere(p, key) as Record<string, unknown>;
+    const s = scopeOf(p, key);
+    if (s === undefined || s === "all" || scopeRank(s) < scopeRank("assigned")) return base as T;
+    const suppliers = await this.assignments.assignedResourceIds(p, "TRANSPORT_VENDOR");
+    if (suppliers.length === 0) return base as T;
+    const { organizationId, ...scoped } = base;
+    return { organizationId, OR: [scoped, { supplierId: { in: suppliers } }] } as T;
+  }
+
+  /**
+   * Record-level check for one vehicle (SUP-3-BE): organisation, then scope. At `assigned` or wider a
+   * vehicle is also visible through an ACTIVE TRANSPORT_VENDOR assignment of its supplier.
+   */
+  async vehicleCanAccess(
+    p: Principal,
+    key: PermissionKey,
+    v: CatalogScopeFields & { supplierId: string },
+  ): Promise<boolean> {
+    return this.assignedRecordCanAccess(p, key, "TRANSPORT_VENDOR", v.supplierId, v);
+  }
+
+  /**
+   * Record-level check for one vendor (a TRANSPORT supplier) under a `transport.*` key, SUP-3-BE: the
+   * same rule as a vehicle, decided on the supplier's own assignments.
+   */
+  async vendorCanAccess(
+    p: Principal,
+    key: PermissionKey,
+    s: CatalogScopeFields & { id: string },
+  ): Promise<boolean> {
+    return this.assignedRecordCanAccess(p, key, "TRANSPORT_VENDOR", s.id, s);
+  }
+
+  /** Organisation, then scope; `assigned` and wider also honour the active assignments of `resourceId`. */
+  private async assignedRecordCanAccess(
+    p: Principal,
+    key: PermissionKey,
+    type: "TRANSPORT_VENDOR",
+    resourceId: string,
+    r: CatalogScopeFields,
+  ): Promise<boolean> {
+    if (r.organizationId !== p.organizationId) return false;
+    const s = scopeOf(p, key);
+    if (s === undefined) return false;
+    const assignees =
+      s !== "all" && scopeRank(s) >= scopeRank("assigned")
+        ? await this.assignments.activeAssigneeIds(r.organizationId, type, resourceId)
+        : [];
+    return canAccessRecord(p, key, {
+      organizationId: r.organizationId,
+      ownerId: r.ownerId,
+      createdById: r.createdById,
+      departmentId: r.departmentId,
+      activeAssigneeIds: assignees,
+    });
+  }
+
+  /**
+   * True when the caller may link the vendor `s` to a vehicle (SUP-3-BE): a TRANSPORT supplier, not
+   * archived, and visible to the caller under `transport.view` (assignment included). Every refusal
+   * is `false`, and the caller turns it into the one supplierNotAvailable answer.
+   */
+  async linkableVendor(
+    p: Principal,
+    s: (LinkableSupplier & { id: string }) | null,
+  ): Promise<boolean> {
+    if (s === null) return false;
+    const allowed: readonly string[] = SUPPLIER_FAMILY_CATEGORIES[SUPPLIER_FAMILY.vehicle];
+    if (!allowed.includes(s.category)) return false;
+    if (s.archivedAt !== null) return false;
+    return this.vendorCanAccess(p, catalogKey("vehicle", "view"), s);
   }
 
   /**
