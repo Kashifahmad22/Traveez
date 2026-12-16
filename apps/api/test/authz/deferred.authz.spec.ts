@@ -9,14 +9,7 @@
 import { describe, it } from "vitest";
 
 const DEFERRED: readonly [id: string, title: string, enabledBy: string][] = [
-  [
-    "AC-05",
-    "T1 GET /hotels, /hotels/{id}, /suppliers/{hotelSupplierId} → 403/403/404",
-    "Phase 3 suppliers & hotels",
-  ],
   ["AC-06", "H1 GET /transport/vendors, /transport-rates → 403", "Phase 3 transport"],
-  ["AC-07", "T1 with suppliers.view=all sees no HOTEL-category suppliers", "Phase 3 suppliers"],
-  ["AC-08", "H1 views a hotel not assigned to them (scope assigned) → 404", "Phase 3 hotels"],
   [
     "AC-09",
     "S1 GET /quotations/{id} has no cost/net/margin/markup/supplier keys",
