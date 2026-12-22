@@ -143,6 +143,15 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | SUP-2-BE | Prisma models + migration, overlap and immutability triggers, services under hotel scope, `sensitive.hotel_rates` check, audit, route matrix | BE → O review | SUP-2-C | `apps/api/src/catalog/**`, `prisma/**`, `apps/api/test/db/**` | DB suites; overlap race; no commercial keys without the key; AC-05, AC-08 |
 | SUP-2-FE | Hotel detail tabs: Rooms, Availability, Contracts and Rates (only with the key), rate history, revise/retire dialogs | FE → O review | SUP-2-C | `apps/web/src/features/catalog/**` | MSW tests; E2E: hotel manager adds a room, a weekday and a weekend rate, revises one, sets a stop-sale |
 
+### SUP-3 — Transport rates, extra charges and vehicle availability
+**Status:** in progress (branch `feature/sup-3-transport-rates`, stacked on SUP-2; D-086). Contract `packages/contracts/src/transport-rates.ts` (contracts 0.19.0).
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| SUP-3-C | Rates per vehicle (PER_DAY, PER_KM, PER_TRANSFER, PACKAGE; immutable rows, revise/retire, weekday sets) with extra charges; availability periods; `transportRateKey`, `transportRatesConflict`, `vehicleAvailabilityOn`; routes, audit actions | O | SUP-2-C | `packages/contracts/src/{transport-rates,admin}.ts` | Unit tests |
+| SUP-3-BE | Prisma models + migration, overlap and immutability triggers, services under vehicle scope, `sensitive.transport_costs` check, TRANSPORT_VENDOR assignments for vendors and vehicles, audit, route matrix | BE → O review | SUP-3-C | `apps/api/src/{catalog,suppliers}/**`, `prisma/**`, `apps/api/test/db/**` | DB suites; overlap race; no commercial keys without the key; AC-06 |
+| SUP-3-FE | Vehicle detail tabs: Availability, Rates (only with the key), rate history, revise/retire, charges editor | FE → O review | SUP-3-C | `apps/web/src/features/catalog/**` | MSW tests; E2E: transport manager adds a per-day rate with charges and a transfer, revises one, blocks dates |
+
 **Progress log (Phase 3):**
 - 16 Dec 2026: SUP-2 contract, BE, FE, E2E and access tests done; hotel `assigned` scope now honours HOTEL assignments.
 

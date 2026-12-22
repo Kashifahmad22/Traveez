@@ -175,7 +175,7 @@ add "M37 supplier GST edit no longer resets a VERIFIED registration" \
   'if (false && gstChanged) {'
 add "M38 supplier list record-scope filter removed (organisation only)" \
   src/suppliers/supplier-access.service.ts \
-  'scopeWhere(p, key) as Prisma.SupplierWhereInput,' \
+  'scopeWhere(p, key, assigned) as Prisma.SupplierWhereInput,' \
   '{ organizationId: p.organizationId } as Prisma.SupplierWhereInput,'
 
 add "M39 catalogue selection detail maps the management record (leaks supplier and internal notes)" \
@@ -196,8 +196,10 @@ add "M40 selection drops the archived filter (archived hotels listed and served)
   return { organizationId, supplier: { archivedAt: null } };'
 add "M41a hotel supplier-family check removed in the API (the database trigger still rejects the row)" \
   src/catalog/catalog-access.service.ts \
-  '    if (!allowed.includes(s.category)) return false;' \
-  '    if (kind === "vehicle" && !allowed.includes(s.category)) return false;'
+  '    const allowed: readonly string[] = SUPPLIER_FAMILY_CATEGORIES[SUPPLIER_FAMILY[kind]];
+    if (!allowed.includes(s.category)) return false;' \
+  '    const allowed: readonly string[] = SUPPLIER_FAMILY_CATEGORIES[SUPPLIER_FAMILY[kind]];
+    if (kind === "vehicle" && !allowed.includes(s.category)) return false;'
 add "M41b hotel supplier-family trigger disabled in the database (the API check still refuses)" \
   ../../prisma/migrations/20261209000100_eng1_hotels_vehicles/migration.sql \
   '  BEFORE INSERT OR UPDATE OF "supplierId", "organizationId" ON "Hotel"
@@ -542,6 +544,39 @@ add 'M109 assigned hotel scope ignores ResourceAssignment (single-record checks)
   '        ? await this.assignments.activeAssigneeIds(h.organizationId, "HOTEL", h.id)' \
   '        ? []'
 
+# SUP-3-BE (D-086): vehicle rates, charges and vehicle availability. Sensitive key, vehicle and vendor
+# assigned scope, the vendor check in assignments, the service overlap check and the PostgreSQL overlap.
+add 'M110 sensitive.transport_costs check removed from the vehicle rate routes (transport-child-access)' \
+  'src/catalog/transport-child-access.ts' \
+  '  if (!hasSensitive(p, TRANSPORT_COSTS_KEY))
+    throw new PermissionDeniedException(TRANSPORT_COSTS_KEY);' \
+  '  if (false && !hasSensitive(p, TRANSPORT_COSTS_KEY))
+    throw new PermissionDeniedException(TRANSPORT_COSTS_KEY);'
+add 'M111 assigned vehicle scope ignores the vendor assignment (vehicle lists)' \
+  'src/catalog/catalog-access.service.ts' \
+  '    const suppliers = await this.assignments.assignedResourceIds(p, "TRANSPORT_VENDOR");' \
+  '    const suppliers: string[] = [];'
+add 'M112 assigned vehicle scope ignores the vendor assignment (single-record checks)' \
+  'src/catalog/catalog-access.service.ts' \
+  '        ? await this.assignments.activeAssigneeIds(r.organizationId, type, resourceId)' \
+  '        ? []'
+add 'M113 assigned vendor directory scope ignores the vendor assignment (transport family lists)' \
+  'src/suppliers/supplier-access.service.ts' \
+  '        ? await this.assignments.assignedResourceIds(p, type)' \
+  '        ? []'
+add 'M114 service overlap check removed for vehicle rates (the database trigger is not reached first)' \
+  'src/catalog/transport-rates.service.ts' \
+  '    if (clash) throw transportRuleViolation("rate_overlap", OVERLAP_MESSAGE);' \
+  '    if (false && clash) throw transportRuleViolation("rate_overlap", OVERLAP_MESSAGE);'
+add 'M115 vehicle rate overlap never fires (PostgreSQL trigger)' \
+  '../../prisma/migrations/20261217000000_sup3_transport_rates/migration.sql' \
+  '    IF cardinality(shared) = 0 THEN' \
+  '    IF true THEN'
+add 'M116 TRANSPORT_VENDOR assignment without a visible TRANSPORT supplier is allowed (assignments)' \
+  'src/assignments/assignments.service.ts' \
+  '      !(await this.transportVendorVisible(actor, input.resourceId))' \
+  '      false'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -566,8 +601,8 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
-    pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
+    pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
   restore

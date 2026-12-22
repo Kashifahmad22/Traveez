@@ -59,3 +59,27 @@ export function hotelRatesMutationMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 409) return CATALOG_VERSION_CONFLICT_MESSAGE;
   return catalogMutationMessage(error);
 }
+
+/** SUP-3 transport rate and availability copy for the business-rule codes it can return (422). */
+const TRANSPORT_RATE_MESSAGES: Readonly<Record<string, string>> = {
+  rate_overlap:
+    "This rate overlaps another active rate for this vehicle with the same basis (and the same route or package name) on a day both apply. Change the dates or the days, or revise the existing rate instead.",
+  rate_not_active:
+    "This rate is no longer active, so it cannot be changed. Reload to see its latest version.",
+  record_archived: CATALOG_ARCHIVED_MESSAGE,
+};
+
+/**
+ * Message for a failed SUP-3 write (vehicle availability, transport rates). A 409 is a stale record and gets
+ * the reload prompt. A 403 uses the standard permission copy (the rate routes need sensitive.transport_costs).
+ * Only the transport codes above are mapped here; anything else falls back to the shared copy.
+ */
+export function transportRatesMutationMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) return CATALOG_VERSION_CONFLICT_MESSAGE;
+  if (error instanceof ApiError) {
+    const codes = [error.code, ...error.fieldErrors.map((f) => f.code)];
+    const known = codes.find((code) => TRANSPORT_RATE_MESSAGES[code] !== undefined);
+    if (known !== undefined) return TRANSPORT_RATE_MESSAGES[known] ?? GENERIC_ERROR_MESSAGE;
+  }
+  return mutationErrorMessage(error);
+}

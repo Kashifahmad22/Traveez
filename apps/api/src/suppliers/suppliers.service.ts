@@ -142,7 +142,7 @@ export class SuppliersService {
     // A category outside the family narrows to nothing: an empty page, nothing disclosed.
     const cats = q.category ? familyCats.filter((c) => c === q.category) : [...familyCats];
     const filters: Prisma.SupplierWhereInput[] = [
-      this.access.listWhere(p, family, familyKey(family, "view")),
+      await this.access.listWhere(p, family, familyKey(family, "view")),
       { category: { in: cats } },
     ];
     if (q.gstVerification) filters.push({ gstVerification: q.gstVerification });
@@ -441,9 +441,9 @@ export class SuppliersService {
   /** The detail view for one caller: allowedActions follow the caller's scope and archived state. */
   async toDetail(p: Principal, family: SupplierFamily, row: SupplierRow): Promise<SupplierDetail> {
     const allowed: SupplierAllowedAction[] = allowedActionsOf(row, {
-      edit: this.access.canAccess(p, family, familyKey(family, "edit"), row),
-      remove: this.access.canAccess(p, family, familyKey(family, "delete"), row),
-      approve: this.access.canAccess(p, family, familyKey(family, "approve"), row),
+      edit: await this.access.canAccess(p, family, familyKey(family, "edit"), row),
+      remove: await this.access.canAccess(p, family, familyKey(family, "delete"), row),
+      approve: await this.access.canAccess(p, family, familyKey(family, "approve"), row),
     });
     return detailOf(row, allowed);
   }

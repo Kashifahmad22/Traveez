@@ -178,6 +178,9 @@ model Organization {
   hotelContracts           HotelContract[]
   hotelRates               HotelRate[]
   hotelAvailability        HotelAvailability[]
+  transportRates           TransportRate[]
+  transportRateCharges     TransportRateCharge[]
+  vehicleAvailability      VehicleAvailability[]
   itineraries              Itinerary[]
   itineraryDays            ItineraryDay[]
   itineraryItems           ItineraryItem[]
@@ -377,6 +380,8 @@ model Employee {
   hotelContractsCreated      HotelContract[]               @relation("HotelContractCreatedBy")
   hotelRatesCreated          HotelRate[]                   @relation("HotelRateCreatedBy")
   hotelAvailabilityCreated   HotelAvailability[]           @relation("HotelAvailabilityCreatedBy")
+  transportRatesCreated      TransportRate[]               @relation("TransportRateCreatedBy")
+  vehicleAvailabilityCreated VehicleAvailability[]         @relation("VehicleAvailabilityCreatedBy")
   itinerariesOwned           Itinerary[]                   @relation("ItineraryOwner")
   itinerariesCreated         Itinerary[]                   @relation("ItineraryCreatedBy")
   quotationsOwned            Quotation[]                   @relation("QuotationOwner")
@@ -1342,11 +1347,11 @@ model Hotel {
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
 
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  supplier       Supplier        @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  owner          Employee        @relation("HotelOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  createdBy      Employee        @relation("HotelCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
-  department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplier       Supplier            @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner          Employee            @relation("HotelOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee            @relation("HotelCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department     Department?         @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   itineraryItems ItineraryItem[]
   roomCategories HotelRoomCategory[]
   contracts      HotelContract[]
@@ -1390,12 +1395,14 @@ model Vehicle {
   createdAt          DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
 
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  supplier       Supplier        @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  owner          Employee        @relation("VehicleOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  createdBy      Employee        @relation("VehicleCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
-  department     Department?     @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplier       Supplier              @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  owner          Employee              @relation("VehicleOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee              @relation("VehicleCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department     Department?           @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   itineraryItems ItineraryItem[]
+  transportRates TransportRate[]
+  availability   VehicleAvailability[]
 
   @@unique([id, organizationId])
   @@index([organizationId, name])
@@ -2254,5 +2261,142 @@ model HotelAvailability {
 
   @@unique([id, organizationId])
   @@index([organizationId, hotelId, dateFrom, dateTo])
+  @@index([organizationId, createdById])
+}
+
+// ---------------------------------------------------------------------------
+// SUP-3-BE (D-086): transport rates with extra charges, and vehicle availability.
+// A TransportRate row is immutable except status, supersededById, endReason and version (trigger). Its
+// charges are insert-only and written in the same transaction as the rate (trigger). rateKey is set by
+// the insert trigger from basis, name and route (transportRateKey in packages/contracts).
+// ---------------------------------------------------------------------------
+
+enum TransportRateBasis {
+  PER_DAY
+  PER_KM
+  PER_TRANSFER
+  PACKAGE
+}
+
+enum TransportRateStatus {
+  ACTIVE
+  SUPERSEDED
+  RETIRED
+}
+
+enum TransportChargeType {
+  DRIVER_ALLOWANCE
+  NIGHT_CHARGE
+  TOLL
+  PARKING
+  STATE_PERMIT
+  OTHER
+}
+
+enum TransportChargeBasis {
+  PER_DAY
+  PER_NIGHT
+  PER_TRIP
+  AT_ACTUALS
+}
+
+enum VehicleAvailabilityStatus {
+  AVAILABLE
+  ON_REQUEST
+  UNAVAILABLE
+}
+
+model TransportRate {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @db.Uuid
+  vehicleId      String              @db.Uuid
+  basis          TransportRateBasis
+  /// Season or package name. Free text; never audited.
+  name           String
+  /// Route ends (PER_TRANSFER, PACKAGE). Free text; never audited.
+  routeFrom      String?
+  routeTo        String?
+  /// Calendar dates, both ends inclusive.
+  validFrom      DateTime            @db.Date
+  validTo        DateTime            @db.Date
+  /// ISO weekdays, 1 = Monday … 7 = Sunday; sorted, no repeats.
+  days           Int[]
+  /// ISO 4217 code.
+  currency       String              @db.Char(3)
+  amountMinor    BigInt
+  includedKm     Int?
+  extraKmMinor   BigInt?
+  minKmPerDay    Int?
+  /// The overlap key (transportRateKey), recomputed by the insert trigger.
+  rateKey        String
+  taxInclusive   Boolean
+  status         TransportRateStatus @default(ACTIVE)
+  /// The row this one replaced (set on the new row).
+  supersedesId   String?             @db.Uuid
+  /// The row that replaced this one (set on the old row when it is superseded).
+  supersededById String?             @db.Uuid
+  /// The revise or retire reason that ended this row.
+  endReason      String?
+  createdById    String              @db.Uuid
+  /// Bumped by the status change that ends the row (409 VERSION_CONFLICT on stale writes).
+  version        Int                 @default(1)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle        Vehicle               @relation(fields: [vehicleId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee              @relation("TransportRateCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  supersedes     TransportRate?        @relation("TransportRateRevision", fields: [supersedesId, vehicleId, organizationId], references: [id, vehicleId, organizationId], onDelete: Restrict)
+  revisedBy      TransportRate[]       @relation("TransportRateRevision")
+  supersededBy   TransportRate?        @relation("TransportRateSupersession", fields: [supersededById, vehicleId, organizationId], references: [id, vehicleId, organizationId], onDelete: Restrict)
+  supersededRows TransportRate[]       @relation("TransportRateSupersession")
+  charges        TransportRateCharge[]
+
+  @@unique([id, organizationId])
+  @@unique([id, vehicleId, organizationId])
+  @@index([organizationId, vehicleId, status])
+  @@index([organizationId, createdById])
+}
+
+/// One extra charge of a rate. Insert-only; `position` keeps the order in which they were entered.
+model TransportRateCharge {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String               @db.Uuid
+  rateId         String               @db.Uuid
+  position       Int
+  type           TransportChargeType
+  basis          TransportChargeBasis
+  /// null exactly when the basis is AT_ACTUALS.
+  amountMinor    BigInt?
+  /// Required for OTHER only.
+  label          String?
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  rate         TransportRate @relation(fields: [rateId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([rateId, type])
+  @@unique([rateId, position])
+  @@index([organizationId, rateId])
+}
+
+model VehicleAvailability {
+  id             String                    @id @default(uuid(7)) @db.Uuid
+  organizationId String                    @db.Uuid
+  vehicleId      String                    @db.Uuid
+  dateFrom       DateTime                  @db.Date
+  dateTo         DateTime                  @db.Date
+  status         VehicleAvailabilityStatus
+  /// Management only; never audited.
+  note           String?
+  createdById    String                    @db.Uuid
+  /// Removal is a stamp, not a delete: the period stays for history and leaves every listing.
+  removedAt      DateTime?                 @db.Timestamptz(3)
+  createdAt      DateTime                  @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle      Vehicle      @relation(fields: [vehicleId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy    Employee     @relation("VehicleAvailabilityCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, vehicleId, dateFrom, dateTo])
   @@index([organizationId, createdById])
 }

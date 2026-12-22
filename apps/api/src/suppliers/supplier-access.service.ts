@@ -8,12 +8,15 @@
  * 3. record scope of the key in use (`<module>.view` reads, `.edit`, `.delete`, `.approve`).
  *
  * Scope: `own` = owner or creator; `department` adds the departments of the caller; `all` is every
- * supplier of the organisation. SUP-1 has no supplier assignments, so `assigned` behaves as `own`
- * (no ResourceAssignment lookup). Missing, foreign-organisation, other-family and out-of-scope
- * suppliers all answer the same NotFoundException.
+ * supplier of the organisation. `assigned` and wider also honour ResourceAssignment: on the TRANSPORT
+ * family (/transport/vendors) a vendor actively assigned to the caller (resourceType TRANSPORT_VENDOR)
+ * is visible (SUP-3-BE). The HOTEL family keeps its SUP-1 behaviour (`assigned` behaves as `own`).
+ * Missing, foreign-organisation, other-family and out-of-scope suppliers all answer the same
+ * NotFoundException.
  */
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  scopeRank,
   SUPPLIER_FAMILY_CATEGORIES,
   SUPPLIER_FAMILY_MODULE,
   type PermissionKey,
@@ -21,11 +24,13 @@ import {
   type SupplierFamily,
 } from "@ghar/contracts";
 import { canAccessRecord, scopeOf, scopeWhere, type Principal } from "../access/access-core";
+import { AssignmentLookupService } from "../access/assignment-lookup.service";
 import { PrismaService } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
 
 /** The fields record scope is decided on. */
 export interface SupplierScopeFields {
+  id: string;
   organizationId: string;
   ownerId: string;
   createdById: string;
@@ -49,36 +54,69 @@ export function familyCategories(family: SupplierFamily): readonly SupplierCateg
   return SUPPLIER_FAMILY_CATEGORIES[family];
 }
 
+/** The assignment resource type a family's vendors are assigned by (none for HOTEL, SUP-1 scope). */
+const FAMILY_ASSIGNMENT: Partial<Record<SupplierFamily, "TRANSPORT_VENDOR">> = {
+  transport: "TRANSPORT_VENDOR",
+};
+
 @Injectable()
 export class SupplierAccessService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(AssignmentLookupService) private readonly assignments: AssignmentLookupService,
+  ) {}
+
+  /** True when `key`'s scope reaches the family's assignments (`assigned` or wider). */
+  private reachesAssignments(p: Principal, family: SupplierFamily, key: PermissionKey): boolean {
+    const s = scopeOf(p, key);
+    return (
+      FAMILY_ASSIGNMENT[family] !== undefined &&
+      s !== undefined &&
+      s !== "all" &&
+      scopeRank(s) >= scopeRank("assigned")
+    );
+  }
 
   /** Organisation, family and record-scope filter for `key`. AND it with the caller's own filters. */
-  listWhere(p: Principal, family: SupplierFamily, key: PermissionKey): Prisma.SupplierWhereInput {
+  async listWhere(
+    p: Principal,
+    family: SupplierFamily,
+    key: PermissionKey,
+  ): Promise<Prisma.SupplierWhereInput> {
+    const type = FAMILY_ASSIGNMENT[family];
+    const assigned =
+      type !== undefined && this.reachesAssignments(p, family, key)
+        ? await this.assignments.assignedResourceIds(p, type)
+        : [];
     return {
       AND: [
-        scopeWhere(p, key) as Prisma.SupplierWhereInput,
+        scopeWhere(p, key, assigned) as Prisma.SupplierWhereInput,
         { category: { in: [...familyCategories(family)] } },
       ],
     };
   }
 
-  /** Record-level check for one supplier (organisation, family category, then scope). */
-  canAccess(
+  /** Record-level check for one supplier (organisation, family category, then scope, assignments). */
+  async canAccess(
     p: Principal,
     family: SupplierFamily,
     key: PermissionKey,
     s: SupplierScopeFields & { category: SupplierCategory },
-  ): boolean {
+  ): Promise<boolean> {
     if (s.organizationId !== p.organizationId) return false;
     if (!familyCategories(family).includes(s.category)) return false;
     if (scopeOf(p, key) === undefined) return false;
+    const type = FAMILY_ASSIGNMENT[family];
+    const assignees =
+      type !== undefined && this.reachesAssignments(p, family, key)
+        ? await this.assignments.activeAssigneeIds(s.organizationId, type, s.id)
+        : [];
     return canAccessRecord(p, key, {
       organizationId: s.organizationId,
       ownerId: s.ownerId,
       createdById: s.createdById,
       departmentId: s.departmentId,
-      activeAssigneeIds: [],
+      activeAssigneeIds: assignees,
     });
   }
 
@@ -97,7 +135,7 @@ export class SupplierAccessService {
       },
       include: SUPPLIER_ROW_INCLUDE,
     });
-    if (!row || !this.canAccess(p, family, key, row)) throw new NotFoundException();
+    if (!row || !(await this.canAccess(p, family, key, row))) throw new NotFoundException();
     return row;
   }
 }
