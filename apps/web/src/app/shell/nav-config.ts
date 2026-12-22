@@ -80,6 +80,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         requires: { key: permissionKey("itineraries", "view") },
       },
       {
+        to: "/trips/itinerary-templates",
+        label: "Itinerary templates",
+        requires: { key: permissionKey("itineraries", "view") },
+      },
+      {
         to: "/trips/quotations",
         label: "Quotations",
         requires: { key: permissionKey("quotations", "view") },

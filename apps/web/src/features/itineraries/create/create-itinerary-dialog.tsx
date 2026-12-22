@@ -1,5 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MAX_ITINERARY_DESTINATIONS, type EnquiryDetail } from "@ghar/contracts";
+import {
+  hasPermission,
+  MAX_ITINERARY_DESTINATIONS,
+  permissionKey,
+  type EnquiryDetail,
+  type ItineraryTemplateSummary,
+} from "@ghar/contracts";
 import { useId, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -8,10 +14,12 @@ import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { DestinationChipsField } from "@/features/destinations/picker/destination-chips-field";
 import { itinerariesApi } from "../api/itineraries-api";
 import { itineraryKeys } from "../query-keys";
-import { itineraryMutationMessage } from "../messages";
+import { createFromTemplateMessage } from "../templates/messages";
+import { TemplatePicker } from "./template-picker";
 import {
   buildCreateBody,
   prefillCreateValues,
@@ -35,7 +43,13 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
   const [values, setValues] = useState<CreateValues>(() => prefillCreateValues(enquiry));
   const [errors, setErrors] = useState<CreateErrors>({});
   const [formError, setFormError] = useState<string | undefined>();
+  const user = useAuthenticatedUser();
+  const canUseTemplates = hasPermission(user, permissionKey("itineraries", "view"));
+  const [template, setTemplate] = useState<ItineraryTemplateSummary | undefined>();
+  // Destinations and nights follow the template only until the user changes them.
+  const [touched, setTouched] = useState({ destinations: false, nights: false });
   const ids = {
+    templateId: useId(),
     title: useId(),
     destinations: useId(),
     travelStart: useId(),
@@ -54,18 +68,31 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
       queryClient.setQueryData(itineraryKeys.detail(created.id), created);
       navigate(itineraryEditorPath(created.id));
     },
-    onError: (error) => setFormError(itineraryMutationMessage(error)),
+    onError: (error) => setFormError(createFromTemplateMessage(error)),
   });
 
   function set<K extends keyof CreateValues>(field: K, value: CreateValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
+    if (field === "destinations") setTouched((t) => ({ ...t, destinations: true }));
+    if (field === "nights") setTouched((t) => ({ ...t, nights: true }));
+  }
+
+  /** Choosing a template prefills destinations and nights, unless the user has already changed them. */
+  function chooseTemplate(chosen: ItineraryTemplateSummary) {
+    setTemplate(chosen);
+    setFormError(undefined);
+    setValues((current) => ({
+      ...current,
+      ...(touched.destinations ? {} : { destinations: [...chosen.destinations] }),
+      ...(touched.nights ? {} : { nights: String(chosen.nights) }),
+    }));
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(undefined);
-    const result = buildCreateBody(values, enquiry.id);
+    const result = buildCreateBody(values, enquiry.id, template?.id);
     if (!result.ok) {
       setErrors(result.errors);
       return;
@@ -87,6 +114,16 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
     >
       <form noValidate onSubmit={submit} className="space-y-4" aria-label="New itinerary option">
         <div className="grid gap-4 sm:grid-cols-2">
+          {canUseTemplates ? (
+            <div className="sm:col-span-2">
+              <TemplatePicker
+                id={ids.templateId}
+                selected={template}
+                onChoose={chooseTemplate}
+                onClear={() => setTemplate(undefined)}
+              />
+            </div>
+          ) : null}
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor={ids.title}>Option title</Label>
             <Input

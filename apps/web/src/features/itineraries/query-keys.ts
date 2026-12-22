@@ -9,3 +9,16 @@ export const itineraryKeys = {
     ["itineraries", "list", enquiryId, includeArchived] as const,
   detail: (itineraryId: string) => ["itineraries", "detail", itineraryId] as const,
 };
+
+/** ENG-3 template keys. Lists are keyed by their filters; every template query starts with "itinerary-templates". */
+export const templateKeys = {
+  all: ["itinerary-templates"] as const,
+  lists: ["itinerary-templates", "list"] as const,
+  list: (params: {
+    page: number;
+    pageSize: number;
+    q?: string | undefined;
+    includeArchived: boolean;
+  }) => ["itinerary-templates", "list", params] as const,
+  detail: (templateId: string) => ["itinerary-templates", "detail", templateId] as const,
+};
