@@ -1756,6 +1756,72 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     }
   });
 
+  it("SUP-4: managed destinations, one audit row per change, no alias or name text in any row", async () => {
+    const o = () => w.ownerA;
+    const C = (
+      await audited(
+        "POST /destinations",
+        () =>
+          send(o(), "post", "/api/v1/destinations", {
+            type: "COUNTRY",
+            name: "SUP4 audit country",
+            countryCode: "NP",
+            aliases: ["SUP4 secret alias"],
+          }),
+        [{ action: "DESTINATION_CREATED" }],
+      )
+    ).body.id as string;
+    const S = (
+      await audited(
+        "POST /destinations",
+        () =>
+          send(o(), "post", "/api/v1/destinations", {
+            type: "STATE",
+            name: "SUP4 audit state",
+            parentId: C,
+            aliases: [],
+          }),
+        [{ action: "DESTINATION_CREATED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "PATCH /destinations/:id",
+      () =>
+        send(o(), "patch", `/api/v1/destinations/${S}`, {
+          expectedVersion: 1,
+          name: "SUP4 renamed state",
+          aliases: ["SUP4 secret alias two"],
+        }),
+      [{ action: "DESTINATION_UPDATED", entityId: S }],
+    );
+    await audited(
+      "POST /destinations/:id/archive",
+      () =>
+        send(o(), "post", `/api/v1/destinations/${S}/archive`, {
+          expectedVersion: 2,
+          reason,
+        }),
+      [{ action: "DESTINATION_ARCHIVED", entityId: S }],
+    );
+    await audited(
+      "POST /destinations/:id/restore",
+      () =>
+        send(o(), "post", `/api/v1/destinations/${S}/restore`, {
+          expectedVersion: 3,
+          reason,
+        }),
+      [{ action: "DESTINATION_RESTORED", entityId: S }],
+    );
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityId: { in: [C, S] } },
+    });
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    const text = JSON.stringify(rows);
+    for (const secret of ["SUP4 audit country", "SUP4 secret alias", "SUP4 renamed state"]) {
+      expect(text, secret).not.toContain(secret);
+    }
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

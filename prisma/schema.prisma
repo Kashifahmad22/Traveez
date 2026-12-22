@@ -174,6 +174,7 @@ model Organization {
   suppliers                Supplier[]
   hotels                   Hotel[]
   vehicles                 Vehicle[]
+  destinations             Destination[]
   hotelRoomCategories      HotelRoomCategory[]
   hotelContracts           HotelContract[]
   hotelRates               HotelRate[]
@@ -377,6 +378,7 @@ model Employee {
   hotelsCreated              Hotel[]                       @relation("HotelCreatedBy")
   vehiclesOwned              Vehicle[]                     @relation("VehicleOwner")
   vehiclesCreated            Vehicle[]                     @relation("VehicleCreatedBy")
+  destinationsCreated        Destination[]                 @relation("DestinationCreatedBy")
   hotelContractsCreated      HotelContract[]               @relation("HotelContractCreatedBy")
   hotelRatesCreated          HotelRate[]                   @relation("HotelRateCreatedBy")
   hotelAvailabilityCreated   HotelAvailability[]           @relation("HotelAvailabilityCreatedBy")
@@ -2399,4 +2401,47 @@ model VehicleAvailability {
   @@unique([id, organizationId])
   @@index([organizationId, vehicleId, dateFrom, dateTo])
   @@index([organizationId, createdById])
+}
+
+// ---------------------------------------------------------------------------
+// Managed destination list (SUP-4-BE, D-087). Organisation reference data: COUNTRY > STATE > CITY >
+// AREA. A country has no parent and its ISO code; every other place takes its parent's country.
+// Names are unique among active siblings (case and spacing ignored; PostgreSQL index). Hierarchy and
+// type/country rules are also enforced by triggers in the migration.
+// ---------------------------------------------------------------------------
+
+/// Hierarchy level of a managed destination (contract: DESTINATION_TYPES).
+enum DestinationType {
+  COUNTRY
+  STATE
+  CITY
+  AREA
+}
+
+model Destination {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @db.Uuid
+  type           DestinationType
+  name           String
+  /// Alternative spellings for the picker (at most 10, CHECK-enforced).
+  aliases        String[]        @default([])
+  parentId       String?         @db.Uuid
+  /// ISO 3166-1 alpha-2 of the place's country; a child carries its parent's (trigger-enforced).
+  countryCode    String          @db.Char(2)
+  archivedAt     DateTime?       @db.Timestamptz(3)
+  archiveReason  String?
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int             @default(1)
+  createdById    String          @db.Uuid
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  parent       Destination?  @relation("DestinationParent", fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  children     Destination[] @relation("DestinationParent")
+  createdBy    Employee      @relation("DestinationCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, parentId])
+  @@index([organizationId, type])
 }

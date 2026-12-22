@@ -106,6 +106,8 @@ export interface OrgRecords {
   vehicleRate: string;
   /** An availability period of `vehicle`, created through POST /transport/vehicles/{id}/availability (SUP-3-BE). */
   vehicleAvailability: string;
+  /** A managed COUNTRY destination, created through POST /destinations (SUP-4-BE, D-087). */
+  destination: string;
 }
 
 export interface World {
@@ -408,6 +410,14 @@ async function buildRecords(
     throw new Error(
       `vehicle availability create failed: ${vAvailRec.status} ${JSON.stringify(vAvailRec.body)}`,
     );
+  const destRec = await owner.post("/api/v1/destinations", {
+    type: "COUNTRY",
+    name: `Matrix country ${tag}`,
+    countryCode: "IN",
+    aliases: [],
+  });
+  if (destRec.status !== 201)
+    throw new Error(`destination create failed: ${destRec.status} ${JSON.stringify(destRec.body)}`);
   const enq = await owner.post("/api/v1/enquiries", {
     customerId: cust.body.id as string,
     destinations: ["Goa"],
@@ -588,6 +598,7 @@ async function buildRecords(
     hotelAvailability: availRec.body.id as string,
     vehicleRate: vRateRec.body.id as string,
     vehicleAvailability: vAvailRec.body.id as string,
+    destination: destRec.body.id as string,
   };
 }
 
