@@ -172,7 +172,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 ## Phase 4 — Approvals and acceptance (detailed 22 Dec 2026)
 
 ### QUO-003 — Self-approval control and the Phase 4 acceptance cases
-**Status:** built, in local verification, draft PR to follow (branch `feature/quo-003-approvals-acceptance`, stacked on SUP-4; D-088). Contracts 0.21.0. `phase4.authz.spec.ts` 8 passed; mutants M39, M47 and M120 each break their cases; M120 killed in the mutation check.
+**Status:** built and verified locally, draft PR #46 awaiting owner review (branch `feature/quo-003-approvals-acceptance`, stacked on SUP-4; D-088). Local results 22 Dec 2026: `pnpm check` passed; PostgreSQL suites 946 passed; real-backend E2E 69 passed. Contracts 0.21.0. `phase4.authz.spec.ts` 8 passed; mutants M39, M47 and M120 each break their cases; M120 killed in the mutation check.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
@@ -180,6 +180,15 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | QUO-003-BE | FinancialSetting column (default true), settings read/update, approve guard, `allowedActions` without `approve` for the finaliser, owner exempt | BE → O review | QUO-003-C | `prisma/**`, `apps/api/src/{pricing-data,quotations}/**`, `apps/api/test/**` | DB suites; mutant for the guard |
 | QUO-003-FE | Message for `self_approval_forbidden`; on a pending version the finaliser sees why Approve is missing | FE → O review | QUO-003-C | `apps/web/src/features/quotations/**` | MSW tests |
 | QUO-003-AC | Enable AC-09 to AC-14 and AC-25 (deferred since Phase 1) against the merged quotation, PDF, approval and selection modules | O | QUO-003-BE | `apps/api/test/authz/**` | Each case shown to fail when its control is removed |
+
+### ENG-3 — Itinerary templates
+**Status:** in progress (branch `feature/eng-3-itinerary-templates`, stacked on QUO-003; D-089). Contracts 0.22.0.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| ENG-3-C | Template contract, `templateId` on itinerary create, audit actions | O | — | `packages/contracts/src/{itinerary-templates,itineraries,admin}.ts` | Unit tests |
+| ENG-3-BE | ItineraryTemplate model + migration, 7 routes, create from an option, start an option from a template, creator-or-scope-all edit rule, audit, route matrix | BE → O review | ENG-3-C | `apps/api/src/itinerary-templates/**`, `apps/api/src/itineraries/**`, `prisma/**`, `apps/api/test/**` | DB suites; cost-free key scan; foreign org 404; mutants |
+| ENG-3-FE | Templates page (list, search, detail, edit header and days, archive/restore), "Save as template" on an option, "Start from template" when adding an option | FE → O review | ENG-3-C | `apps/web/src/features/itineraries/**` | MSW tests; E2E: save an option as a template, start a new option from it |
 
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.
