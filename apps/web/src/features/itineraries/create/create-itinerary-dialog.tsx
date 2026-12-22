@@ -28,6 +28,31 @@ import {
 } from "./create-values";
 import { itineraryEditorPath } from "../paths";
 
+/** A template chosen in the dialog, with what it replaced so that removing it can put that back. */
+interface TemplateChoice {
+  template: ItineraryTemplateSummary;
+  before: { destinations: string[]; nights: string };
+  applied: { destinations: boolean; nights: boolean };
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** Values with the template's prefilled destinations and nights replaced by what they held before, where unchanged. */
+function revertTemplate(values: CreateValues, choice: TemplateChoice): CreateValues {
+  const { template, before, applied } = choice;
+  return {
+    ...values,
+    ...(applied.destinations && sameList(values.destinations, template.destinations)
+      ? { destinations: [...before.destinations] }
+      : {}),
+    ...(applied.nights && values.nights === String(template.nights)
+      ? { nights: before.nights }
+      : {}),
+  };
+}
+
 export interface CreateItineraryDialogProps {
   enquiry: EnquiryDetail;
   onClose: () => void;
@@ -45,7 +70,8 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
   const [formError, setFormError] = useState<string | undefined>();
   const user = useAuthenticatedUser();
   const canUseTemplates = hasPermission(user, permissionKey("itineraries", "view"));
-  const [template, setTemplate] = useState<ItineraryTemplateSummary | undefined>();
+  const [choice, setChoice] = useState<TemplateChoice | undefined>();
+  const template = choice?.template;
   // Destinations and nights follow the template only until the user changes them.
   const [touched, setTouched] = useState({ destinations: false, nights: false });
   const ids = {
@@ -78,15 +104,38 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
     if (field === "nights") setTouched((t) => ({ ...t, nights: true }));
   }
 
-  /** Choosing a template prefills destinations and nights, unless the user has already changed them. */
+  const datesSet = values.travelStart !== "" || values.travelEnd !== "";
+  // With travel dates on the form, the enquiry's dates win: nights are never prefilled, and a note says so.
+  const nightsNote =
+    template && datesSet && values.nights !== String(template.nights)
+      ? `This template was planned for ${template.nights} nights; this option keeps the enquiry's dates.`
+      : undefined;
+
+  /** Choosing a template prefills destinations (unless changed) and nights (only without travel dates). */
   function chooseTemplate(chosen: ItineraryTemplateSummary) {
-    setTemplate(chosen);
+    const base = choice ? revertTemplate(values, choice) : values;
+    const baseHasDates = base.travelStart !== "" || base.travelEnd !== "";
+    const applied = {
+      destinations: !touched.destinations,
+      nights: !baseHasDates && !touched.nights,
+    };
+    setValues({
+      ...base,
+      ...(applied.destinations ? { destinations: [...chosen.destinations] } : {}),
+      ...(applied.nights ? { nights: String(chosen.nights) } : {}),
+    });
+    setChoice({
+      template: chosen,
+      before: { destinations: base.destinations, nights: base.nights },
+      applied,
+    });
     setFormError(undefined);
-    setValues((current) => ({
-      ...current,
-      ...(touched.destinations ? {} : { destinations: [...chosen.destinations] }),
-      ...(touched.nights ? {} : { nights: String(chosen.nights) }),
-    }));
+  }
+
+  /** Removing the template restores only the values it still holds. */
+  function removeTemplate() {
+    if (choice) setValues(revertTemplate(values, choice));
+    setChoice(undefined);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -119,8 +168,9 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
               <TemplatePicker
                 id={ids.templateId}
                 selected={template}
+                note={nightsNote}
                 onChoose={chooseTemplate}
-                onClear={() => setTemplate(undefined)}
+                onClear={removeTemplate}
               />
             </div>
           ) : null}

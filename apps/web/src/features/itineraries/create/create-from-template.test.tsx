@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { EnquiryDetail } from "@ghar/contracts";
 import { ENQUIRY_ONE } from "@/test/enquiry-fixtures";
 import { ITINERARY_TWO, itineraryDetail } from "@/test/itinerary-fixtures";
 import { ITINERARIES_URL, itineraryDefaultHandlers } from "@/test/msw/itinerary-handlers";
@@ -29,7 +30,10 @@ beforeEach(() => {
  * has no travel dates, so the template's nights are not checked against dates. The user holds no quotations.view, so
  * the enquiry page does not ask for quotations.
  */
-function serveTemplates() {
+function serveTemplates(
+  enquiry: Partial<EnquiryDetail> = { travelStart: null, travelEnd: null },
+  templateNights = 5,
+) {
   serveUserWith(["enquiries.view", "itineraries.view", "itineraries.create"]);
   serveEnquiry(
     [
@@ -40,7 +44,7 @@ function serveTemplates() {
               id: TEMPLATE_ONE,
               name: TEMPLATE_NAME,
               destinations: ["Goa", "Gokarna"],
-              nights: 5,
+              nights: templateNights,
               dayCount: 3,
             }),
           ]),
@@ -52,7 +56,7 @@ function serveTemplates() {
         ),
       ),
     ],
-    { travelStart: null, travelEnd: null },
+    enquiry,
   );
 }
 
@@ -108,6 +112,73 @@ describe("new option from a template: picker", () => {
 
     expect(within(dialog).queryByText(/Starting from/)).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText("Option title")).toHaveValue("Goa");
+  });
+});
+
+describe("new option from a template: nights and travel dates", () => {
+  it("(a) without travel dates, prefills nights and restores them on removal", async () => {
+    serveTemplates();
+    const { user, dialog } = await openDialog();
+    expect(within(dialog).getByLabelText("Nights")).toHaveValue("4");
+
+    await chooseTemplate(user, dialog);
+    expect(within(dialog).getByLabelText("Nights")).toHaveValue("5");
+    expect(within(dialog).queryByRole("note")).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Remove template" }));
+    expect(within(dialog).getByLabelText("Nights")).toHaveValue("4");
+    const destinations = within(dialog).getByRole("list", { name: "Destinations chosen" });
+    expect(destinations).toHaveTextContent("Goa");
+    expect(destinations).not.toHaveTextContent("Gokarna");
+  });
+
+  it("(a) keeps nights the user changed after choosing when the template is removed", async () => {
+    serveTemplates();
+    const { user, dialog } = await openDialog();
+    await chooseTemplate(user, dialog);
+    await user.clear(within(dialog).getByLabelText("Nights"));
+    await user.type(within(dialog).getByLabelText("Nights"), "7");
+
+    await user.click(within(dialog).getByRole("button", { name: "Remove template" }));
+    expect(within(dialog).getByLabelText("Nights")).toHaveValue("7");
+  });
+
+  it("(b) with travel dates and different nights keeps nights, shows the note and sends matching nights", async () => {
+    serveTemplates({}, 5);
+    const seen = capture("post", ITINERARIES_URL, () =>
+      HttpResponse.json(itineraryDetail({ id: ITINERARY_TWO, optionNo: 1, title: "Goa" }), {
+        status: 201,
+      }),
+    );
+    const { user, dialog } = await openDialog();
+    const datesNights = within(dialog).getByLabelText("Nights").getAttribute("value") ?? "";
+    await chooseTemplate(user, dialog);
+
+    expect(within(dialog).getByLabelText("Nights")).toHaveValue(datesNights);
+    expect(within(dialog).getByRole("note")).toHaveTextContent(
+      "This template was planned for 5 nights; this option keeps the enquiry's dates.",
+    );
+    expect(within(dialog).getByRole("list", { name: "Destinations chosen" })).toHaveTextContent(
+      "Gokarna",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Create option" }));
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body).toMatchObject({
+      templateId: TEMPLATE_ONE,
+      nights: Number(datesNights),
+      destinations: ["Goa", "Gokarna"],
+    });
+    expect(seen.body).toHaveProperty("travelStart");
+  });
+
+  it("(c) with travel dates and equal nights shows no note", async () => {
+    serveTemplates({}, 4);
+    const { user, dialog } = await openDialog();
+    await chooseTemplate(user, dialog);
+
+    expect(within(dialog).queryByRole("note")).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Nights")).toHaveValue("4");
   });
 });
 

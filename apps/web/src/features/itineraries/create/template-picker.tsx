@@ -16,13 +16,15 @@ export interface TemplatePickerProps {
   selected: ItineraryTemplateSummary | undefined;
   onChoose: (template: ItineraryTemplateSummary) => void;
   onClear: () => void;
+  /** Shown under the chosen template, e.g. when its nights differ from the enquiry dates. */
+  note?: string | undefined;
 }
 
 /**
  * "Start from template" combobox for the new option dialog. Lists active templates only (GET /itinerary-templates
  * with q). The dialog decides what a choice changes; this picker only shows the choice.
  */
-export function TemplatePicker({ id, selected, onChoose, onClear }: TemplatePickerProps) {
+export function TemplatePicker({ id, selected, note, onChoose, onClear }: TemplatePickerProps) {
   const [text, setText] = useState("");
   const q = useDebouncedValue(text.trim(), SEARCH_DEBOUNCE_MS);
   const params = {
@@ -89,6 +91,11 @@ export function TemplatePicker({ id, selected, onChoose, onClear }: TemplatePick
             Remove template
           </Button>
         </div>
+      ) : null}
+      {note ? (
+        <p role="note" className="text-sm text-muted-foreground">
+          {note}
+        </p>
       ) : null}
     </div>
   );
