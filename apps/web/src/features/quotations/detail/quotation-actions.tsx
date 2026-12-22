@@ -1,15 +1,21 @@
-import type { QuotationDetail, QuotationVersion } from "@ghar/contracts";
+import {
+  hasPermission,
+  permissionKey,
+  type QuotationDetail,
+  type QuotationVersion,
+} from "@ghar/contracts";
 import { useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { ReasonDialog } from "@/features/admin/reason-dialog";
+import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { quotationsApi } from "../api/quotations-api";
 import { ContentForm } from "../content/content-form";
 import { PricingForm } from "../pricing/pricing-form";
 import { QUOTATION_STATE_LABELS } from "../labels";
-import { quotationMutationMessage } from "../messages";
+import { quotationMutationMessage, quotationRuleCode, SELF_APPROVAL_NOTE } from "../messages";
 import { MutationAlert } from "./mutation-alert";
-import { useQuotationWrite } from "./use-quotation-write";
+import { useQuotationWrite, useReloadQuotation } from "./use-quotation-write";
 
 type Panel = "content" | "pricing" | null;
 
@@ -42,9 +48,17 @@ export function QuotationActions({
   const [panel, setPanel] = useState<Panel>(null);
   const [dialog, setDialog] = useState<"approve" | "reject" | null>(null);
   const [notice, setNotice] = useState<string | undefined>();
+  const user = useAuthenticatedUser();
   const allowed = (action: QuotationDetail["allowedActions"][number]) =>
     quotation.allowedActions.includes(action);
   const id = quotation.id;
+  const reloadQuotation = useReloadQuotation(id);
+  // The detail does not say who finalised a version, so the note shows for any approver whose
+  // pending version has no approve action (cosmetic; the API enforces self_approval_forbidden).
+  const showSelfApprovalNote =
+    hasPermission(user, permissionKey("quotations", "approve")) &&
+    version.state === "PENDING_APPROVAL" &&
+    !allowed("approve");
 
   const finalize = useQuotationWrite(
     id,
@@ -155,6 +169,11 @@ export function QuotationActions({
           No actions are available on this version for your account.
         </p>
       )}
+      {showSelfApprovalNote ? (
+        <p role="note" className="text-sm text-muted-foreground">
+          {SELF_APPROVAL_NOTE}
+        </p>
+      ) : null}
       {allowed("finalize") ? (
         <p className="text-xs text-muted-foreground">
           Finalising locks this version. Later changes need a revision.
@@ -202,7 +221,13 @@ export function QuotationActions({
           reasonSchema={optionalCommentSchema}
           errorMessage={quotationMutationMessage}
           onConfirm={async (comment) => {
-            await approve.mutateAsync(comment);
+            try {
+              await approve.mutateAsync(comment);
+            } catch (error) {
+              // A stale page may still offer approve: refresh so the actions match the server.
+              if (quotationRuleCode(error) === "self_approval_forbidden") reloadQuotation();
+              throw error;
+            }
           }}
         />
       ) : null}

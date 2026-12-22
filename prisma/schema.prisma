@@ -718,6 +718,8 @@ model FinancialSetting {
   allowForeignQuoteCurrency  Boolean         @default(false)
   tcsEnabled                 Boolean         @default(true)
   invoiceRoundOff            InvoiceRoundOff @default(NONE)
+  /// QUO-003 (D-088): the finaliser of a quotation version may not approve it while on.
+  forbidSelfApproval         Boolean         @default(true)
   /// Must stay false until the CA signs off (FINANCIAL §8); a trigger rejects true.
   productionInvoicingEnabled Boolean         @default(false)
   version                    Int             @default(0)

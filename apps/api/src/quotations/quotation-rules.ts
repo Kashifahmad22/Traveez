@@ -77,3 +77,23 @@ export function prefillLines(days: readonly ItineraryDay[]): PrefilledLine[] {
   }
   return out;
 }
+
+/**
+ * QUO-003 (D-088): the self-approval control. True when the caller may NOT approve a version: the
+ * organisation's `forbidSelfApproval` is on, the caller is not the organisation owner (exempt), and the
+ * caller is the employee who finalised the version. Used by the approve guard and by `allowedActions`,
+ * so the view and the endpoint cannot disagree. Rejecting is not covered (it only withdraws).
+ */
+export function selfApprovalForbidden(input: {
+  forbidSelfApproval: boolean;
+  callerIsOwner: boolean;
+  callerEmployeeId: string;
+  finalizedById: string | null;
+}): boolean {
+  return (
+    input.forbidSelfApproval &&
+    !input.callerIsOwner &&
+    input.finalizedById !== null &&
+    input.finalizedById === input.callerEmployeeId
+  );
+}

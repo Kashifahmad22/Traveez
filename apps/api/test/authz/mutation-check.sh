@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SUP-4 (managed destinations: picker and management organisation filters, parent rank) and ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002/FIN-003 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# QUO-003 (self-approval of quotations, D-088: M120). SUP-4 (managed destinations: picker and management organisation filters, parent rank) and ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002/FIN-003 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -592,6 +592,14 @@ add 'M119 destination parent-rank check removed on create (the database trigger 
   '          if (!destinationParentAllowed(parent.type, b.type)) throw parentRank();' \
   '          if (false && !destinationParentAllowed(parent.type, b.type)) throw parentRank();'
 
+# QUO-003-BE (D-088): the self-approval guard in the quotation decision (the finaliser cannot approve).
+add 'M120 self-approval guard removed from quotation approve (the finaliser may approve their own version)' \
+  'src/quotations/quotations.service.ts' \
+  '      if (decision === "APPROVED") {
+        const settings = await this.settings.load(p.organizationId);' \
+  '      if (false && decision === "APPROVED") {
+        const settings = await this.settings.load(p.organizationId);'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -616,7 +624,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

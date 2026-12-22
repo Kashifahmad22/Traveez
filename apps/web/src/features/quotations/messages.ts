@@ -24,7 +24,12 @@ const RULE_MESSAGES: Readonly<Record<string, string>> = {
   phone_not_on_customer: "That number is not on the customer's record.",
   no_customer_phone: "The customer has no phone number to share with.",
   share_already_marked: "This share is already marked as sent.",
+  self_approval_forbidden:
+    "You finalised this version, so a colleague with approval rights must approve it.",
 };
+
+/** Shown to the employee who finalised a pending version (no approve action for them). */
+export const SELF_APPROVAL_NOTE = "You finalised this version, so a colleague must approve it.";
 
 /** 400 pricing-engine field errors (PRICING_ERROR_CODES), in plain words. */
 const PRICING_MESSAGES: Readonly<Record<string, string>> = {

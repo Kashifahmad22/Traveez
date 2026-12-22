@@ -83,7 +83,7 @@ Two pricing entry modes: **cost-plus** (above) and **target price / "all-inclusi
 ### 5b. Discounts, overrides and approvals
 - Discount is entered by sales as an amount or %. The server checks `discountBps ≤ employee.maxDiscountBps` and `resulting marginBps ≥ org.marginFloorBps`. If either fails, the version goes to `PENDING_APPROVAL` with reason codes. The margin floor itself is not revealed to users without `sensitive.margins`.
 - Manual price overrides on a line (`isPriceOverride`) always require a reason and trigger approval (`PRICE_OVERRIDE`).
-- Approvers need `quotations.approve` within scope. `forbidSelfApproval` is on by default.
+- Approvers need `quotations.approve` within scope. `forbidSelfApproval` is on by default. The finaliser of a version cannot approve it while it is on; the organisation owner is exempt (D-088).
 
 ## 6. Payments, instalments, refunds (confirmed requirement)
 

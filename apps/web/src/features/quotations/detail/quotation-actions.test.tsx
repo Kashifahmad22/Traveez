@@ -6,7 +6,13 @@ import { registerMswLifecycle, server } from "@/test/msw/server";
 import { problem } from "@/test/msw/problems";
 import { costingDraftVersion, quotationDetail, QUOTATION_ONE } from "@/test/quotation-fixtures";
 import type { QuotationDetail } from "@ghar/contracts";
-import { DETAIL_URL, openQuotation, serveQuotation } from "../quotation-test-helpers";
+import {
+  ALL_QUOTATION_KEYS,
+  DETAIL_URL,
+  openQuotation,
+  serveQuotation,
+  serveUserKeys,
+} from "../quotation-test-helpers";
 import { at } from "@/test/at";
 
 registerMswLifecycle();
@@ -273,5 +279,92 @@ describe("decisions", () => {
     await openQuotation();
     await user.click(screen.getByRole("button", { name: "Finalise" }));
     expect(await screen.findByRole("button", { name: "Reload latest" })).toBeInTheDocument();
+  });
+});
+
+describe("QUO-003 self-approval", () => {
+  const NOTE = "You finalised this version, so a colleague must approve it.";
+  const SELF_APPROVAL_MESSAGE =
+    "You finalised this version, so a colleague with approval rights must approve it.";
+
+  function pendingDetail(allowedActions: QuotationDetail["allowedActions"]): QuotationDetail {
+    return quotationDetail({
+      state: "PENDING_APPROVAL",
+      currentVersionNo: 2,
+      version: 3,
+      current: costingDraftVersion({ state: "PENDING_APPROVAL" }),
+      versions: [
+        {
+          versionNo: 2,
+          state: "PENDING_APPROVAL",
+          createdAt: "2026-12-09T10:00:00.000Z",
+          finalizedAt: "2026-12-10T10:00:00.000Z",
+        },
+      ],
+      allowedActions,
+    });
+  }
+
+  it("shows the note to an approver whose pending version has no approve action", async () => {
+    serveQuotation(pendingDetail(["reject"]));
+    await openQuotation();
+    expect(screen.getByRole("note")).toHaveTextContent(NOTE);
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  });
+
+  it("does not show the note when approve is allowed", async () => {
+    serveQuotation(pendingDetail(["approve", "reject"]));
+    await openQuotation();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
+  it("does not show the note to a caller without quotations.approve", async () => {
+    serveUserKeys(ALL_QUOTATION_KEYS.filter((k) => k !== "quotations.approve"));
+    serveQuotation(pendingDetail(["reject"]));
+    await openQuotation();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("does not show the note once the version is no longer pending", async () => {
+    serveQuotation(
+      quotationDetail({
+        state: "DRAFT",
+        currentVersionNo: 2,
+        version: 3,
+        current: costingDraftVersion(),
+        allowedActions: [],
+      }),
+    );
+    await openQuotation();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("maps a 422 self_approval_forbidden in the approve dialog and refreshes the quotation", async () => {
+    const user = userEvent.setup();
+    serveQuotation(pendingDetail(["approve", "reject"]));
+    let detailReads = 0;
+    server.use(
+      http.post(ACTION("approve"), () =>
+        problem(422, "BUSINESS_RULE_VIOLATION", {
+          fieldErrors: [{ path: "", code: "self_approval_forbidden", message: "x" }],
+        }),
+      ),
+    );
+    await openQuotation();
+    server.use(
+      http.get(DETAIL_URL(QUOTATION_ONE), () => {
+        detailReads += 1;
+        return undefined;
+      }),
+    );
+    const readsBefore = detailReads;
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    const dialog = screen.getByRole("dialog", { name: "Approve quotation" });
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(SELF_APPROVAL_MESSAGE);
+    await waitFor(() => expect(detailReads).toBeGreaterThan(readsBefore));
+    expect(screen.getByRole("dialog", { name: "Approve quotation" })).toBeInTheDocument();
   });
 });

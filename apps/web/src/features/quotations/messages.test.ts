@@ -21,6 +21,16 @@ describe("quotationMutationMessage", () => {
     );
   });
 
+  it("explains a 422 self_approval_forbidden in plain words", () => {
+    const error = api(422, "BUSINESS_RULE_VIOLATION", [
+      { path: "", code: "self_approval_forbidden", message: "x" },
+    ]);
+    expect(quotationRuleCode(error)).toBe("self_approval_forbidden");
+    expect(quotationMutationMessage(error)).toBe(
+      "You finalised this version, so a colleague with approval rights must approve it.",
+    );
+  });
+
   it("gives a stale version (409) its own copy and never shows server text", () => {
     expect(quotationMutationMessage(api(409, "CONFLICT"))).toMatch(/changed by someone else/);
   });

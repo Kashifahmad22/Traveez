@@ -300,6 +300,10 @@ Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
 
 Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
 
+## QUO-003 self-approval and Phase 4 acceptance (contracts 0.21.0, D-088)
+- Financial settings (`GET/PUT` financial settings, ORC-005) gain `forbidSelfApproval: boolean` (default true); an update must state it.
+- `POST /quotations/:id/approve`: while the setting is on, the employee who finalised the version gets 422 `self_approval_forbidden` (checked after the permission and record scope, so a caller without `quotations.approve` still gets 403 and an out-of-scope caller 404). `approve` is absent from that employee's `allowedActions`. Reject stays allowed. The organisation owner is exempt.
+
 ## SUP-4 managed destination list (contracts 0.20.0, D-087)
 Source of truth: `packages/contracts/src/destinations.ts` (`DESTINATIONS_ROUTES`, 7 routes). Organisation reference data: no record scope; a foreign or missing id is a 404.
 - **Management** `GET /destinations?q&type&parentId&domestic&includeArchived&page` and `GET /destinations/:id` (`settings.view`); `POST /destinations`, `PATCH /destinations/:id`, `POST /destinations/:id/archive|restore` (`settings.edit`). Fields: type (COUNTRY, STATE, CITY, AREA), name ≤ 80, aliases ≤ 10, parent (strictly higher rank; none for a country), countryCode (countries only, ISO alpha-2; others inherit), derived `isDomestic` (IN), `path` ("Goa, India"), `activeChildCount`. Type and country never change. 422 `duplicate_name`, `parent_not_available`, `parent_rank`, `has_active_children`, `parent_archived`, `already_archived`, `not_archived`, `record_archived`; 409 on a stale `expectedVersion`. Audit `DESTINATION_*`.

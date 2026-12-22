@@ -275,6 +275,11 @@ const settingsFields = {
   allowForeignQuoteCurrency: z.boolean(),
   tcsEnabled: z.boolean(),
   invoiceRoundOff: invoiceRoundOffSchema,
+  /**
+   * QUO-003 (D-088): when true (the default), the employee who finalised a quotation version may not
+   * approve it, even with quotations.approve; a colleague must. The owner is exempt.
+   */
+  forbidSelfApproval: z.boolean(),
 };
 /** View without sensitive.margins: the margin floor is omitted entirely. */
 export const financialSettingsSchema = z.strictObject({
