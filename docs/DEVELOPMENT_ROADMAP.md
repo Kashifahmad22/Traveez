@@ -152,6 +152,15 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | SUP-3-BE | Prisma models + migration, overlap and immutability triggers, services under vehicle scope, `sensitive.transport_costs` check, TRANSPORT_VENDOR assignments for vendors and vehicles, audit, route matrix | BE → O review | SUP-3-C | `apps/api/src/{catalog,suppliers}/**`, `prisma/**`, `apps/api/test/db/**` | DB suites; overlap race; no commercial keys without the key; AC-06 |
 | SUP-3-FE | Vehicle detail tabs: Availability, Rates (only with the key), rate history, revise/retire, charges editor | FE → O review | SUP-3-C | `apps/web/src/features/catalog/**` | MSW tests; E2E: transport manager adds a per-day rate with charges and a transfer, revises one, blocks dates |
 
+### SUP-4 — Managed destination list
+**Status:** in progress (branch `feature/sup-4-destinations`, stacked on SUP-3; D-087). Contract `packages/contracts/src/destinations.ts` (contracts 0.20.0).
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| SUP-4-C | Destination hierarchy, picker options, routes, audit actions | O | SUP-3-C | `packages/contracts/src/{destinations,admin}.ts` | Unit tests |
+| SUP-4-BE | Prisma model + migration (unique active sibling names, rank and country integrity), management service under `settings.*`, picker under `enquiries.view`, audit, route matrix | BE → O review | SUP-4-C | `apps/api/src/destinations/**`, `prisma/**`, `apps/api/test/**` | DB suites; AC-01 unchanged; foreign org 404 |
+| SUP-4-FE | Settings › Destinations (tree, add, edit, archive/restore); destination picker in the enquiry and itinerary forms with free text allowed | FE → O review | SUP-4-C | `apps/web/src/features/{settings,enquiries,itineraries}/**` | MSW tests; E2E: owner adds India › Goa › Calangute, sales picks Calangute on an enquiry and also types a place not on the list |
+
 **Progress log (Phase 3):**
 - 16 Dec 2026: SUP-2 contract, BE, FE, E2E and access tests done; hotel `assigned` scope now honours HOTEL assignments.
 

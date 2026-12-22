@@ -77,3 +77,5 @@ Instalment schedules (D-080): viewing a booking's schedule and the due & overdue
 
 ## Test generation
 `apps/api/test/authz/matrix.spec.ts` (scaffolded in ORC-003 (d), completed in ORC-004) loads the route inventory (route → required key) and the fixture employees from EMPLOYEE_ACCESS §11, and asserts allow or deny for every (fixture, route) pair. A route missing from the inventory fails the test.
+
+Destinations (D-087): the managed list is maintained with `settings.view` / `settings.edit`; the destination picker used by enquiry and itinerary forms needs `enquiries.view` only.
