@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { ItineraryDetail } from "@ghar/contracts";
+import { MAX_ITINERARY_DESTINATIONS, type ItineraryDetail } from "@ghar/contracts";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { DestinationChipsField } from "@/features/destinations/picker/destination-chips-field";
 import { ApiError } from "@/lib/api/errors";
 import { itinerariesApi, type UpdateItineraryInput } from "../api/itineraries-api";
 import { issueField } from "../form-parse";
@@ -85,7 +86,7 @@ export function HeaderForm({ itinerary, readOnly, onDirtyChange, onReload }: Hea
     },
   });
 
-  function set<K extends HeaderField>(field: K, value: string) {
+  function set<K extends HeaderField>(field: K, value: HeaderValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     setNotice(undefined);
@@ -134,19 +135,15 @@ export function HeaderForm({ itinerary, readOnly, onDirtyChange, onReload }: Hea
               onChange={(e) => set("title", e.target.value)}
             />
           </Field>
-          <Field
-            id="destinations"
-            label="Destinations (comma separated)"
-            error={errors.destinations}
-            className="sm:col-span-2"
-          >
-            <Input
+          <div className="sm:col-span-2">
+            <DestinationChipsField
               id="destinations"
-              value={values.destinations}
-              {...describe("destinations")}
-              onChange={(e) => set("destinations", e.target.value)}
+              values={values.destinations}
+              max={MAX_ITINERARY_DESTINATIONS}
+              error={errors.destinations}
+              onChange={(next) => set("destinations", next)}
             />
-          </Field>
+          </div>
           <Field id="travelStart" label="Start date" error={errors.travelStart}>
             <Input
               id="travelStart"

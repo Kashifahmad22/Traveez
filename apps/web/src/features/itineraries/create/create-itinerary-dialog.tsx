@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { EnquiryDetail } from "@ghar/contracts";
+import { MAX_ITINERARY_DESTINATIONS, type EnquiryDetail } from "@ghar/contracts";
 import { useId, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { DestinationChipsField } from "@/features/destinations/picker/destination-chips-field";
 import { itinerariesApi } from "../api/itineraries-api";
 import { itineraryKeys } from "../query-keys";
 import { itineraryMutationMessage } from "../messages";
@@ -56,7 +57,7 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
     onError: (error) => setFormError(itineraryMutationMessage(error)),
   });
 
-  function set<K extends keyof CreateValues>(field: K, value: string) {
+  function set<K extends keyof CreateValues>(field: K, value: CreateValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
   }
@@ -98,14 +99,13 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
             <FieldError id={`${ids.title}-error`} message={errors.title} />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor={ids.destinations}>Destinations (comma separated)</Label>
-            <Input
+            <DestinationChipsField
               id={ids.destinations}
-              value={values.destinations}
-              onChange={(e) => set("destinations", e.target.value)}
-              {...described("destinations", `${ids.destinations}-error`)}
+              values={values.destinations}
+              max={MAX_ITINERARY_DESTINATIONS}
+              error={errors.destinations}
+              onChange={(next) => set("destinations", next)}
             />
-            <FieldError id={`${ids.destinations}-error`} message={errors.destinations} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={ids.travelStart}>Start date</Label>

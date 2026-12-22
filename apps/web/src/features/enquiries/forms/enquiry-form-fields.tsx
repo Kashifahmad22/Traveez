@@ -6,14 +6,14 @@ import {
   TRIP_TYPES,
   type OwnerCandidate,
 } from "@ghar/contracts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { useFieldArray, useWatch } from "react-hook-form";
-import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { DestinationChipsField } from "@/features/destinations/picker/destination-chips-field";
 import { OwnerCandidatePicker } from "@/features/customers/components/owner-candidate-picker";
 import { SOURCE_LABELS } from "@/features/customers/labels";
 import { enquiriesApi } from "../api/enquiries-api";
@@ -74,7 +74,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
   );
 }
 
-/** Destinations: each one is a removable chip. Between 1 and 10 are required by the contract. */
+/** Destinations: removable chips with the managed-list picker (SUP-4). Free text is still accepted. */
 export function DestinationsField({
   form,
   error,
@@ -82,66 +82,16 @@ export function DestinationsField({
   form: EnquiryForm;
   error: string | undefined;
 }) {
-  const { fields, append, remove } = useFieldArray({ control: form.control, name: "destinations" });
-  const [draft, setDraft] = useState("");
-  const full = fields.length >= MAX_ENQUIRY_DESTINATIONS;
-
-  function addDraft() {
-    const value = draft.trim();
-    if (value === "" || full) return;
-    append({ value });
-    setDraft("");
-  }
-
+  const { fields, replace } = useFieldArray({ control: form.control, name: "destinations" });
+  const values = fields.map((field) => field.value).filter((value) => value.trim() !== "");
   return (
-    <div className="space-y-2">
-      <Label htmlFor="enquiry-destination-new">Destinations</Label>
-      <p id="enquiry-destinations-hint" className="text-xs text-muted-foreground">
-        Add up to {MAX_ENQUIRY_DESTINATIONS} places, one at a time.
-      </p>
-      {fields.length > 0 ? (
-        <ul aria-label="Destinations chosen" className="flex flex-wrap gap-2">
-          {fields.map((field, index) => (
-            <li
-              key={field.id}
-              className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-3 py-1 text-sm"
-            >
-              <span>{field.value}</span>
-              <button
-                type="button"
-                className="ml-1 rounded px-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                aria-label={`Remove ${field.value}`}
-                onClick={() => remove(index)}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="flex gap-2">
-        <Input
-          id="enquiry-destination-new"
-          type="text"
-          maxLength={100}
-          value={draft}
-          placeholder="For example Goa"
-          disabled={full}
-          aria-describedby="enquiry-destinations-hint"
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              addDraft();
-            }
-          }}
-        />
-        <Button type="button" variant="outline" disabled={full} onClick={addDraft}>
-          Add
-        </Button>
-      </div>
-      <FieldError id="enquiry-destinations-error" message={error} />
-    </div>
+    <DestinationChipsField
+      id="enquiry-destination-new"
+      values={values}
+      max={MAX_ENQUIRY_DESTINATIONS}
+      error={error}
+      onChange={(next) => replace(next.map((value) => ({ value })))}
+    />
   );
 }
 

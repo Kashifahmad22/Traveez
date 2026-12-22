@@ -10,7 +10,7 @@ describe("headerValuesFrom", () => {
   it("shows the saved header as text", () => {
     expect(headerValuesFrom(itineraryDetail())).toEqual({
       title: "Goa weekend",
-      destinations: "Goa",
+      destinations: ["Goa"],
       travelStart: "2027-03-10",
       travelEnd: "2027-03-14",
       nights: "4",

@@ -5,7 +5,8 @@ import { issueField, parseWhole, splitList } from "../form-parse";
 /** Text the create form holds. Numbers stay text until they are checked, so the user sees their own input. */
 export interface CreateValues {
   title: string;
-  destinations: string;
+  /** Destination names, as the chip field holds them. */
+  destinations: string[];
   travelStart: string;
   travelEnd: string;
   nights: string;
@@ -39,7 +40,7 @@ type Prefill = Pick<
 export function prefillCreateValues(enquiry: Prefill): CreateValues {
   return {
     title: enquiry.destinations.join(" & ") || "Itinerary",
-    destinations: enquiry.destinations.join(", "),
+    destinations: [...enquiry.destinations],
     travelStart: enquiry.travelStart ?? "",
     travelEnd: enquiry.travelEnd ?? "",
     nights: String(enquiry.nights ?? 0),
@@ -78,7 +79,7 @@ export function buildCreateBody(values: CreateValues, enquiryId: string): Parsed
   const candidate = {
     enquiryId,
     title: values.title.trim(),
-    destinations: splitList(values.destinations),
+    destinations: [...values.destinations],
     ...(values.travelStart ? { travelStart: values.travelStart } : {}),
     ...(values.travelEnd ? { travelEnd: values.travelEnd } : {}),
     nights,

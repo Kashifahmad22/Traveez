@@ -5,7 +5,7 @@ import { buildCreateBody, prefillCreateValues, type CreateValues } from "./creat
 
 const VALUES: CreateValues = {
   title: "Goa weekend",
-  destinations: "Goa, Gokarna",
+  destinations: ["Goa", "Gokarna"],
   travelStart: "2027-03-10",
   travelEnd: "2027-03-14",
   nights: "4",
@@ -20,7 +20,7 @@ describe("prefillCreateValues", () => {
     const values = prefillCreateValues(enquiryDetail());
     expect(values).toMatchObject({
       title: "Goa",
-      destinations: "Goa",
+      destinations: ["Goa"],
       travelStart: "2027-03-10",
       travelEnd: "2027-03-14",
       nights: "4",
@@ -101,7 +101,7 @@ describe("buildCreateBody", () => {
   });
 
   it("requires at least one destination", () => {
-    const result = buildCreateBody({ ...VALUES, destinations: " , " }, ENQUIRY_ONE);
+    const result = buildCreateBody({ ...VALUES, destinations: [] }, ENQUIRY_ONE);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors.destinations).toBeDefined();

@@ -1,7 +1,9 @@
 import type { RouteObject } from "react-router";
+import { DESTINATIONS_PATH, DestinationsPage } from "./destinations/destinations-page";
 import { PaymentRemindersPage } from "./payment-reminders/payment-reminders-page";
 
 export const PAYMENT_REMINDERS_PATH = "/settings/payment-reminders";
+export { DESTINATIONS_PATH };
 
 /**
  * Settings screens keyed by the nav item path (settings.view). The page reads the settings; editing needs
@@ -9,4 +11,5 @@ export const PAYMENT_REMINDERS_PATH = "/settings/payment-reminders";
  */
 export const SETTINGS_FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   [PAYMENT_REMINDERS_PATH]: [{ index: true, element: <PaymentRemindersPage /> }],
+  [DESTINATIONS_PATH]: [{ index: true, element: <DestinationsPage /> }],
 };
