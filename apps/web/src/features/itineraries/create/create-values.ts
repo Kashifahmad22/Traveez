@@ -56,8 +56,13 @@ type Parsed = { ok: true; body: CreateItineraryInput } | { ok: false; errors: Cr
 /**
  * Builds the POST body from the form text and checks it with the contract schema. Optional empty fields are
  * left out of the body rather than sent as blanks. Field errors are keyed by the form's field names.
+ * `templateId` (ENG-3) is sent only when a template was chosen.
  */
-export function buildCreateBody(values: CreateValues, enquiryId: string): Parsed {
+export function buildCreateBody(
+  values: CreateValues,
+  enquiryId: string,
+  templateId?: string,
+): Parsed {
   const errors: CreateErrors = {};
   const nights = parseWhole(values.nights);
   const adults = parseWhole(values.adults);
@@ -87,6 +92,7 @@ export function buildCreateBody(values: CreateValues, enquiryId: string): Parsed
     childAges,
     infants,
     ...(values.summary.trim() ? { summary: values.summary.trim() } : {}),
+    ...(templateId ? { templateId } : {}),
   };
   const parsed = createItineraryRequestSchema.safeParse(candidate);
   if (parsed.success) return { ok: true, body: parsed.data };

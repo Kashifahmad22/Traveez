@@ -300,6 +300,12 @@ Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
 
 Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
 
+## ENG-3 itinerary templates (contracts 0.22.0, D-089)
+Source of truth: `packages/contracts/src/itinerary-templates.ts` (`ITINERARY_TEMPLATE_ROUTES`, 7 routes).
+- `GET /itinerary-templates?q&includeArchived&page`, `GET /itinerary-templates/:id` (`itineraries.view`, organisation-wide); `POST /itinerary-templates` from `sourceItineraryId` (`itineraries.create`, the option must be visible to the caller and not archived: 422 `record_archived`); `PATCH`, `PUT /:id/days` (`itineraries.edit`); `POST /:id/archive|restore` (`itineraries.delete`). Changing a template needs its creator or the key at scope all (403). `allowedActions` lists edit / archive / restore.
+- No dates, travellers, prices or item ids; hotels and vehicles as their selection projection. 422 `duplicate_name`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`; 400 `catalog_item_not_available` for a new unselectable item; 409 on a stale `expectedVersion`. Audit `ITINERARY_TEMPLATE_*`.
+- `POST /itineraries` accepts `templateId` (422 `template_not_available`). This replaces the earlier sketch (`GET/POST /itinerary-templates`, `POST /enquiries/{id}/itineraries` with fromTemplate) in the section above.
+
 ## QUO-003 self-approval and Phase 4 acceptance (contracts 0.21.0, D-088)
 - Financial settings (`GET/PUT` financial settings, ORC-005) gain `forbidSelfApproval: boolean` (default true); an update must state it.
 - `POST /quotations/:id/approve`: while the setting is on, the employee who finalised the version gets 422 `self_approval_forbidden` (checked after the permission and record scope, so a caller without `quotations.approve` still gets 403 and an out-of-scope caller 404). `approve` is absent from that employee's `allowedActions`. Reject stays allowed. The organisation owner is exempt.

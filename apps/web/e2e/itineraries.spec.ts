@@ -22,9 +22,12 @@ import { timeStep } from "./support/totp";
  *    creates a customer and an enquiry through the API
  *  1 sales creates Option A from the enquiry, adds two days with the hotel and the vehicle, and saves
  *  2 sales duplicates Option A as Option B, retitles it and removes a day, then saves
- *  3 reloading shows Option A unchanged; every itinerary response is free of forbidden keys
- *  4 the owner archives the hotel: Option A marks it "No longer available" and the picker no longer lists it
- *  5 another sales employee with own scope gets the not-found view and 404 for Option A
+ *  2b sales saves Option A as a template (ENG-3), finds it on the templates page and starts Option C from it
+ *  3 reloading shows Option A unchanged; every itinerary and template response is free of forbidden keys
+ *  4 the owner archives the hotel: Option A marks it "No longer available" and the picker no longer lists it;
+ *    starting an option from the template now answers 422 contains_unavailable_items
+ *  5 another sales employee with own scope gets the not-found view and 404 for Option A, but reads the shared
+ *    template and gets 403 changing it
  *  6 sales holds no hotel, transport or supplier access (UI and API)
  */
 
@@ -43,6 +46,7 @@ const TRANSPORT_NAME = `E2E Itin Cabs ${RUN}`;
 const VEHICLE_NAME = `E2E Itin Innova ${RUN}`;
 const OPTION_A_TITLE = "Goa";
 const OPTION_B_TITLE = "Coastal option";
+const TEMPLATE_NAME = `E2E Goa template ${RUN}`;
 const CUSTOMER_NATIONAL = `9${randomInt(100_000_000, 1_000_000_000)}`;
 
 interface Person {
@@ -75,6 +79,7 @@ let enquiryId = "";
 let hotelId = "";
 let optionAId = "";
 let optionBId = "";
+let templateId = "";
 /** Every itinerary response body the sales employee received, checked in step 3. */
 const itineraryBodies: unknown[] = [];
 const pendingBodies: Promise<void>[] = [];
@@ -126,7 +131,9 @@ function keysOf(value: unknown): string[] {
 /** Records the JSON body of every itinerary response on this page, for the forbidden-key check. */
 function recordItineraryResponses(page: Page): void {
   page.on("response", (response) => {
-    if (!new URL(response.url()).pathname.startsWith("/api/v1/itineraries")) return;
+    const path = new URL(response.url()).pathname;
+    if (!path.startsWith("/api/v1/itineraries") && !path.startsWith("/api/v1/itinerary-templates"))
+      return;
     pendingBodies.push(
       response
         .json()
@@ -195,9 +202,11 @@ test("0. the owner provisions staff and seeds the catalogue; sales creates the c
     { module: "itineraries", action: "edit", scope: "own" },
   ]);
   // The other sales employee sees only its own records, so Option A is out of its scope.
+  // It also holds itineraries.edit (own), so the 403 on the shared template comes from the creator rule.
   await grant(ownerPage, other.employeeId as string, [
     { module: "enquiries", action: "view", scope: "own" },
     { module: "itineraries", action: "view", scope: "own" },
+    { module: "itineraries", action: "edit", scope: "own" },
   ]);
 
   // Catalogue: a hotel supplier and hotel, and a transport vendor and vehicle (owner, through the API).
@@ -326,6 +335,71 @@ test("2. sales duplicates Option A as Option B, retitles it and removes a day, t
   await expect(page.getByRole("status").filter({ hasText: SAVED_PLAN })).toBeVisible();
 });
 
+test("2b. sales saves Option A as a template, finds it on the templates page and starts Option C from it", async () => {
+  const page = sales.page as Page;
+  await page.goto(`/trips/itineraries/${optionAId}`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Option A – ${OPTION_A_TITLE}` }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Save as template" }).click();
+  const save = page.getByRole("dialog", { name: "Save as template" });
+  await save.getByLabel("Template name").fill(TEMPLATE_NAME);
+  await save.getByLabel("Tags (comma separated)").fill("Beach, Family");
+  await save.getByRole("button", { name: "Save template" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved as a template." })).toBeVisible();
+  await page.getByRole("link", { name: "Open the template" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: TEMPLATE_NAME })).toBeVisible();
+  const match = /\/trips\/itinerary-templates\/([0-9a-f-]{36})$/.exec(page.url());
+  if (!match?.[1]) throw new Error(`Unexpected template URL ${page.url()}`);
+  templateId = match[1];
+
+  const stored = await api(page, "GET", `/itinerary-templates/${templateId}`);
+  expect(stored.status()).toBe(200);
+  const template = (await stored.json()) as {
+    tags: string[];
+    nights: number;
+    days: { items: { kind: string }[] }[];
+  };
+  expect(template.tags).toEqual(["Beach", "Family"]);
+  expect(template.nights).toBe(4);
+  expect(template.days.map((day) => day.items.map((item) => item.kind))).toEqual([
+    ["HOTEL_STAY"],
+    ["VEHICLE"],
+  ]);
+
+  await page.getByRole("link", { name: "Itinerary templates" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Itinerary templates" })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search templates" }).fill(TEMPLATE_NAME);
+  await expect(page.getByRole("link", { name: TEMPLATE_NAME })).toBeVisible();
+
+  await page.goto(`/sales/enquiries/${enquiryId}`);
+  await page.getByRole("button", { name: "New itinerary" }).click();
+  const create = page.getByRole("dialog", { name: "New itinerary option" });
+  await create.getByRole("combobox", { name: "Start from template" }).fill(TEMPLATE_NAME);
+  await page
+    .getByRole("listbox", { name: "Templates" })
+    .getByRole("option")
+    .filter({ hasText: TEMPLATE_NAME })
+    .click();
+  await expect(create.getByText(`Starting from ${TEMPLATE_NAME}`)).toBeVisible();
+  await create.getByRole("button", { name: "Create option" }).click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Option C – ${OPTION_A_TITLE}` }),
+  ).toBeVisible();
+  const optionCId = idFromEditorUrl(page);
+  await expect(page.getByRole("list", { name: "Items on day 1" })).toContainText(HOTEL_NAME);
+  await expect(page.getByRole("list", { name: "Items on day 2" })).toContainText(VEHICLE_NAME);
+  const optionC = (await (await api(page, "GET", `/itineraries/${optionCId}`)).json()) as {
+    days: { items: { id: string; kind: string }[] }[];
+  };
+  expect(optionC.days.map((day) => day.items.map((item) => item.kind))).toEqual([
+    ["HOTEL_STAY"],
+    ["VEHICLE"],
+  ]);
+});
+
 test("3. reloading shows Option A unchanged; every itinerary response is free of forbidden keys", async () => {
   const page = sales.page as Page;
   await page.goto(`/trips/itineraries/${optionAId}`);
@@ -380,6 +454,21 @@ test("4. the owner archives the hotel: Option A marks it unavailable and the pic
 
   const detail = await api(page, "GET", `/catalog/selection/hotels/${hotelId}`);
   expect(detail.status()).toBe(404);
+
+  const fromTemplate = await api(page, "POST", "/itineraries", {
+    enquiryId,
+    title: "From template",
+    destinations: ["Goa"],
+    travelStart: "2027-03-10",
+    travelEnd: "2027-03-14",
+    nights: 4,
+    adults: 2,
+    childAges: [7],
+    templateId,
+  });
+  expect(fromTemplate.status()).toBe(422);
+  const refusal = (await fromTemplate.json()) as { fieldErrors?: { code?: string }[] };
+  expect(refusal.fieldErrors?.[0]?.code).toBe("contains_unavailable_items");
 });
 
 test("5. another sales employee with own scope gets the not-found view and 404 for Option A", async () => {
@@ -392,6 +481,16 @@ test("5. another sales employee with own scope gets the not-found view and 404 f
 
   const option = await api(page, "GET", `/itineraries/${optionAId}`);
   expect(option.status()).toBe(404);
+
+  // Templates are shared: readable with itineraries.view, changeable only by the creator or scope all.
+  const template = await api(page, "GET", `/itinerary-templates/${templateId}`);
+  expect(template.status()).toBe(200);
+  const { version } = (await template.json()) as { version: number };
+  const change = await api(page, "PATCH", `/itinerary-templates/${templateId}`, {
+    expectedVersion: version,
+    name: "Taken over",
+  });
+  expect(change.status()).toBe(403);
   await expectBrowserStorageEmpty(page);
 });
 

@@ -108,6 +108,8 @@ export interface OrgRecords {
   vehicleAvailability: string;
   /** A managed COUNTRY destination, created through POST /destinations (SUP-4-BE, D-087). */
   destination: string;
+  /** An itinerary template saved from `itinerary` by the owner, through POST /itinerary-templates (ENG-3-BE, D-089). */
+  itineraryTemplate: string;
 }
 
 export interface World {
@@ -434,6 +436,15 @@ async function buildRecords(
   });
   if (itin.status !== 201)
     throw new Error(`itinerary create failed: ${itin.status} ${JSON.stringify(itin.body)}`);
+  const itineraryTemplate = await owner.post("/api/v1/itinerary-templates", {
+    name: `Matrix template ${tag}`,
+    tags: ["matrix"],
+    sourceItineraryId: itin.body.id as string,
+  });
+  if (itineraryTemplate.status !== 201)
+    throw new Error(
+      `itinerary template create failed: ${itineraryTemplate.status} ${JSON.stringify(itineraryTemplate.body)}`,
+    );
   const quo = await owner.post("/api/v1/quotations", { itineraryId: itin.body.id as string });
   if (quo.status !== 201)
     throw new Error(`quotation create failed: ${quo.status} ${JSON.stringify(quo.body)}`);
@@ -599,6 +610,7 @@ async function buildRecords(
     vehicleRate: vRateRec.body.id as string,
     vehicleAvailability: vAvailRec.body.id as string,
     destination: destRec.body.id as string,
+    itineraryTemplate: itineraryTemplate.body.id as string,
   };
 }
 

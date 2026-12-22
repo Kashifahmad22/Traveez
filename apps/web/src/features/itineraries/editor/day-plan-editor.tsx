@@ -1,15 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  MAX_ITINERARY_DAYS,
-  replaceItineraryDaysRequestSchema,
-  type ItineraryDetail,
-} from "@ghar/contracts";
+import { useMutation } from "@tanstack/react-query";
+import { MAX_ITINERARY_DAYS, replaceItineraryDaysRequestSchema } from "@ghar/contracts";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
-import { itinerariesApi, type ReplaceDaysInput } from "../api/itineraries-api";
-import { itineraryKeys } from "../query-keys";
-import { itineraryMutationMessage } from "../messages";
+import type { ReplaceDaysInput } from "../api/itineraries-api";
 import { ConflictNotice } from "./conflict-notice";
 import { DayCard } from "./day-card";
 import {
@@ -20,29 +14,47 @@ import {
   moveDay,
   removeDay,
   type DayDraft,
+  type PlanDaySource,
 } from "./day-draft";
-import { planErrorsFrom, type PlanErrors } from "./day-errors";
+import { planErrorsFrom, planKeyFor, type PlanErrors } from "./day-errors";
 
 export interface DayPlanEditorProps {
-  itinerary: ItineraryDetail;
+  /** The saved plan. The draft starts from it; a new draft starts when the editor is mounted again. */
+  days: readonly PlanDaySource[];
+  /** The version the plan was loaded at; every save sends it as expectedVersion. */
+  version: number;
   readOnly: boolean;
   onDirtyChange: (dirty: boolean) => void;
   /** Discards the draft and loads the latest saved version (the parent re-mounts this editor). */
   onReload: () => void;
+  /** Sends the whole plan. Resolves with the saved plan; rejects with the API error. */
+  save: (body: ReplaceDaysInput) => Promise<{ days: readonly PlanDaySource[] }>;
+  /** Copy for a failed save that is not a conflict or a position error. Server text is never shown raw. */
+  errorMessage: (error: unknown) => string;
+  /** Button and notice copy. Itineraries say "Save draft" and "Day plan saved."; templates say "Save days". */
+  saveLabel?: string;
+  savedMessage?: string;
+  /** Names the record in the conflict notice ("option" by default). */
+  subject?: string;
 }
 
 /**
- * The day plan. The whole plan is sent with PUT /itineraries/:id/days and expectedVersion. Edits stay on screen
- * after a failed save; a 409 keeps them and offers "Reload latest", which discards them.
+ * The day plan, shared by itinerary options (ENG-2) and templates (ENG-3). The whole plan is sent with expectedVersion.
+ * Edits stay on screen after a failed save; a 409 keeps them and offers "Reload latest", which discards them.
  */
 export function DayPlanEditor({
-  itinerary,
+  days: savedDays,
+  version,
   readOnly,
   onDirtyChange,
   onReload,
+  save,
+  errorMessage,
+  saveLabel = "Save draft",
+  savedMessage = "Day plan saved.",
+  subject,
 }: DayPlanEditorProps) {
-  const queryClient = useQueryClient();
-  const [days, setDays] = useState<DayDraft[]>(() => draftFromDays(itinerary.days));
+  const [days, setDays] = useState<DayDraft[]>(() => draftFromDays(savedDays));
   const [baseline, setBaseline] = useState(() => daysSignature(days));
   const [plan, setPlan] = useState<PlanErrors>({ errors: {} });
   const [conflict, setConflict] = useState(false);
@@ -60,17 +72,15 @@ export function DayPlanEditor({
     setNotice(undefined);
   }
 
-  const save = useMutation({
-    mutationFn: (body: ReplaceDaysInput) => itinerariesApi.replaceDays(itinerary.id, body),
+  const saveMutation = useMutation({
+    mutationFn: (body: ReplaceDaysInput) => save(body),
     onSuccess: (updated) => {
-      queryClient.setQueryData(itineraryKeys.detail(updated.id), updated);
-      void queryClient.invalidateQueries({ queryKey: itineraryKeys.lists });
       const next = draftFromDays(updated.days);
       setDays(next);
       setBaseline(daysSignature(next));
       setPlan({ errors: {} });
       setConflict(false);
-      setNotice("Day plan saved.");
+      setNotice(savedMessage);
     },
     onError: (error) => {
       setNotice(undefined);
@@ -78,20 +88,23 @@ export function DayPlanEditor({
         setConflict(true);
         return;
       }
-      if (error instanceof ApiError && error.fieldErrors.length > 0) {
-        setPlan(
-          planErrorsFrom(
-            error.fieldErrors.map((f) => ({ path: f.path, code: f.code, message: f.message })),
-          ),
-        );
-        return;
+      if (error instanceof ApiError) {
+        const positional = error.fieldErrors.filter((f) => planKeyFor(f.path) !== undefined);
+        if (positional.length > 0) {
+          setPlan(
+            planErrorsFrom(
+              positional.map((f) => ({ path: f.path, code: f.code, message: f.message })),
+            ),
+          );
+          return;
+        }
       }
-      setPlan({ errors: {}, formMessage: itineraryMutationMessage(error) });
+      setPlan({ errors: {}, formMessage: errorMessage(error) });
     },
   });
 
   function saveDraft() {
-    const body = { expectedVersion: itinerary.version, days: dayPlanPayload(days) };
+    const body = { expectedVersion: version, days: dayPlanPayload(days) };
     const checked = replaceItineraryDaysRequestSchema.safeParse(body);
     if (!checked.success) {
       setPlan(
@@ -104,10 +117,11 @@ export function DayPlanEditor({
     }
     setPlan({ errors: {} });
     setConflict(false);
-    save.mutate(body);
+    saveMutation.mutate(body);
   }
 
   const canAddDay = days.length < MAX_ITINERARY_DAYS;
+  const saving = saveMutation.isPending;
 
   return (
     <section aria-labelledby="day-plan-heading" className="space-y-4">
@@ -120,13 +134,13 @@ export function DayPlanEditor({
             <Button
               type="button"
               variant="outline"
-              disabled={!canAddDay || save.isPending}
+              disabled={!canAddDay || saving}
               onClick={() => edit(addDay(days))}
             >
               Add day
             </Button>
-            <Button type="button" disabled={save.isPending} onClick={saveDraft}>
-              {save.isPending ? "Saving..." : "Save draft"}
+            <Button type="button" disabled={saving} onClick={saveDraft}>
+              {saving ? "Saving..." : saveLabel}
             </Button>
           </div>
         )}
@@ -136,7 +150,7 @@ export function DayPlanEditor({
           A plan can hold up to {MAX_ITINERARY_DAYS} days.
         </p>
       ) : null}
-      {conflict ? <ConflictNotice onReload={onReload} /> : null}
+      {conflict ? <ConflictNotice onReload={onReload} subject={subject} /> : null}
       {plan.formMessage ? (
         <p role="alert" className="text-sm text-danger">
           {plan.formMessage}
@@ -148,13 +162,11 @@ export function DayPlanEditor({
         </p>
       ) : null}
 
-      <fieldset disabled={save.isPending} className="space-y-4">
+      <fieldset disabled={saving} className="space-y-4">
         <legend className="sr-only">Days of the plan</legend>
         {days.length === 0 ? (
           <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            {readOnly
-              ? "This option has no days yet."
-              : "No days yet. Add a day to start the plan."}
+            {readOnly ? "This plan has no days yet." : "No days yet. Add a day to start the plan."}
           </p>
         ) : (
           days.map((day, index) => (

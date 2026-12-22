@@ -7,7 +7,8 @@ import { LoadingState } from "@/components/states/loading-state";
 import { NotFoundState } from "@/components/states/not-found-state";
 import { Badge } from "@/components/ui/badge";
 import { tripDatesText } from "@/features/enquiries/trip-text";
-import { itinerariesApi } from "../api/itineraries-api";
+import { itinerariesApi, type ReplaceDaysInput } from "../api/itineraries-api";
+import { itineraryMutationMessage } from "../messages";
 import { optionHeading } from "../labels";
 import { enquiryPath } from "../paths";
 import { itineraryKeys } from "../query-keys";
@@ -15,6 +16,7 @@ import { DayPlanEditor } from "./day-plan-editor";
 import { HeaderForm } from "./header-form";
 import { LifecycleControls } from "./lifecycle-controls";
 import { OptionSwitcher } from "./option-switcher";
+import { SaveAsTemplateControl } from "../templates/save-as-template";
 
 /**
  * One option's editor at /trips/itineraries/:id. A missing, out-of-scope or malformed id shows the not-found
@@ -60,6 +62,7 @@ function ItineraryEditor({
   itinerary: ItineraryDetail;
   onReload: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [dirty, setDirty] = useState({ header: false, days: false });
   const readOnly = itinerary.archived || !itinerary.allowedActions.includes("edit");
   const anyDirty = dirty.header || dirty.days;
@@ -68,6 +71,16 @@ function ItineraryEditor({
     [],
   );
   const onDaysDirty = useCallback((value: boolean) => setDirty((d) => ({ ...d, days: value })), []);
+  /** Saves the whole plan and refreshes the cached option and the enquiry's option lists. */
+  const saveDays = useCallback(
+    async (body: ReplaceDaysInput) => {
+      const updated = await itinerariesApi.replaceDays(itinerary.id, body);
+      queryClient.setQueryData(itineraryKeys.detail(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: itineraryKeys.lists });
+      return updated;
+    },
+    [itinerary.id, queryClient],
+  );
 
   useEffect(() => {
     if (!anyDirty) return;
@@ -97,7 +110,10 @@ function ItineraryEditor({
         </p>
       </header>
 
-      <LifecycleControls itinerary={itinerary} />
+      <div className="flex flex-wrap items-start gap-2">
+        <LifecycleControls itinerary={itinerary} />
+        <SaveAsTemplateControl itinerary={itinerary} />
+      </div>
       {itinerary.archived ? (
         <p role="status" className="text-sm text-muted-foreground">
           This option is archived. Restore it to make changes.
@@ -120,10 +136,13 @@ function ItineraryEditor({
         onReload={onReload}
       />
       <DayPlanEditor
-        itinerary={itinerary}
+        days={itinerary.days}
+        version={itinerary.version}
         readOnly={readOnly}
         onDirtyChange={onDaysDirty}
         onReload={onReload}
+        save={saveDays}
+        errorMessage={itineraryMutationMessage}
       />
     </section>
   );

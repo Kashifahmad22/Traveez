@@ -45,6 +45,7 @@ export type IdKind =
   | "vehicle"
   | "destination"
   | "itinerary"
+  | "itineraryTemplate"
   | "quotation"
   | "booking"
   | "payment";
@@ -1024,6 +1025,35 @@ export const ROUTES: readonly RouteSpec[] = [
   }),
   route("POST", "/destinations/:id/restore", P("settings.edit"), {
     idKind: "destination",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  // ---- ENG-3-BE: itinerary templates (D-089). Organisation-wide reads for itineraries.view; a change needs
+  // the creator or the key at scope all (the owner has every key at scope all), so the guard is the key.
+  route("GET", "/itinerary-templates", P("itineraries.view"), {
+    query: () => "?q=matrix&pageSize=5",
+  }),
+  route("GET", "/itinerary-templates/:id", P("itineraries.view"), { idKind: "itineraryTemplate" }),
+  route("POST", "/itinerary-templates", P("itineraries.create"), {
+    body: (r) => ({
+      name: `Matrix template ${Math.random().toString(36).slice(2, 10)}`,
+      tags: [],
+      sourceItineraryId: r.itinerary,
+    }),
+  }),
+  route("PATCH", "/itinerary-templates/:id", P("itineraries.edit"), {
+    idKind: "itineraryTemplate",
+    body: () => ({ expectedVersion: 1, description: "Matrix template edit" }),
+  }),
+  route("PUT", "/itinerary-templates/:id/days", P("itineraries.edit"), {
+    idKind: "itineraryTemplate",
+    body: () => ({ expectedVersion: 1, days: [] }),
+  }),
+  route("POST", "/itinerary-templates/:id/archive", P("itineraries.delete"), {
+    idKind: "itineraryTemplate",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  route("POST", "/itinerary-templates/:id/restore", P("itineraries.delete"), {
+    idKind: "itineraryTemplate",
     body: () => ({ expectedVersion: 1, reason }),
   }),
 ];

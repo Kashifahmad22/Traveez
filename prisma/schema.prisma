@@ -183,6 +183,7 @@ model Organization {
   transportRateCharges     TransportRateCharge[]
   vehicleAvailability      VehicleAvailability[]
   itineraries              Itinerary[]
+  itineraryTemplates       ItineraryTemplate[]
   itineraryDays            ItineraryDay[]
   itineraryItems           ItineraryItem[]
   quotations               Quotation[]
@@ -386,6 +387,7 @@ model Employee {
   vehicleAvailabilityCreated VehicleAvailability[]         @relation("VehicleAvailabilityCreatedBy")
   itinerariesOwned           Itinerary[]                   @relation("ItineraryOwner")
   itinerariesCreated         Itinerary[]                   @relation("ItineraryCreatedBy")
+  itineraryTemplatesCreated  ItineraryTemplate[]          @relation("ItineraryTemplateCreatedBy")
   quotationsOwned            Quotation[]                   @relation("QuotationOwner")
   quotationsCreated          Quotation[]                   @relation("QuotationCreatedBy")
   quotationVersionsCreated   QuotationVersion[]            @relation("QuotationVersionCreatedBy")
@@ -2446,4 +2448,38 @@ model Destination {
   @@unique([id, organizationId])
   @@index([organizationId, parentId])
   @@index([organizationId, type])
+}
+
+/// ENG-3 (D-089): a reusable trip without dates, travellers or prices, shared by the organisation.
+/// `days` is the stored day plan (a JSON array of days, each with its items and hotel or vehicle
+/// references), written and read only by the API, which validates its shape.
+model ItineraryTemplate {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @db.Uuid
+  name           String
+  description    String?
+  /// At most 10 tags (checked by the API and the database).
+  tags           String[]  @default([])
+  /// 1 to 10 destinations (checked by the API and the database).
+  destinations   String[]
+  /// 0 to 59 (checked by the API and the database).
+  nights         Int
+  summary        String?
+  inclusions     String[]  @default([])
+  exclusions     String[]  @default([])
+  days           Json      @default("[]") @db.JsonB
+  createdById    String    @db.Uuid
+  archivedAt     DateTime? @db.Timestamptz(3)
+  archiveReason  String?
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    Employee     @relation("ItineraryTemplateCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, archivedAt])
+  @@index([organizationId, createdById])
 }

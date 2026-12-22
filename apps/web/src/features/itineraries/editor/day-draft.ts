@@ -1,4 +1,4 @@
-import type { ItineraryDay } from "@ghar/contracts";
+import type { ItineraryTemplateDetail } from "@ghar/contracts";
 import type { MealPlanValue } from "@/features/catalog/labels";
 import type { ReplaceDaysInput } from "../api/itineraries-api";
 import { parseWhole } from "../form-parse";
@@ -45,7 +45,21 @@ function nextKey(prefix: string): string {
   return `${prefix}-${sequence}`;
 }
 
-export function draftFromDays(days: readonly ItineraryDay[]): DayDraft[] {
+/**
+ * One item of a saved plan as the editor reads it: an itinerary item (with its row id) or a template item (without
+ * one). Only the fields the draft keeps are read, so both shapes work.
+ */
+export type PlanItemSource = ItineraryTemplateDetail["days"][number]["items"][number];
+
+/** One saved day of a plan: an itinerary day (with ids) or a template day. */
+export interface PlanDaySource {
+  title: string;
+  description: string | null;
+  overnightCity: string | null;
+  items: readonly PlanItemSource[];
+}
+
+export function draftFromDays(days: readonly PlanDaySource[]): DayDraft[] {
   return days.map((day) => ({
     key: nextKey("day"),
     title: day.title,

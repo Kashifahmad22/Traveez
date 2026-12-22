@@ -58,7 +58,11 @@ export class ItinerariesController {
     b: z.output<typeof createItineraryRequestSchema>,
     @Req() req: Request,
   ) {
-    return itineraryDetailSchema.parse(await this.svc.create(a.principal, b, requestMeta(req)));
+    // The body's own keys: a template fills only the fields the request does not give (ENG-3).
+    const given = new Set(Object.keys((req.body ?? {}) as Record<string, unknown>));
+    return itineraryDetailSchema.parse(
+      await this.svc.create(a.principal, b, requestMeta(req), given),
+    );
   }
 
   @Get(":id")

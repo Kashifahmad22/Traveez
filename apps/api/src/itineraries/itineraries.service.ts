@@ -23,6 +23,11 @@ import type { CrmMeta } from "../crm/crm-common";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
 import type { Prisma } from "../generated/prisma/client";
+import {
+  assertPlanSelectable,
+  storedPlan,
+  templateRule,
+} from "../itinerary-templates/itinerary-template-plan";
 import { ItineraryAccessService } from "./itinerary-access.service";
 import {
   allocateOptionNo,
@@ -101,8 +106,18 @@ export class ItinerariesService {
     return this.toDetail(p, await this.access.loadScoped(p, "itineraries.view", id));
   }
 
-  /** A new option of an enquiry, owned by the caller, with an empty day plan. */
-  async create(p: Principal, b: CreateItineraryRequest, meta: CrmMeta): Promise<ItineraryDetail> {
+  /**
+   * A new option of an enquiry, owned by the caller. With `templateId` (ENG-3, D-089) it starts from an
+   * active template of the organisation: its days are copied (fresh rows), and its summary, inclusions
+   * and exclusions where the request does not give them (`given`: the body's own keys, since an empty
+   * list is a default and not a choice). Otherwise the day plan is empty.
+   */
+  async create(
+    p: Principal,
+    b: CreateItineraryRequest,
+    meta: CrmMeta,
+    given: ReadonlySet<string>,
+  ): Promise<ItineraryDetail> {
     if (!(await this.enquiries.inScope(p, "enquiries.view", b.enquiryId))) {
       throw new NotFoundException();
     }
@@ -119,6 +134,23 @@ export class ItinerariesService {
     const row = await this.prisma.$transaction(async (tx) => {
       const enq = await lockEnquiryState(tx, p.organizationId, b.enquiryId, true);
       assertEnquiryOpen(enq);
+      let tpl: { summary: string | null; inclusions: string[]; exclusions: string[] } | null = null;
+      let plan: PlanDayValues[] | null = null;
+      if (b.templateId !== undefined) {
+        const found = await tx.itineraryTemplate.findFirst({
+          where: { id: b.templateId, organizationId: p.organizationId, archivedAt: null },
+          select: { summary: true, inclusions: true, exclusions: true, days: true },
+        });
+        if (!found) throw templateRule("template_not_available", "The template is not available");
+        tpl = found;
+        plan = storedPlan(found.days);
+        await assertPlanSelectable(
+          tx,
+          p.organizationId,
+          plan,
+          "The template uses a hotel or vehicle that is no longer available",
+        );
+      }
       const optionNo = await allocateOptionNo(tx, p.organizationId, b.enquiryId);
       const created = await tx.itinerary.create({
         data: {
@@ -133,15 +165,16 @@ export class ItinerariesService {
           adults: b.adults,
           childAges: b.childAges,
           infants: b.infants,
-          summary: b.summary ?? null,
-          inclusions: b.inclusions,
-          exclusions: b.exclusions,
+          summary: b.summary ?? tpl?.summary ?? null,
+          inclusions: tpl && !given.has("inclusions") ? tpl.inclusions : b.inclusions,
+          exclusions: tpl && !given.has("exclusions") ? tpl.exclusions : b.exclusions,
           ownerId: p.employeeId,
           createdById: p.employeeId,
           departmentId: creator.primaryDepartmentId,
         },
         select: { id: true },
       });
+      if (plan !== null) await this.writeDays(tx, p.organizationId, created.id, plan);
       await this.audit.record(tx, {
         ...this.auditBase(p, meta),
         action: "ITINERARY_CREATED",
@@ -152,6 +185,7 @@ export class ItinerariesService {
           optionNo,
           ownerId: p.employeeId,
           departmentId: creator.primaryDepartmentId,
+          ...(b.templateId !== undefined ? { templateId: b.templateId } : {}),
         } as Prisma.InputJsonObject,
       });
       return this.loadInTx(tx, p.organizationId, created.id);

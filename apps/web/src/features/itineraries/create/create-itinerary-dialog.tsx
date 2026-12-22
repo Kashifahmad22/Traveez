@@ -1,5 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MAX_ITINERARY_DESTINATIONS, type EnquiryDetail } from "@ghar/contracts";
+import {
+  hasPermission,
+  MAX_ITINERARY_DESTINATIONS,
+  permissionKey,
+  type EnquiryDetail,
+  type ItineraryTemplateSummary,
+} from "@ghar/contracts";
 import { useId, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -8,10 +14,12 @@ import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { DestinationChipsField } from "@/features/destinations/picker/destination-chips-field";
 import { itinerariesApi } from "../api/itineraries-api";
 import { itineraryKeys } from "../query-keys";
-import { itineraryMutationMessage } from "../messages";
+import { createFromTemplateMessage } from "../templates/messages";
+import { TemplatePicker } from "./template-picker";
 import {
   buildCreateBody,
   prefillCreateValues,
@@ -19,6 +27,31 @@ import {
   type CreateValues,
 } from "./create-values";
 import { itineraryEditorPath } from "../paths";
+
+/** A template chosen in the dialog, with what it replaced so that removing it can put that back. */
+interface TemplateChoice {
+  template: ItineraryTemplateSummary;
+  before: { destinations: string[]; nights: string };
+  applied: { destinations: boolean; nights: boolean };
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** Values with the template's prefilled destinations and nights replaced by what they held before, where unchanged. */
+function revertTemplate(values: CreateValues, choice: TemplateChoice): CreateValues {
+  const { template, before, applied } = choice;
+  return {
+    ...values,
+    ...(applied.destinations && sameList(values.destinations, template.destinations)
+      ? { destinations: [...before.destinations] }
+      : {}),
+    ...(applied.nights && values.nights === String(template.nights)
+      ? { nights: before.nights }
+      : {}),
+  };
+}
 
 export interface CreateItineraryDialogProps {
   enquiry: EnquiryDetail;
@@ -35,7 +68,14 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
   const [values, setValues] = useState<CreateValues>(() => prefillCreateValues(enquiry));
   const [errors, setErrors] = useState<CreateErrors>({});
   const [formError, setFormError] = useState<string | undefined>();
+  const user = useAuthenticatedUser();
+  const canUseTemplates = hasPermission(user, permissionKey("itineraries", "view"));
+  const [choice, setChoice] = useState<TemplateChoice | undefined>();
+  const template = choice?.template;
+  // Destinations and nights follow the template only until the user changes them.
+  const [touched, setTouched] = useState({ destinations: false, nights: false });
   const ids = {
+    templateId: useId(),
     title: useId(),
     destinations: useId(),
     travelStart: useId(),
@@ -54,18 +94,54 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
       queryClient.setQueryData(itineraryKeys.detail(created.id), created);
       navigate(itineraryEditorPath(created.id));
     },
-    onError: (error) => setFormError(itineraryMutationMessage(error)),
+    onError: (error) => setFormError(createFromTemplateMessage(error)),
   });
 
   function set<K extends keyof CreateValues>(field: K, value: CreateValues[K]) {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
+    if (field === "destinations") setTouched((t) => ({ ...t, destinations: true }));
+    if (field === "nights") setTouched((t) => ({ ...t, nights: true }));
+  }
+
+  const datesSet = values.travelStart !== "" || values.travelEnd !== "";
+  // With travel dates on the form, the enquiry's dates win: nights are never prefilled, and a note says so.
+  const nightsNote =
+    template && datesSet && values.nights !== String(template.nights)
+      ? `This template was planned for ${template.nights} nights; this option keeps the enquiry's dates.`
+      : undefined;
+
+  /** Choosing a template prefills destinations (unless changed) and nights (only without travel dates). */
+  function chooseTemplate(chosen: ItineraryTemplateSummary) {
+    const base = choice ? revertTemplate(values, choice) : values;
+    const baseHasDates = base.travelStart !== "" || base.travelEnd !== "";
+    const applied = {
+      destinations: !touched.destinations,
+      nights: !baseHasDates && !touched.nights,
+    };
+    setValues({
+      ...base,
+      ...(applied.destinations ? { destinations: [...chosen.destinations] } : {}),
+      ...(applied.nights ? { nights: String(chosen.nights) } : {}),
+    });
+    setChoice({
+      template: chosen,
+      before: { destinations: base.destinations, nights: base.nights },
+      applied,
+    });
+    setFormError(undefined);
+  }
+
+  /** Removing the template restores only the values it still holds. */
+  function removeTemplate() {
+    if (choice) setValues(revertTemplate(values, choice));
+    setChoice(undefined);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(undefined);
-    const result = buildCreateBody(values, enquiry.id);
+    const result = buildCreateBody(values, enquiry.id, template?.id);
     if (!result.ok) {
       setErrors(result.errors);
       return;
@@ -87,6 +163,17 @@ export function CreateItineraryDialog({ enquiry, onClose }: CreateItineraryDialo
     >
       <form noValidate onSubmit={submit} className="space-y-4" aria-label="New itinerary option">
         <div className="grid gap-4 sm:grid-cols-2">
+          {canUseTemplates ? (
+            <div className="sm:col-span-2">
+              <TemplatePicker
+                id={ids.templateId}
+                selected={template}
+                note={nightsNote}
+                onChoose={chooseTemplate}
+                onClear={removeTemplate}
+              />
+            </div>
+          ) : null}
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor={ids.title}>Option title</Label>
             <Input

@@ -30,7 +30,8 @@
  *   items' references; an unavailable one makes the duplicate fail with 422 `contains_unavailable_items`.
  * - Responses are cost-free: hotels and vehicles appear only as their selection projection subset; no
  *   supplier, cost, rate, margin, tax or payment keys (ITINERARY_FORBIDDEN_KEY, checked by tests).
- * - No prices, quotation, versions/snapshots, templates or PDF here (ENG-3+).
+ * - No prices, quotation, versions/snapshots or PDF here. Templates: `itinerary-templates.ts` (ENG-3);
+ *   `templateId` on create starts an option from one.
  */
 import { z } from "zod";
 import { calendarDateSchema, idSchema, instantSchema } from "./common.js";
@@ -52,6 +53,8 @@ export const ITINERARY_BUSINESS_RULE_CODES = [
   "already_archived",
   "not_archived",
   "contains_unavailable_items",
+  // ENG-3 (D-089): create with a missing, foreign or archived templateId
+  "template_not_available",
 ] as const;
 export const CATALOG_ITEM_NOT_AVAILABLE = "catalog_item_not_available";
 
@@ -65,6 +68,8 @@ const destinations = z
   .refine((a) => new Set(a.map((d) => d.toLowerCase())).size === a.length, {
     error: "Listed twice",
   });
+/** Field rules shared with ENG-3 templates. */
+export const itineraryFieldSchemas = { text, longText, lines, destinations };
 const expectedVersion = z.number().int().min(1);
 const reason = z.string().trim().min(5).max(500);
 
@@ -161,6 +166,13 @@ export const createItineraryRequestSchema = z
     summary: longText.optional(),
     inclusions: lines.default([]),
     exclusions: lines.default([]),
+    /**
+     * ENG-3 (D-089): start from an active template of the organisation. Its days, and its summary,
+     * inclusions and exclusions where these are not given, are copied; a missing, foreign or
+     * archived template → 422 `template_not_available`; an unavailable hotel or vehicle in it →
+     * 422 `contains_unavailable_items`.
+     */
+    templateId: idSchema.optional(),
   })
   .superRefine(checkDates);
 

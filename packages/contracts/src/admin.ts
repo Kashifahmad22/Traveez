@@ -387,6 +387,11 @@ export const AUDIT_ACTIONS = {
   DESTINATION_UPDATED: { category: "suppliers", module: "settings" },
   DESTINATION_ARCHIVED: { category: "suppliers", module: "settings" },
   DESTINATION_RESTORED: { category: "suppliers", module: "settings" },
+  // ENG-3 (D-089): itinerary templates
+  ITINERARY_TEMPLATE_CREATED: { category: "customers", module: "itineraries" },
+  ITINERARY_TEMPLATE_UPDATED: { category: "customers", module: "itineraries" },
+  ITINERARY_TEMPLATE_ARCHIVED: { category: "customers", module: "itineraries" },
+  ITINERARY_TEMPLATE_RESTORED: { category: "customers", module: "itineraries" },
   ITINERARY_CREATED: { category: "customers", module: "itineraries" },
   ITINERARY_UPDATED: { category: "customers", module: "itineraries" },
   ITINERARY_DAYS_UPDATED: { category: "customers", module: "itineraries" },
