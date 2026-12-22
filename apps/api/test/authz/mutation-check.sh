@@ -175,7 +175,7 @@ add "M37 supplier GST edit no longer resets a VERIFIED registration" \
   'if (false && gstChanged) {'
 add "M38 supplier list record-scope filter removed (organisation only)" \
   src/suppliers/supplier-access.service.ts \
-  'scopeWhere(p, key) as Prisma.SupplierWhereInput,' \
+  'scopeWhere(p, key, assigned) as Prisma.SupplierWhereInput,' \
   '{ organizationId: p.organizationId } as Prisma.SupplierWhereInput,'
 
 add "M39 catalogue selection detail maps the management record (leaks supplier and internal notes)" \
@@ -196,8 +196,10 @@ add "M40 selection drops the archived filter (archived hotels listed and served)
   return { organizationId, supplier: { archivedAt: null } };'
 add "M41a hotel supplier-family check removed in the API (the database trigger still rejects the row)" \
   src/catalog/catalog-access.service.ts \
-  '    if (!allowed.includes(s.category)) return false;' \
-  '    if (kind === "vehicle" && !allowed.includes(s.category)) return false;'
+  '    const allowed: readonly string[] = SUPPLIER_FAMILY_CATEGORIES[SUPPLIER_FAMILY[kind]];
+    if (!allowed.includes(s.category)) return false;' \
+  '    const allowed: readonly string[] = SUPPLIER_FAMILY_CATEGORIES[SUPPLIER_FAMILY[kind]];
+    if (kind === "vehicle" && !allowed.includes(s.category)) return false;'
 add "M41b hotel supplier-family trigger disabled in the database (the API check still refuses)" \
   ../../prisma/migrations/20261209000100_eng1_hotels_vehicles/migration.sql \
   '  BEFORE INSERT OR UPDATE OF "supplierId", "organizationId" ON "Hotel"
