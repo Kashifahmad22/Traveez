@@ -36,6 +36,10 @@ export type IdKind =
   | "vendor"
   | "supplier"
   | "hotel"
+  | "hotelRoom"
+  | "hotelContract"
+  | "hotelRate"
+  | "hotelAvailability"
   | "vehicle"
   | "itinerary"
   | "quotation"
@@ -62,6 +66,8 @@ export interface SampleRefs {
   hotelSupplier: string;
   /** A TRANSPORT supplier of the caller's organisation (vehicle sample requests). */
   vendor: string;
+  /** A room category of the caller's organisation's sample hotel (rate sample requests). */
+  hotelRoom: string;
 }
 
 /**
@@ -133,6 +139,24 @@ export const sampleTaxRule = () => ({
   effectiveTo: null,
   notificationRef: null,
   reason,
+});
+
+/** A valid ACTIVE rate body for one room (EP, no contract), on the given dates. */
+const sampleRate = (roomCategoryId: string, validFrom: string, validTo: string) => ({
+  roomCategoryId,
+  mealPlan: "EP",
+  seasonName: "Matrix season",
+  validFrom,
+  validTo,
+  days: [1, 2, 3, 4, 5, 6, 7],
+  currency: "INR",
+  singleMinor: "1000",
+  doubleMinor: "2000",
+  extraAdultMinor: null,
+  childWithBedMinor: null,
+  childNoBedMinor: null,
+  taxInclusive: true,
+  contractId: null,
 });
 
 export const ROUTES: readonly RouteSpec[] = [
@@ -554,6 +578,87 @@ export const ROUTES: readonly RouteSpec[] = [
   route("POST", "/hotels/:id/restore", P("hotels.delete"), {
     idKind: "hotel",
     body: () => ({ reason }),
+  }),
+  // ---- SUP-2-BE: hotel rooms, availability, contracts and seasonal rates (D-085) ----
+  // Contract and rate routes also need sensitive.hotel_rates (checked in the service, 403 naming it).
+  route("GET", "/hotels/:id/rooms", P("hotels.view"), { idKind: "hotel" }),
+  route("POST", "/hotels/:id/rooms", P("hotels.edit"), {
+    idKind: "hotel",
+    body: () => ({ name: "Matrix room", maxAdults: 2, maxChildren: 0, maxOccupancy: 2 }),
+  }),
+  route("PATCH", "/hotel-rooms/:id", P("hotels.edit"), {
+    idKind: "hotelRoom",
+    body: () => ({ expectedVersion: 1, name: "Matrix room edit" }),
+  }),
+  route("POST", "/hotel-rooms/:id/archive", P("hotels.edit"), {
+    idKind: "hotelRoom",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  route("POST", "/hotel-rooms/:id/restore", P("hotels.edit"), {
+    idKind: "hotelRoom",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  route("GET", "/hotels/:id/availability", P("hotels.view"), {
+    idKind: "hotel",
+    query: () => "?from=2027-06-01&to=2027-06-30",
+  }),
+  route("POST", "/hotels/:id/availability", P("hotels.edit"), {
+    idKind: "hotel",
+    body: () => ({
+      roomCategoryId: null,
+      dateFrom: "2027-07-01",
+      dateTo: "2027-07-02",
+      status: "STOP_SALE",
+    }),
+  }),
+  route("POST", "/hotel-availability/:id/remove", P("hotels.edit"), {
+    idKind: "hotelAvailability",
+  }),
+  route("GET", "/hotels/:id/contracts", P("hotels.view"), {
+    idKind: "hotel",
+    serviceRequires: "sensitive.hotel_rates",
+  }),
+  route("POST", "/hotels/:id/contracts", P("hotels.edit"), {
+    idKind: "hotel",
+    serviceRequires: "sensitive.hotel_rates",
+    body: () => ({ name: "Matrix contract", validFrom: "2028-01-01", validTo: "2028-12-31" }),
+  }),
+  route("PATCH", "/hotel-contracts/:id", P("hotels.edit"), {
+    idKind: "hotelContract",
+    serviceRequires: "sensitive.hotel_rates",
+    body: () => ({ expectedVersion: 1, name: "Matrix contract edit" }),
+  }),
+  route("POST", "/hotel-contracts/:id/cancel", P("hotels.edit"), {
+    idKind: "hotelContract",
+    serviceRequires: "sensitive.hotel_rates",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  route("GET", "/hotels/:id/rates", P("hotels.view"), {
+    idKind: "hotel",
+    serviceRequires: "sensitive.hotel_rates",
+  }),
+  route("POST", "/hotels/:id/rates", P("hotels.edit"), {
+    idKind: "hotel",
+    serviceRequires: "sensitive.hotel_rates",
+    body: (r) => sampleRate(r.hotelRoom, "2029-01-01", "2029-01-02"),
+  }),
+  route("GET", "/hotel-rates/:id/history", P("hotels.view"), {
+    idKind: "hotelRate",
+    serviceRequires: "sensitive.hotel_rates",
+  }),
+  route("POST", "/hotel-rates/:id/revise", P("hotels.edit"), {
+    idKind: "hotelRate",
+    serviceRequires: "sensitive.hotel_rates",
+    body: (r) => ({
+      expectedVersion: 1,
+      reason,
+      rate: sampleRate(r.hotelRoom, "2029-02-01", "2029-02-02"),
+    }),
+  }),
+  route("POST", "/hotel-rates/:id/retire", P("hotels.edit"), {
+    idKind: "hotelRate",
+    serviceRequires: "sensitive.hotel_rates",
+    body: () => ({ expectedVersion: 1, reason }),
   }),
   route("GET", "/transport/vehicles", P("transport.view")),
   route("POST", "/transport/vehicles", P("transport.create"), {

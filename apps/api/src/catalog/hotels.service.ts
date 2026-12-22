@@ -116,7 +116,10 @@ export class HotelsService {
   ) {}
 
   async list(p: Principal, q: HotelListQuery): Promise<HotelListPage> {
-    const scope = this.access.listWhere<Prisma.HotelWhereInput>(p, catalogKey("hotel", "view"));
+    const scope = await this.access.hotelListWhere<Prisma.HotelWhereInput>(
+      p,
+      catalogKey("hotel", "view"),
+    );
     const filters: Prisma.HotelWhereInput[] = [scope];
     if (!q.includeArchived) filters.push({ archivedAt: null });
     if (q.q) {
@@ -279,7 +282,7 @@ export class HotelsService {
       });
       return loaded;
     });
-    return this.toDetail(p, row);
+    return await this.toDetail(p, row);
   }
 
   async archive(p: Principal, id: string, reason: string, meta: CrmMeta): Promise<HotelDetail> {
@@ -335,14 +338,14 @@ export class HotelsService {
       });
       return loaded;
     });
-    return this.toDetail(p, row);
+    return await this.toDetail(p, row);
   }
 
   /** The detail view for one caller: allowedActions follow the caller's scope and archived state. */
-  private toDetail(p: Principal, row: HotelDetailRow): HotelDetail {
+  private async toDetail(p: Principal, row: HotelDetailRow): Promise<HotelDetail> {
     const allowed = allowedActionsOf(row, {
-      edit: this.access.canAccess(p, catalogKey("hotel", "edit"), row),
-      remove: this.access.canAccess(p, catalogKey("hotel", "delete"), row),
+      edit: await this.access.hotelCanAccess(p, catalogKey("hotel", "edit"), row),
+      remove: await this.access.hotelCanAccess(p, catalogKey("hotel", "delete"), row),
     });
     return hotelDetailOf(row, allowed);
   }
@@ -353,7 +356,7 @@ export class HotelsService {
       where: { id, organizationId: p.organizationId },
       include: HOTEL_DETAIL_INCLUDE,
     });
-    if (!row || !this.access.canAccess(p, key, row)) throw new NotFoundException();
+    if (!row || !(await this.access.hotelCanAccess(p, key, row))) throw new NotFoundException();
     return row;
   }
 

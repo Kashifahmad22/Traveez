@@ -132,6 +132,20 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 9. Customer import from an existing list (O-7) is not scheduled; it would be a CRM-1 follow-up using the same dedupe service.
 10. ~~Phase 2 exit criteria: AC-16 and AC-21 placement~~ Answered by D-084: AC-21 stays in Phase 2 (passing); AC-16 moves to Phase 6.
 
+## Phase 3 — Supplier management task board (detailed 16 Dec 2026)
+
+### SUP-2 — Hotel rooms, contracts, seasonal rates and availability
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/sup-2-hotel-rooms-rates`, D-085). Contract `packages/contracts/src/hotel-rates.ts` (contracts 0.18.0). Local results 16 Dec 2026: `pnpm check` passed; PostgreSQL suites passed (874 tests); real-backend E2E 66 passed (new steps 4a, 4b); mutants M103–M109 killed. AC-05, AC-07, AC-08 enabled.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| SUP-2-C | Rooms, contracts, rates (immutable rows, revise/retire, weekday sets), availability; `ratesConflict`, `availabilityOn`; routes and audit actions | O | ENG-1 | `packages/contracts/src/{hotel-rates,admin}.ts` | Unit tests |
+| SUP-2-BE | Prisma models + migration, overlap and immutability triggers, services under hotel scope, `sensitive.hotel_rates` check, audit, route matrix | BE → O review | SUP-2-C | `apps/api/src/catalog/**`, `prisma/**`, `apps/api/test/db/**` | DB suites; overlap race; no commercial keys without the key; AC-05, AC-08 |
+| SUP-2-FE | Hotel detail tabs: Rooms, Availability, Contracts and Rates (only with the key), rate history, revise/retire dialogs | FE → O review | SUP-2-C | `apps/web/src/features/catalog/**` | MSW tests; E2E: hotel manager adds a room, a weekday and a weekend rate, revises one, sets a stop-sale |
+
+**Progress log (Phase 3):**
+- 16 Dec 2026: SUP-2 contract, BE, FE, E2E and access tests done; hotel `assigned` scope now honours HOTEL assignments.
+
 **Epics for later phases** (expanded at phase start): SUP-1..6 (hotels, hotel rates/contracts/availability, transport, transport rates/charges, suppliers, FX) · ENG-1..8 (selection API, itinerary builder, templates/versions, pricing, tax estimate, quotation lifecycle + approvals, PDF, WhatsApp manual share + message log) · FIN-1..8 (booking + ops, schedules, payments/reversals, refunds/adjustments, reminders, invoicing + vouchers + credit notes, TCS, supplier bills/payments, exports, CA gate) · ANA-1..4.
 
 ## Working rules

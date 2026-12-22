@@ -8,6 +8,7 @@ import {
   vehiclePage,
   vehicleSelection,
 } from "../catalog-fixtures";
+import { hotelRatesDefaultHandlers } from "./hotel-rates-handlers";
 import { supplierDefaultHandlers } from "./supplier-handlers";
 
 const API = "/api/v1";
@@ -31,6 +32,7 @@ export function catalogDefaultHandlers(): HttpHandler[] {
     http.get(SELECTION_VEHICLES, () => HttpResponse.json(selectionPage([]))),
     http.get(`${SELECTION_HOTELS}/:hotelId`, () => HttpResponse.json(hotelSelection())),
     http.get(`${SELECTION_VEHICLES}/:vehicleId`, () => HttpResponse.json(vehicleSelection())),
+    ...hotelRatesDefaultHandlers(),
     ...supplierDefaultHandlers(),
   ];
 }

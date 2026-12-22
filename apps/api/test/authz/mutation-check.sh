@@ -206,7 +206,10 @@ add "M41b hotel supplier-family trigger disabled in the database (the API check 
   FOR EACH ROW WHEN (false) EXECUTE FUNCTION "catalog_supplier_category"('"'"'HOTEL'"'"');'
 add "M42 hotel list record-scope filter removed (organisation only)" \
   src/catalog/hotels.service.ts \
-  '    const scope = this.access.listWhere<Prisma.HotelWhereInput>(p, catalogKey("hotel", "view"));' \
+  '    const scope = await this.access.hotelListWhere<Prisma.HotelWhereInput>(
+      p,
+      catalogKey("hotel", "view"),
+    );' \
   '    const scope: Prisma.HotelWhereInput = { organizationId: p.organizationId };'
 
 add "M43 itinerary enquiry visibility check removed (an option of an invisible enquiry is served)" \
@@ -500,6 +503,45 @@ add "M102b enquiry export ignores the export key's own scope (view all + export 
   'await this.access.listWhere(p, "enquiries.export"),' \
   '{},'
 
+
+# SUP-2-BE (D-085): hotel rates, contracts, rooms and availability. Scope, sensitive key, immutability,
+# overlap (PostgreSQL) and assignment-aware hotel scope.
+add 'M103 sensitive.hotel_rates check removed from contract and rate routes (hotel-child-access)' \
+  'src/catalog/hotel-child-access.ts' \
+  '  if (!hasSensitive(p, HOTEL_RATES_KEY)) throw new PermissionDeniedException(HOTEL_RATES_KEY);' \
+  '  if (false && !hasSensitive(p, HOTEL_RATES_KEY)) throw new PermissionDeniedException(HOTEL_RATES_KEY);'
+add 'M104 hotel scope check removed from the rate lookup (history and retire of another hotel'\''s rate)' \
+  'src/catalog/hotel-child-access.ts' \
+  '      include: RATE_INCLUDE,
+    });
+    if (!r || !(await this.access.hotelCanAccess(p, key, r.hotel))) throw new NotFoundException();' \
+  '      include: RATE_INCLUDE,
+    });
+    if (!r) throw new NotFoundException();'
+add 'M105 hotel scope check removed from rate creation (a rate written to a hotel outside the caller'\''s scope)' \
+  'src/catalog/hotel-rates.service.ts' \
+  '    const h = await this.child.hotelScoped(p, HotelChildAccess.EDIT, hotelId);
+    let id: string;' \
+  '    const h = { id: hotelId };
+    let id: string;'
+add 'M106 rate overlap check never fires (PostgreSQL trigger)' \
+  '../../prisma/migrations/20261216000000_sup2_hotel_rates/migration.sql' \
+  '    IF cardinality(shared) = 0 THEN' \
+  '    IF true THEN'
+add 'M107 rate immutability content check removed (PostgreSQL trigger allows amount changes)' \
+  '../../prisma/migrations/20261216000000_sup2_hotel_rates/migration.sql' \
+  '     AND (to_jsonb(NEW) - ARRAY['\''status'\'', '\''supersededById'\'', '\''endReason'\'', '\''version'\''])
+       = (to_jsonb(OLD) - ARRAY['\''status'\'', '\''supersededById'\'', '\''endReason'\'', '\''version'\'']) THEN' \
+  '     AND true THEN'
+add 'M108 assigned hotel scope ignores ResourceAssignment (assigned behaves as own, lists)' \
+  'src/catalog/catalog-access.service.ts' \
+  '        ? await this.assignments.assignedResourceIds(p, "HOTEL")' \
+  '        ? []'
+add 'M109 assigned hotel scope ignores ResourceAssignment (single-record checks)' \
+  'src/catalog/catalog-access.service.ts' \
+  '        ? await this.assignments.activeAssigneeIds(h.organizationId, "HOTEL", h.id)' \
+  '        ? []'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -524,7 +566,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

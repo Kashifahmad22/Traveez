@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { SELECTION_FORBIDDEN_KEY } from "@ghar/contracts";
+import { HOTEL_COMMERCIAL_KEY, SELECTION_FORBIDDEN_KEY } from "@ghar/contracts";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import {
   activate,
@@ -24,6 +24,8 @@ import { timeStep } from "./support/totp";
  *    response is free of forbidden keys and the page names no supplier
  *  3 the sales employee gets the denied view for hotel properties, and 403 from the management API
  *  4 the hotel-only employee is denied vehicles, and the vehicle API answers 403
+ *  4a SUP-2: the owner adds a room, weekday and weekend rates, revises one (history kept), sets a stop-sale
+ *  4b SUP-2: the hotel-only employee (no sensitive.hotel_rates) sees rooms, no rates tab; rates API 403
  *  5 the owner archives the hotel: it leaves the picker, and its selection detail answers 404
  */
 
@@ -37,6 +39,7 @@ const VENDOR_NAME = `E2E Lake Supplier ${RUN}`;
 const TRANSPORT_VENDOR_NAME = `E2E Rapid Cabs ${RUN}`;
 const HOTEL_NAME = `E2E Lake Palace ${RUN}`;
 const VEHICLE_NAME = `E2E Innova ${RUN}`;
+const ROOM_NAME = `E2E Deluxe Lake View ${RUN}`;
 const HOTELS = "/hotels";
 const VEHICLES = "/transport/vehicles";
 const SELECTION_HOTELS = "/catalog/selection/hotels";
@@ -69,6 +72,23 @@ let ownerContext: BrowserContext;
 let ownerPage: Page;
 let hotelId = "";
 let vehicleId = "";
+
+interface RateRow {
+  seasonName: string;
+  days: number[];
+  status: string;
+  doubleMinor: string;
+}
+
+/** Every key, at any depth, that a hotel room response must never carry (no commercial data). */
+function commercialKeys(value: unknown, path = "$"): string[] {
+  if (Array.isArray(value)) return value.flatMap((v, i) => commercialKeys(v, `${path}[${i}]`));
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, v]) => [
+    ...(HOTEL_COMMERCIAL_KEY.test(key) ? [`${path}.${key}`] : []),
+    ...commercialKeys(v, `${path}.${key}`),
+  ]);
+}
 
 function randomPassword(): string {
   return randomBytes(18).toString("base64url");
@@ -318,6 +338,108 @@ test("4. the hotel-only employee is denied vehicles, and the vehicle API answers
   expect(hotels.status()).toBe(200);
   const vehicles = await api(page, "GET", VEHICLES);
   expect(vehicles.status()).toBe(403);
+  await expectBrowserStorageEmpty(page);
+});
+
+test("4a. SUP-2: the owner adds a room, weekday and weekend rates, revises one, and sets a stop-sale", async () => {
+  const day = (n: number) =>
+    new Date(Date.now() + 5.5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+  await ownerPage.goto(`/catalog/hotel-properties/${hotelId}?tab=rooms`);
+  await expect(ownerPage.getByRole("heading", { level: 1, name: HOTEL_NAME })).toBeVisible();
+  await expect(ownerPage.getByRole("tab")).toHaveText([
+    "Details",
+    "Rooms",
+    "Availability",
+    "Contracts",
+    "Rates",
+  ]);
+
+  // Room category.
+  await ownerPage.getByRole("button", { name: "Add room category" }).click();
+  let dialog = ownerPage.getByRole("dialog");
+  await dialog.getByLabel("Name").fill(ROOM_NAME);
+  await dialog.getByLabel("Max adults").fill("2");
+  await dialog.getByLabel("Max children").fill("1");
+  await dialog.getByLabel("Max occupancy (adults and children)").fill("3");
+  await dialog.getByRole("button", { name: "Add room category" }).click();
+  await expect(ownerPage.getByRole("status")).toContainText("Room category added.");
+
+  // Weekday and weekend rates for the same season side by side.
+  await ownerPage.getByRole("tab", { name: "Rates" }).click();
+  for (const [season, shortcut, single, double] of [
+    ["E2E peak weekdays", "Weekdays", "4500", "5200"],
+    ["E2E peak weekends", "Weekends", "5500", "6400"],
+  ] as const) {
+    await ownerPage.getByRole("button", { name: "Add rate" }).click();
+    dialog = ownerPage.getByRole("dialog");
+    await dialog.getByLabel("Room category").selectOption({ label: ROOM_NAME });
+    await dialog.getByLabel("Meal plan").selectOption("CP");
+    await dialog.getByLabel("Season name").fill(season);
+    await dialog.getByLabel("Valid from").fill(day(60));
+    await dialog.getByLabel("Valid to (inclusive)").fill(day(120));
+    await dialog.getByRole("button", { name: shortcut, exact: true }).click();
+    await dialog.getByLabel("Single occupancy").fill(single);
+    await dialog.getByLabel("Double occupancy").fill(double);
+    await dialog.getByRole("button", { name: "Add rate" }).click();
+    await expect(ownerPage.getByRole("status")).toContainText("Rate added.");
+  }
+
+  // Revise the weekend rate: the old row is kept in its history.
+  await ownerPage.getByRole("button", { name: "Revise E2E peak weekends" }).click();
+  dialog = ownerPage.getByRole("dialog");
+  await dialog.getByLabel("Double occupancy").fill("6600");
+  await dialog.getByLabel("Reason for the change").fill("Hotel sent a new rate card");
+  await dialog.getByRole("button", { name: "Save revision" }).click();
+  await expect(ownerPage.getByRole("status")).toContainText("Rate revised.");
+  await ownerPage.getByRole("button", { name: "History for E2E peak weekends" }).click();
+  dialog = ownerPage.getByRole("dialog");
+  await expect(dialog.getByText("Superseded")).toBeVisible();
+  await expect(dialog.getByText("Active")).toBeVisible();
+  await ownerPage.keyboard.press("Escape");
+
+  const rates = await api(ownerPage, "GET", `${HOTELS}/${hotelId}/rates?status=all`);
+  expect(rates.status()).toBe(200);
+  const rows = ((await rates.json()) as { items: RateRow[] }).items;
+  expect(rows.map((r) => [r.seasonName, r.days.join(","), r.status, r.doubleMinor]).sort()).toEqual(
+    [
+      ["E2E peak weekdays", "1,2,3,4,5", "ACTIVE", "520000"],
+      ["E2E peak weekends", "6,7", "ACTIVE", "660000"],
+      ["E2E peak weekends", "6,7", "SUPERSEDED", "640000"],
+    ],
+  );
+
+  // A stop-sale for the whole hotel.
+  await ownerPage.getByRole("tab", { name: "Availability" }).click();
+  await ownerPage.getByRole("button", { name: "Add period" }).click();
+  dialog = ownerPage.getByRole("dialog");
+  await dialog.getByLabel("First date").fill(day(3));
+  await dialog.getByLabel("Last date (inclusive)").fill(day(5));
+  await dialog.getByLabel("Status").selectOption({ label: "Stop sale" });
+  await dialog.getByRole("button", { name: "Add period" }).click();
+  await expect(ownerPage.getByRole("status")).toContainText(/added/i);
+  await expect(
+    ownerPage.getByRole("button", { name: "Remove period for Whole hotel" }),
+  ).toBeVisible();
+});
+
+test("4b. SUP-2: without sensitive.hotel_rates the hotel-only employee sees rooms but no rates, and the API refuses them", async () => {
+  const page = hotelStaff.page as Page;
+  await page.goto(`/catalog/hotel-properties/${hotelId}?tab=rates`);
+  await expect(page.getByRole("heading", { level: 1, name: HOTEL_NAME })).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveText(["Details", "Rooms", "Availability"]);
+  await page.getByRole("tab", { name: "Rooms" }).click();
+  await expect(page.getByText(ROOM_NAME)).toBeVisible();
+
+  const rooms = await api(page, "GET", `${HOTELS}/${hotelId}/rooms`);
+  expect(rooms.status()).toBe(200);
+  expect(commercialKeys(await rooms.json())).toEqual([]);
+  for (const path of [`${HOTELS}/${hotelId}/rates`, `${HOTELS}/${hotelId}/contracts`]) {
+    const res = await api(page, "GET", path);
+    expect(res.status(), path).toBe(403);
+    expect(((await res.json()) as { requiredPermission?: string }).requiredPermission).toBe(
+      "sensitive.hotel_rates",
+    );
+  }
   await expectBrowserStorageEmpty(page);
 });
 
