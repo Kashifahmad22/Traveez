@@ -206,7 +206,10 @@ add "M41b hotel supplier-family trigger disabled in the database (the API check 
   FOR EACH ROW WHEN (false) EXECUTE FUNCTION "catalog_supplier_category"('"'"'HOTEL'"'"');'
 add "M42 hotel list record-scope filter removed (organisation only)" \
   src/catalog/hotels.service.ts \
-  '    const scope = this.access.listWhere<Prisma.HotelWhereInput>(p, catalogKey("hotel", "view"));' \
+  '    const scope = await this.access.hotelListWhere<Prisma.HotelWhereInput>(
+      p,
+      catalogKey("hotel", "view"),
+    );' \
   '    const scope: Prisma.HotelWhereInput = { organizationId: p.organizationId };'
 
 add "M43 itinerary enquiry visibility check removed (an option of an invisible enquiry is served)" \
