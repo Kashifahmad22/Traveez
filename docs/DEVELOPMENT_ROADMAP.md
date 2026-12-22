@@ -168,6 +168,18 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 
 **Epics for later phases** (expanded at phase start): SUP-1..6 (hotels, hotel rates/contracts/availability, transport, transport rates/charges, suppliers, FX) · ENG-1..8 (selection API, itinerary builder, templates/versions, pricing, tax estimate, quotation lifecycle + approvals, PDF, WhatsApp manual share + message log) · FIN-1..8 (booking + ops, schedules, payments/reversals, refunds/adjustments, reminders, invoicing + vouchers + credit notes, TCS, supplier bills/payments, exports, CA gate) · ANA-1..4.
 
+## Phase 4 — Approvals and acceptance (detailed 22 Dec 2026)
+
+### QUO-003 — Self-approval control and the Phase 4 acceptance cases
+**Status:** in progress (branch `feature/quo-003-approvals-acceptance`, stacked on SUP-4; D-088). Contracts 0.21.0.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| QUO-003-C | `forbidSelfApproval` setting, `self_approval_forbidden` code | O | — | `packages/contracts/src/{pricing,quotations}.ts` | Unit tests |
+| QUO-003-BE | FinancialSetting column (default true), settings read/update, approve guard, `allowedActions` without `approve` for the finaliser, owner exempt | BE → O review | QUO-003-C | `prisma/**`, `apps/api/src/{pricing-data,quotations}/**`, `apps/api/test/**` | DB suites; mutant for the guard |
+| QUO-003-FE | Message for `self_approval_forbidden`; on a pending version the finaliser sees why Approve is missing | FE → O review | QUO-003-C | `apps/web/src/features/quotations/**` | MSW tests |
+| QUO-003-AC | Enable AC-09 to AC-14 and AC-25 (deferred since Phase 1) against the merged quotation, PDF, approval and selection modules | O | QUO-003-BE | `apps/api/test/authz/**` | Each case shown to fail when its control is removed |
+
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.
 - **Small prompts:** each delegation names the task ID, the files in scope, the doc sections to read and the test command. Never ask an agent to "review the whole app".

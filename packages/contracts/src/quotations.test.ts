@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AUDIT_ACTIONS } from "./admin.js";
 import {
+  QUOTATION_BUSINESS_RULE_CODES,
   QUOTATION_ROUTES,
   QUOTATION_SALES_FORBIDDEN_KEY,
   quotationCustomerViewSchema,
@@ -259,5 +260,11 @@ describe("QUO-001 audit", () => {
       "REVISED",
     ])
       expect(AUDIT_ACTIONS).toHaveProperty(`QUOTATION_${a}`);
+  });
+});
+
+describe("QUO-003 self-approval rule (D-088)", () => {
+  it("declares the self_approval_forbidden business rule code", () => {
+    expect(QUOTATION_BUSINESS_RULE_CODES).toContain("self_approval_forbidden");
   });
 });

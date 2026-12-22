@@ -8,6 +8,9 @@ import {
   PRICING_INTERNAL_KEY_PATTERN,
   pricingPreviewRequestSchema,
   salesPricingViewSchema,
+  updateFinancialSettingsRequestSchema,
+  financialSettingsSchema,
+  financialSettingsWithMarginsSchema,
 } from "./index.js";
 
 const rule = {
@@ -211,6 +214,50 @@ describe("audience separation (D-026)", () => {
         ...base,
         totals: { ...base.totals, landedCostPaise: "1" },
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe("financial settings: self-approval (QUO-003, D-088)", () => {
+  const base = {
+    defaultSupplyModel: null,
+    fxBufferBps: 0,
+    taxPresentation: "SEPARATE_TAX_LINES",
+    allowForeignQuoteCurrency: false,
+    tcsEnabled: true,
+    invoiceRoundOff: "NONE",
+    expectedVersion: 0,
+    reason: "Turn off self-approval for the pilot",
+  };
+
+  it("an update must state forbidSelfApproval explicitly", () => {
+    expect(updateFinancialSettingsRequestSchema.safeParse(base).success).toBe(false);
+    expect(
+      updateFinancialSettingsRequestSchema.safeParse({ ...base, forbidSelfApproval: false })
+        .success,
+    ).toBe(true);
+  });
+
+  it("the settings views carry forbidSelfApproval, with or without the margin floor", () => {
+    const view = {
+      defaultSupplyModel: null,
+      fxBufferBps: 0,
+      taxPresentation: "SEPARATE_TAX_LINES",
+      allowForeignQuoteCurrency: false,
+      tcsEnabled: true,
+      invoiceRoundOff: "NONE",
+      forbidSelfApproval: true,
+      productionInvoicingEnabled: false,
+      version: 1,
+      updatedAt: "2026-12-22T10:00:00.000Z",
+    };
+    expect(financialSettingsSchema.parse(view).forbidSelfApproval).toBe(true);
+    expect(
+      financialSettingsWithMarginsSchema.parse({ ...view, marginFloorBps: 1500 })
+        .forbidSelfApproval,
+    ).toBe(true);
+    expect(
+      financialSettingsSchema.safeParse({ ...view, forbidSelfApproval: undefined }).success,
     ).toBe(false);
   });
 });

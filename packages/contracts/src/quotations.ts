@@ -42,7 +42,10 @@
  * `itinerary_archived` for create, pricing, finalize and revise; one quotation per itinerary →
  * 422 `quotation_exists`; writing a non-DRAFT version → 422 `version_locked`; finalize with an
  * unpriced line → 422 `pricing_incomplete`; revise while a DRAFT exists → 422 `draft_exists`;
- * approve/reject outside PENDING_APPROVAL → 422 `not_pending_approval`. Engine errors are 400 field
+ * approve/reject outside PENDING_APPROVAL → 422 `not_pending_approval`.
+ * QUO-003 (D-088): while the organisation's `forbidSelfApproval` is on (default), the employee who
+ * finalised the version cannot approve it → 422 `self_approval_forbidden`, and `approve` is absent
+ * from their `allowedActions`; rejecting (withdrawing) it stays allowed. The owner is exempt. Engine errors are 400 field
  * errors with PRICING_ERROR_CODES. Every write carries `expectedVersion` (409 when stale) and is
  * audited in the same transaction. Money is integer paise strings; tax comes only from TaxRule data
  * and is flagged `estimate` until CA-approved; production invoicing stays off.
@@ -93,6 +96,8 @@ export const QUOTATION_BUSINESS_RULE_CODES = [
   "phone_not_on_customer",
   "no_customer_phone",
   "share_already_marked",
+  // QUO-003 (D-088)
+  "self_approval_forbidden",
 ] as const;
 export const MAX_QUOTATION_LINES = 200;
 
