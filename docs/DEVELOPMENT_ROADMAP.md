@@ -182,7 +182,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | QUO-003-AC | Enable AC-09 to AC-14 and AC-25 (deferred since Phase 1) against the merged quotation, PDF, approval and selection modules | O | QUO-003-BE | `apps/api/test/authz/**` | Each case shown to fail when its control is removed |
 
 ### ENG-3 — Itinerary templates
-**Status:** in progress (branch `feature/eng-3-itinerary-templates`, stacked on QUO-003; D-089). Contracts 0.22.0.
+**Status:** built, in local verification, draft PR to follow (branch `feature/eng-3-itinerary-templates`, stacked on QUO-003 #46; D-089). Contracts 0.22.0. Orchestrator calls during review: an archived source option answers 422 `record_archived`; in the New option dialog the enquiry's travel dates win over a template's nights (a note shows the template's nights).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|

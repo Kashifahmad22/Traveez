@@ -15,7 +15,8 @@
  * as an itinerary). It is created from an itinerary option the caller can see (`itineraries.view`
  * record scope and the enquiry under `enquiries.view`; otherwise 404), copying the option's
  * destinations, nights, summary, inclusions, exclusions and days; hotels and vehicles keep their
- * references. Unavailable items of the option → 422 `contains_unavailable_items`.
+ * references. Unavailable items of the option → 422 `contains_unavailable_items`; an archived option →
+ * 422 `record_archived`.
  *
  * Access: templates are shared organisation reference data. Every holder of `itineraries.view` lists,
  * reads and uses the organisation's templates (no record scope; foreign or missing id → 404).
