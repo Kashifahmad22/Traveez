@@ -587,7 +587,9 @@ describe("approval reasons, decisions and the customer view", () => {
     expect(res.status).toBe(200);
     expect(res.body.state).toBe("PENDING_APPROVAL");
     expect(res.body.current.approvalReasons).toContain("DISCOUNT_ABOVE_LIMIT");
-    expect(res.body.allowedActions).toEqual(expect.arrayContaining(["approve", "reject"]));
+    // QUO-003 (D-088): costs finalised this version, so it may reject it but not approve it.
+    expect(res.body.allowedActions).toEqual(expect.arrayContaining(["reject"]));
+    expect(res.body.allowedActions).not.toContain("approve");
     const salesView = await call(sales, "get", `${Q}/${fin}/versions/1`);
     expect(JSON.stringify(salesView.body)).not.toContain("floor");
     expect(salesView.body.approvalReasons).toEqual(res.body.current.approvalReasons);
@@ -601,6 +603,8 @@ describe("approval reasons, decisions and the customer view", () => {
   });
 
   it("the approver approves: APPROVED, and a second decision is refused (422)", async () => {
+    const pending = await call(approver, "get", `${Q}/${fin}`);
+    expect(pending.body.allowedActions).toEqual(expect.arrayContaining(["approve", "reject"]));
     const res = await call(approver, "post", `${Q}/${fin}/approve`, {
       expectedVersion: 3,
       comment: "Discount agreed",
@@ -674,6 +678,7 @@ describe("approval reasons, decisions and the customer view", () => {
       allowForeignQuoteCurrency: settings.body.allowForeignQuoteCurrency,
       tcsEnabled: settings.body.tcsEnabled,
       invoiceRoundOff: settings.body.invoiceRoundOff,
+      forbidSelfApproval: settings.body.forbidSelfApproval,
       expectedVersion: settings.body.version,
       reason: REASON,
     });
@@ -687,6 +692,7 @@ describe("approval reasons, decisions and the customer view", () => {
       allowForeignQuoteCurrency: settings.body.allowForeignQuoteCurrency,
       tcsEnabled: settings.body.tcsEnabled,
       invoiceRoundOff: settings.body.invoiceRoundOff,
+      forbidSelfApproval: settings.body.forbidSelfApproval,
       expectedVersion: put.body.version,
       reason: REASON,
     });
@@ -701,6 +707,7 @@ describe("approval reasons, decisions and the customer view", () => {
       allowForeignQuoteCurrency: floor.body.allowForeignQuoteCurrency,
       tcsEnabled: floor.body.tcsEnabled,
       invoiceRoundOff: floor.body.invoiceRoundOff,
+      forbidSelfApproval: floor.body.forbidSelfApproval,
       marginFloorBps: 2000,
       expectedVersion: floor.body.version,
       reason: REASON,

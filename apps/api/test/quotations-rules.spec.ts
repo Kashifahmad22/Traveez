@@ -1,7 +1,7 @@
 /**
  * QUO-001-BE pure rules (unit): approval reasons with exact integer boundaries, pre-filled lines from
  * an itinerary, quotation numbering and the Asia/Kolkata calendar, and the bigint JSON codec of the
- * stored engine output.
+ * stored engine output; the QUO-003 self-approval predicate (D-088).
  */
 import { describe, expect, it } from "vitest";
 import { decodeBig, encodeBig } from "../src/quotations/quotation-json";
@@ -10,6 +10,7 @@ import {
   approvalReasonsOf,
   type ItineraryDay,
   prefillLines,
+  selfApprovalForbidden,
 } from "../src/quotations/quotation-rules";
 
 const totals = (
@@ -131,5 +132,36 @@ describe("stored engine JSON codec", () => {
   it("drops undefined members and refuses a corrupted bigint marker", () => {
     expect(encodeBig({ a: undefined, b: 1n })).toEqual({ b: { $bigint: "1" } });
     expect(() => decodeBig({ $bigint: "1.5" })).toThrow(/not an integer/);
+  });
+});
+
+describe("self-approval control (QUO-003, D-088)", () => {
+  const me = "00000000-0000-4000-8000-00000000000a";
+  const other = "00000000-0000-4000-8000-00000000000b";
+  const base = {
+    forbidSelfApproval: true,
+    callerIsOwner: false,
+    callerEmployeeId: me,
+    finalizedById: me,
+  };
+
+  it("blocks the finaliser while the setting is on (default)", () => {
+    expect(selfApprovalForbidden(base)).toBe(true);
+  });
+
+  it("allows a colleague, whoever finalised", () => {
+    expect(selfApprovalForbidden({ ...base, finalizedById: other })).toBe(false);
+  });
+
+  it("exempts the organisation owner, even when they finalised", () => {
+    expect(selfApprovalForbidden({ ...base, callerIsOwner: true })).toBe(false);
+  });
+
+  it("allows the finaliser once the setting is off", () => {
+    expect(selfApprovalForbidden({ ...base, forbidSelfApproval: false })).toBe(false);
+  });
+
+  it("does not block when the version has no recorded finaliser", () => {
+    expect(selfApprovalForbidden({ ...base, finalizedById: null })).toBe(false);
   });
 });

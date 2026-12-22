@@ -438,6 +438,7 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
           allowForeignQuoteCurrency: false,
           tcsEnabled: true,
           invoiceRoundOff: "NONE",
+          forbidSelfApproval: true,
           marginFloorBps: 800,
           expectedVersion: settings.body.version,
           reason,

@@ -52,7 +52,7 @@ import {
   quotationRule,
 } from "./quotation-lock";
 import { toJsonInput } from "./quotation-json";
-import { approvalReasonsOf, prefillLines } from "./quotation-rules";
+import { approvalReasonsOf, prefillLines, selfApprovalForbidden } from "./quotation-rules";
 import { QuotationAccessService } from "./quotation-access.service";
 import {
   buildPricingRequest,
@@ -529,6 +529,23 @@ export class QuotationsService {
           "Only a version awaiting approval can be decided",
         );
       }
+      // QUO-003 (D-088): the finaliser cannot approve their own version while the setting is on.
+      if (decision === "APPROVED") {
+        const settings = await this.settings.load(p.organizationId);
+        if (
+          selfApprovalForbidden({
+            forbidSelfApproval: settings.forbidSelfApproval,
+            callerIsOwner: p.isOwner,
+            callerEmployeeId: p.employeeId,
+            finalizedById: newest.finalizedById,
+          })
+        ) {
+          throw quotationRule(
+            "self_approval_forbidden",
+            "The employee who finalised this quotation cannot approve it",
+          );
+        }
+      }
       const res = await tx.quotationVersion.updateMany({
         where: { id: newest.id, organizationId: p.organizationId, state: "PENDING_APPROVAL" },
         data: {
@@ -730,7 +747,7 @@ export class QuotationsService {
       orderBy: { versionNo: "desc" },
       include: { lines: { orderBy: QUOTATION_LINES_ORDER } },
     });
-    const allowed = await this.allowedActions(p, q, newest.state);
+    const allowed = await this.allowedActions(p, q, newest.state, newest.finalizedById);
     const sharing = await this.documents.sharingOf(p, q);
     return detailOf({
       q,
@@ -803,6 +820,7 @@ export class QuotationsService {
     p: Principal,
     q: QuotationCoreRow,
     state: QuotationState,
+    finalizedById: string | null,
   ): Promise<QuotationDetail["allowedActions"]> {
     const canEdit = this.access.canAccess(p, "quotations.edit", q);
     const canApprove = this.access.canAccess(p, "quotations.approve", q);
@@ -818,7 +836,18 @@ export class QuotationsService {
     } else {
       if (canEdit && !closed) out.push("revise");
     }
-    if (state === "PENDING_APPROVAL" && canApprove) out.push("approve", "reject");
+    if (state === "PENDING_APPROVAL" && canApprove) {
+      // QUO-003 (D-088): the same predicate as the approve guard; reject is never withheld here.
+      const settings = await this.settings.load(p.organizationId);
+      const self = selfApprovalForbidden({
+        forbidSelfApproval: settings.forbidSelfApproval,
+        callerIsOwner: p.isOwner,
+        callerEmployeeId: p.employeeId,
+        finalizedById,
+      });
+      if (!self) out.push("approve");
+      out.push("reject");
+    }
     return out;
   }
 

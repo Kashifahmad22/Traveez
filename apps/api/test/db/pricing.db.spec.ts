@@ -520,6 +520,7 @@ describe("exchange rates and TCS", () => {
             "allowForeignQuoteCurrency",
             "tcsEnabled",
             "invoiceRoundOff",
+            "forbidSelfApproval",
           ].includes(k),
         ),
       ),
@@ -621,6 +622,7 @@ describe("exchange rates and TCS", () => {
         taxPresentation: s.body.taxPresentation,
         allowForeignQuoteCurrency: s.body.allowForeignQuoteCurrency,
         invoiceRoundOff: s.body.invoiceRoundOff,
+        forbidSelfApproval: s.body.forbidSelfApproval,
         tcsEnabled,
         expectedVersion: version,
         reason,
@@ -757,6 +759,7 @@ describe("financial settings", () => {
       allowForeignQuoteCurrency: false,
       tcsEnabled: true,
       invoiceRoundOff: "NONE",
+      forbidSelfApproval: true,
       expectedVersion: s.body.version,
       reason,
     };

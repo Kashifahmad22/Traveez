@@ -985,6 +985,7 @@ export const ROUTES: readonly RouteSpec[] = [
       allowForeignQuoteCurrency: false,
       tcsEnabled: true,
       invoiceRoundOff: "NONE",
+      forbidSelfApproval: true,
       expectedVersion: 0,
       reason,
     }),
