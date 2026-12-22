@@ -144,7 +144,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | SUP-2-FE | Hotel detail tabs: Rooms, Availability, Contracts and Rates (only with the key), rate history, revise/retire dialogs | FE → O review | SUP-2-C | `apps/web/src/features/catalog/**` | MSW tests; E2E: hotel manager adds a room, a weekday and a weekend rate, revises one, sets a stop-sale |
 
 ### SUP-3 — Transport rates, extra charges and vehicle availability
-**Status:** in progress (branch `feature/sup-3-transport-rates`, stacked on SUP-2; D-086). Contract `packages/contracts/src/transport-rates.ts` (contracts 0.19.0).
+**Status:** built and verified locally, draft PR #44 awaiting owner review (branch `feature/sup-3-transport-rates`, stacked on SUP-2; D-086). Local results 16 Dec 2026: `pnpm check` passed; PostgreSQL suites 901 passed; real-backend E2E 68 passed (new steps 4c, 4d); mutants M110–M116 killed. AC-06 enabled. Contract `packages/contracts/src/transport-rates.ts` (contracts 0.19.0).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
@@ -153,7 +153,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | SUP-3-FE | Vehicle detail tabs: Availability, Rates (only with the key), rate history, revise/retire, charges editor | FE → O review | SUP-3-C | `apps/web/src/features/catalog/**` | MSW tests; E2E: transport manager adds a per-day rate with charges and a transfer, revises one, blocks dates |
 
 ### SUP-4 — Managed destination list
-**Status:** in progress (branch `feature/sup-4-destinations`, stacked on SUP-3; D-087). Contract `packages/contracts/src/destinations.ts` (contracts 0.20.0).
+**Status:** built, in local verification, draft PR to follow (branch `feature/sup-4-destinations`, stacked on SUP-3; D-087). Owner chose a managed list with free text still allowed (22 Dec 2026). Real-backend E2E 69 passed (new step 0a and the picker in step 1 of `enquiries.spec.ts`). Contract `packages/contracts/src/destinations.ts` (contracts 0.20.0).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
@@ -163,6 +163,8 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 
 **Progress log (Phase 3):**
 - 16 Dec 2026: SUP-2 contract, BE, FE, E2E and access tests done; hotel `assigned` scope now honours HOTEL assignments.
+- 16 Dec 2026: SUP-3 transport rates, charges and availability done; transport `assigned` scope now honours TRANSPORT_VENDOR assignments; AC-06 enabled, so AC-05 to AC-08 (the Phase 3 exit criteria) all pass locally.
+- 22 Dec 2026: SUP-4 managed destination list and picker (owner decision: managed list, free text allowed). With SUP-2 to SUP-4 merged, every Phase 3 scope item is built (exchange rates already existed from the pricing data work).
 
 **Epics for later phases** (expanded at phase start): SUP-1..6 (hotels, hotel rates/contracts/availability, transport, transport rates/charges, suppliers, FX) · ENG-1..8 (selection API, itinerary builder, templates/versions, pricing, tax estimate, quotation lifecycle + approvals, PDF, WhatsApp manual share + message log) · FIN-1..8 (booking + ops, schedules, payments/reversals, refunds/adjustments, reminders, invoicing + vouchers + credit notes, TCS, supplier bills/payments, exports, CA gate) · ANA-1..4.
 

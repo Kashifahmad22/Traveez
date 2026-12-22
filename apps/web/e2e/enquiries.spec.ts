@@ -18,7 +18,9 @@ import { timeStep } from "./support/totp";
  * driven in the UI.
  *
  * Scenarios (each numbered step is a test, in order):
- *  1 sales opens an existing customer and creates an enquiry from the customer page
+ *  0a (SUP-4) the owner adds India › Goa › Calangute to the managed destination list
+ *  1 sales opens an existing customer and creates an enquiry from the customer page, picking Calangute
+ *    from the destination suggestions and typing a place that is not on the list
  *  2 sales views the enquiry (summary, trip and budget)
  *  3 sales edits its requirements
  *  4 sales changes its status to Qualified, adds a team note, and a second enquiry is listed for
@@ -214,6 +216,40 @@ test("0. the owner provisions the staff and the customer is created by sales", a
   expect(customerId).toBeTruthy();
 });
 
+test("0a. SUP-4: the owner adds India, Goa and Calangute to the destination list", async () => {
+  await ownerPage
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Destinations", exact: true })
+    .click();
+  await expect(ownerPage.getByRole("heading", { level: 1, name: "Destinations" })).toBeVisible();
+
+  const add = async (type: string, name: string, parent?: { search: string; option: string }) => {
+    await ownerPage.getByRole("button", { name: "Add destination" }).click();
+    const dialog = ownerPage.getByRole("dialog", { name: "Add destination" });
+    await dialog.getByLabel("Type").selectOption({ label: type });
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+    if (type === "Country") await dialog.getByLabel("Country code").fill("IN");
+    if (parent) {
+      await dialog.getByRole("combobox", { name: "Located in" }).fill(parent.search);
+      await dialog.getByRole("option", { name: parent.option }).click();
+    }
+    await dialog.getByRole("button", { name: "Save destination" }).click();
+    await expect(ownerPage.getByRole("status")).toContainText("Destination added.");
+  };
+  await add("Country", "India");
+  await add("State", "Goa", { search: "Ind", option: "India India" });
+  await add("City", "Calangute", { search: "Goa", option: "Goa Goa, India" });
+
+  const res = await api(ownerPage, "GET", "/destinations?q=Calangute");
+  expect(res.status()).toBe(200);
+  const rows = (
+    (await res.json()) as { items: { name: string; path: string; isDomestic: boolean }[] }
+  ).items;
+  expect(rows.map((r) => [r.name, r.path, r.isDomestic])).toEqual([
+    ["Calangute", "Calangute, Goa, India", true],
+  ]);
+});
+
 test("1. sales opens the customer and creates an enquiry from the customer page", async () => {
   const page = sales.page as Page;
   await page
@@ -227,8 +263,18 @@ test("1. sales opens the customer and creates an enquiry from the customer page"
   await expect(page.getByRole("heading", { level: 1, name: "New enquiry" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Customer" })).toContainText(CUSTOMER_NAME);
 
-  await page.getByLabel("Destinations", { exact: true }).fill("Goa");
-  await page.getByLabel("Destinations", { exact: true }).press("Enter");
+  // One place from the managed list, one typed freely (not on the list).
+  const destinations = page.getByRole("combobox", { name: "Destinations", exact: true });
+  await destinations.fill("Calan");
+  await page
+    .getByRole("listbox", { name: "Destination suggestions" })
+    .getByRole("option", { name: "Calangute Calangute, Goa, India" })
+    .click();
+  await destinations.fill("Divar Island");
+  await destinations.press("Enter");
+  await expect(
+    page.getByRole("list", { name: "Destinations chosen" }).getByRole("listitem"),
+  ).toHaveText([/Calangute/, /Divar Island/]);
   await page.getByLabel("Travel start").fill("2027-03-10");
   await page.getByLabel("Travel end").fill("2027-03-14");
   await page.getByLabel("Budget (₹)").fill("1,25,000");
@@ -251,7 +297,14 @@ test("2. sales views the enquiry: status, trip and budget", async () => {
     page.getByRole("heading", { level: 1, name: `Enquiry for ${CUSTOMER_NAME}` }),
   ).toBeVisible();
   await expect(page.getByText("New", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Goa", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("definition").filter({ hasText: /^Calangute, Divar Island$/ }),
+  ).toBeVisible();
+  const stored = await api(page, "GET", `/enquiries/${enquiryId}`);
+  expect(((await stored.json()) as { destinations: string[] }).destinations).toEqual([
+    "Calangute",
+    "Divar Island",
+  ]);
   await expect(page.getByText("10 Mar 2027 – 14 Mar 2027 (4 nights)")).toBeVisible();
   await expect(page.getByText("₹1,25,000.00")).toBeVisible();
 });
@@ -303,7 +356,7 @@ test("4b. a second enquiry for the same customer is listed; responses hold no co
   const list = page.getByRole("list", { name: "Enquiries for this customer" });
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await expect(list.getByText("Manali")).toBeVisible();
-  await expect(list.getByText("Goa")).toBeVisible();
+  await expect(list.getByText(/Calangute/)).toBeVisible();
 
   for (const path of [
     `/enquiries?customerId=${customerId}`,
