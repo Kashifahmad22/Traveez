@@ -165,13 +165,14 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 - 16 Dec 2026: SUP-2 contract, BE, FE, E2E and access tests done; hotel `assigned` scope now honours HOTEL assignments.
 - 16 Dec 2026: SUP-3 transport rates, charges and availability done; transport `assigned` scope now honours TRANSPORT_VENDOR assignments; AC-06 enabled, so AC-05 to AC-08 (the Phase 3 exit criteria) all pass locally.
 - 22 Dec 2026: SUP-4 managed destination list and picker (owner decision: managed list, free text allowed). With SUP-2 to SUP-4 merged, every Phase 3 scope item is built (exchange rates already existed from the pricing data work).
+- 22 Dec 2026: QUO-003: `forbidSelfApproval` enforced (it was documented but never built); the Phase 4 acceptance cases AC-09 to AC-14 and AC-25 now run, so only AC-16 (Phase 6) is still deferred.
 
 **Epics for later phases** (expanded at phase start): SUP-1..6 (hotels, hotel rates/contracts/availability, transport, transport rates/charges, suppliers, FX) · ENG-1..8 (selection API, itinerary builder, templates/versions, pricing, tax estimate, quotation lifecycle + approvals, PDF, WhatsApp manual share + message log) · FIN-1..8 (booking + ops, schedules, payments/reversals, refunds/adjustments, reminders, invoicing + vouchers + credit notes, TCS, supplier bills/payments, exports, CA gate) · ANA-1..4.
 
 ## Phase 4 — Approvals and acceptance (detailed 22 Dec 2026)
 
 ### QUO-003 — Self-approval control and the Phase 4 acceptance cases
-**Status:** in progress (branch `feature/quo-003-approvals-acceptance`, stacked on SUP-4; D-088). Contracts 0.21.0.
+**Status:** built, in local verification, draft PR to follow (branch `feature/quo-003-approvals-acceptance`, stacked on SUP-4; D-088). Contracts 0.21.0. `phase4.authz.spec.ts` 8 passed; mutants M39, M47 and M120 each break their cases; M120 killed in the mutation check.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|

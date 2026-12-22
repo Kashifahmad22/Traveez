@@ -574,7 +574,7 @@ describe("approval reasons, decisions and the customer view", () => {
   let discounted = "";
   let rejected = "";
 
-  it("finalising with a discount above the finalizer's limit needs approval", async () => {
+  it("AC-13: finalising with a discount above the finalizer's limit needs approval", async () => {
     const it1 = await itineraryFor(enquiryId, sales, "Discount option");
     fin = (await call(sales, "post", Q, { itineraryId: it1 })).body.id as string;
     await call(
@@ -698,7 +698,7 @@ describe("approval reasons, decisions and the customer view", () => {
     });
   });
 
-  it("below the margin floor: finalising needs approval; the floor value is never shown to SALES", async () => {
+  it("AC-13: below the margin floor: finalising needs approval; the floor value is never shown to SALES", async () => {
     const floor = await owner.get(`${API}/financial-settings`);
     const set = await owner.put(`${API}/financial-settings`, {
       defaultSupplyModel: floor.body.defaultSupplyModel,

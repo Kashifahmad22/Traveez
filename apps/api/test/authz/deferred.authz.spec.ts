@@ -9,30 +9,8 @@
 import { describe, it } from "vitest";
 
 const DEFERRED: readonly [id: string, title: string, enabledBy: string][] = [
-  [
-    "AC-09",
-    "S1 GET /quotations/{id} has no cost/net/margin/markup/supplier keys",
-    "Phase 4 quotations",
-  ],
-  [
-    "AC-10",
-    "S1 ?view=costing / ?include=lines.cost → 403 or ignored, never leaks",
-    "Phase 4 quotations",
-  ],
-  ["AC-11", "sensitive.hotel_rates alone: hotel line costs only", "Phase 4 quotations"],
-  ["AC-12", "customer quotation PDF contains no cost/margin strings", "Phase 4 quotation PDF"],
-  [
-    "AC-13",
-    "discount above max → PENDING_APPROVAL, margin floor not revealed",
-    "Phase 4 approvals",
-  ],
-  ["AC-14", "S1 approves own quotation → 403 (and forbidSelfApproval)", "Phase 4 approvals"],
+  // AC-09 to AC-14 and AC-25 were enabled by QUO-003 (phase4.authz.spec.ts, D-088).
   ["AC-16", "S1 GET /employees/{S2}/performance → 404", "Phase 6 analytics"],
-  [
-    "AC-25",
-    "itinerary builder selection endpoints return no rate/supplier/contact keys",
-    "Phase 4 itinerary builder",
-  ],
 ];
 
 describe("EMPLOYEE_ACCESS §11 — deferred until their modules exist (not implemented)", () => {

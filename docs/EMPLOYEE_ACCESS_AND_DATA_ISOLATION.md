@@ -165,10 +165,10 @@ Fixtures: owner **O**; Sales **S1**, **S2** (same department, scope `own/assigne
 | AC-08 | H1 views a hotel not assigned to them (scope assigned) | 404 |
 | AC-09 | S1 `GET /quotations/{id}` | Response has **no** keys matching cost/net/margin/markup/supplier (recursive key scan) |
 | AC-10 | S1 requests `?view=costing` or `?include=lines.cost` | 403 / ignored, never leaks |
-| AC-11 | User with only `sensitive.hotel_rates` gets costing view | Hotel line costs present; transport costs, totals and margin absent |
+| AC-11 | User with only `sensitive.hotel_rates` gets costing view | Hotel line costs present; transport costs, totals and margin absent. **As built (D-055):** narrower: a holder of only some cost keys gets the SALES view with no cost at all, since per-line costs beside per-line prices would reveal the margin |
 | AC-12 | Customer PDF for any quotation | Contains no cost/margin strings (text extraction check) |
 | AC-13 | S1 applies a discount above their max | Version becomes `PENDING_APPROVAL`; the response does not reveal the margin floor |
-| AC-14 | S1 approves own quotation | 403 (no `quotations.approve`); also blocked for self-approval even with the permission, if org setting `forbidSelfApproval` |
+| AC-14 | S1 approves own quotation | 403 (no `quotations.approve`); also blocked for self-approval even with the permission, if org setting `forbidSelfApproval` (422 `self_approval_forbidden`; the owner is exempt, D-088) |
 | AC-15 | S1 views booking payments without `sensitive.customer_payments` | Status only; no amounts or receipts |
 | AC-16 | S1 `GET /employees/{S2}/performance` | 404 |
 | AC-17 | S1 reads S2's PRIVATE note on a shared customer | Not returned |
@@ -191,6 +191,7 @@ These run in CI on every PR (PostgreSQL 16 service container in CI). Adding a mo
 - `audit.authz.spec.ts`: every unsafe admin route writes exactly the expected audit rows with actor, organisation, entity and before/after; no-ops and previews write none (AC-23); all responses are scanned for credential/session secrets by key and by value.
 - Phase 2 (CRM) cases run on real records: AC-02 and AC-03 in `test/db/customers.db.spec.ts`; AC-04 (S1 changing S2's enquiry: five mutations, 404 identical to a missing id, database unchanged) and AC-17 (S2's PRIVATE note on a customer shared with S1: absent from S1's notes, customer and timeline responses; editing it is a 404) in `crm-phase2.authz.spec.ts`; AC-21 and AC-22 in `crm6.authz.spec.ts` plus `test/db/crm6-{dashboard,exports}.db.spec.ts`.
 - Phase 3 cases: AC-05 (a transport manager is refused hotels; a hotel supplier is a 404 even with `suppliers.view = all`), AC-07 (no HOTEL supplier in that directory) and AC-08 (scope `assigned` reaches only hotels assigned through ResourceAssignment, D-085), AC-06 (a hotel manager is refused transport vendors and rates) and the transport counterpart of AC-08 (scope `assigned` reaches only TRANSPORT_VENDOR-assigned vendors and their vehicles; rates refused without `sensitive.transport_costs`, D-086) in `sup-phase3.authz.spec.ts`.
-- `deferred.authz.spec.ts`: AC-09…AC-14, AC-16 and AC-25 are registered as `todo` and are **not implemented**; each is enabled with its module (status 16 Dec 2026).
+- `phase4.authz.spec.ts` (QUO-003, 22 Dec 2026): AC-09, AC-10, AC-11, AC-14 and AC-25 on real quotation, approval and selection routes; AC-12 and AC-13 are the tests of those names in `test/db/quo2-pdf-sharing.db.spec.ts` and `test/db/quo1-quotations.db.spec.ts`. Each case was shown to fail when its control is removed (mutants M47, M120, M39).
+- `deferred.authz.spec.ts`: only AC-16 (Phase 6 analytics) remains registered as `todo`, **not implemented** (status 22 Dec 2026).
 - `mutation-check.sh`: removing the guard's permission check, weakening a route permission, removing organisation filters, removing CSRF verification, or removing the pricing preview's `sensitive.supplier_costs` / `sensitive.margins` checks must each fail the suite (also run in CI).
 - Adding a route means adding it to `route-matrix.ts` (and, if it mutates, an audit case).

@@ -434,7 +434,7 @@ describe("PDF generation and download (approved version)", () => {
     expect(text).toContain("Taxes shown are estimates");
   });
 
-  it("the PDF text has no supplier, cost, margin, markup, internal id or interaction text", async () => {
+  it("AC-12: the PDF text has no supplier, cost, margin, markup, internal id or interaction text", async () => {
     const text = pdfText(pdfBytes);
     expect(text).not.toMatch(/margin|markup|cost|supplier|profit/i);
     expect(text).not.toContain("Quo Palm Resort supplier");
