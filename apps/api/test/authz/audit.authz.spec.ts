@@ -1823,6 +1823,101 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     }
   });
 
+  it("ENG-3: itinerary templates, one audit row per change, no description, summary or day text in any row", async () => {
+    const o = () => w.ownerA;
+    const src = await send(o(), "post", "/api/v1/itineraries", {
+      enquiryId: w.A.enquiry,
+      title: "ENG3 audit option",
+      destinations: ["Goa"],
+      nights: 0,
+      adults: 2,
+      summary: "ENG3 secret summary",
+    });
+    expect(src.status).toBe(201);
+    const srcId = src.body.id as string;
+    const planned = await send(o(), "put", `/api/v1/itineraries/${srcId}/days`, {
+      expectedVersion: 1,
+      days: [
+        { title: "ENG3 secret day", items: [{ kind: "NOTE", description: "ENG3 secret note" }] },
+      ],
+    });
+    expect(planned.status).toBe(200);
+    const T = (
+      await audited(
+        "POST /itinerary-templates",
+        () =>
+          send(o(), "post", "/api/v1/itinerary-templates", {
+            name: "ENG3 audit template",
+            description: "ENG3 secret description",
+            tags: ["eng3"],
+            sourceItineraryId: srcId,
+          }),
+        [{ action: "ITINERARY_TEMPLATE_CREATED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "PATCH /itinerary-templates/:id",
+      () =>
+        send(o(), "patch", `/api/v1/itinerary-templates/${T}`, {
+          expectedVersion: 1,
+          summary: "ENG3 secret updated summary",
+        }),
+      [{ action: "ITINERARY_TEMPLATE_UPDATED", entityId: T }],
+    );
+    await audited(
+      "PUT /itinerary-templates/:id/days",
+      () =>
+        send(o(), "put", `/api/v1/itinerary-templates/${T}/days`, {
+          expectedVersion: 2,
+          days: [
+            {
+              title: "ENG3 secret day two",
+              items: [{ kind: "NOTE", description: "ENG3 secret note two" }],
+            },
+          ],
+        }),
+      [{ action: "ITINERARY_TEMPLATE_DAYS_UPDATED", entityId: T }],
+    );
+    await audited(
+      "POST /itinerary-templates/:id/archive",
+      () =>
+        send(o(), "post", `/api/v1/itinerary-templates/${T}/archive`, {
+          expectedVersion: 3,
+          reason,
+        }),
+      [{ action: "ITINERARY_TEMPLATE_ARCHIVED", entityId: T }],
+    );
+    await audited(
+      "POST /itinerary-templates/:id/restore",
+      () =>
+        send(o(), "post", `/api/v1/itinerary-templates/${T}/restore`, {
+          expectedVersion: 4,
+          reason,
+        }),
+      [{ action: "ITINERARY_TEMPLATE_RESTORED", entityId: T }],
+    );
+    const rows = await w.prisma.auditLog.findMany({
+      where: { entityType: "ItineraryTemplate", entityId: T, organizationId: w.A.organizationId },
+    });
+    expect(rows.map((r) => r.action).sort()).toEqual([
+      "ITINERARY_TEMPLATE_ARCHIVED",
+      "ITINERARY_TEMPLATE_CREATED",
+      "ITINERARY_TEMPLATE_DAYS_UPDATED",
+      "ITINERARY_TEMPLATE_RESTORED",
+      "ITINERARY_TEMPLATE_UPDATED",
+    ]);
+    const text = JSON.stringify(rows);
+    for (const secret of [
+      "ENG3 secret description",
+      "ENG3 secret summary",
+      "ENG3 secret updated summary",
+      "ENG3 secret day",
+      "ENG3 secret note",
+    ]) {
+      expect(text, secret).not.toContain(secret);
+    }
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

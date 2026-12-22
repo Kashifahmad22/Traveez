@@ -17,6 +17,7 @@ import { CustomersModule } from "./customers/customers.module";
 import { EnquiriesModule } from "./enquiries/enquiries.module";
 import { TasksModule } from "./tasks/tasks.module";
 import { ItinerariesModule } from "./itineraries/itineraries.module";
+import { ItineraryTemplatesModule } from "./itinerary-templates/itinerary-templates.module";
 import { AuditLogsModule } from "./audit-logs/audit-logs.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { PricingModule } from "./pricing/pricing.module";
@@ -73,6 +74,7 @@ export class AppModule {
         CatalogModule,
         DestinationsModule,
         ItinerariesModule,
+        ItineraryTemplatesModule,
         AccessReviewModule,
         EmployeesModule,
         DepartmentsModule,
