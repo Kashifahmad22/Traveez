@@ -43,6 +43,7 @@ export type IdKind =
   | "vehicleRate"
   | "vehicleAvailability"
   | "vehicle"
+  | "destination"
   | "itinerary"
   | "quotation"
   | "booking"
@@ -1002,6 +1003,27 @@ export const ROUTES: readonly RouteSpec[] = [
         },
       ],
     }),
+  }),
+  // ---- SUP-4-BE: managed destination list and picker (D-087). Organisation reference data: no record
+  // scope. The picker is enquiries.view; management settings.view / settings.edit. The sample bodies are
+  // valid, so denials are reached through the guard, and the isolation suite reaches the service.
+  route("GET", "/destinations/options", P("enquiries.view"), { query: () => "?q=goa&limit=5" }),
+  route("GET", "/destinations", P("settings.view"), { query: () => "?type=STATE" }),
+  route("GET", "/destinations/:id", P("settings.view"), { idKind: "destination" }),
+  route("POST", "/destinations", P("settings.edit"), {
+    body: () => ({ type: "COUNTRY", name: "Matrix country", countryCode: "XM", aliases: [] }),
+  }),
+  route("PATCH", "/destinations/:id", P("settings.edit"), {
+    idKind: "destination",
+    body: () => ({ expectedVersion: 1, name: "Matrix place edit" }),
+  }),
+  route("POST", "/destinations/:id/archive", P("settings.edit"), {
+    idKind: "destination",
+    body: () => ({ expectedVersion: 1, reason }),
+  }),
+  route("POST", "/destinations/:id/restore", P("settings.edit"), {
+    idKind: "destination",
+    body: () => ({ expectedVersion: 1, reason }),
   }),
 ];
 

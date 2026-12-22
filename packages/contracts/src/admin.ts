@@ -382,6 +382,11 @@ export const AUDIT_ACTIONS = {
   TRANSPORT_RATE_RETIRED: { category: "suppliers", module: "transport" },
   VEHICLE_AVAILABILITY_SET: { category: "suppliers", module: "transport" },
   VEHICLE_AVAILABILITY_REMOVED: { category: "suppliers", module: "transport" },
+  // SUP-4 (D-087): the managed destination list (organisation reference data)
+  DESTINATION_CREATED: { category: "suppliers", module: "settings" },
+  DESTINATION_UPDATED: { category: "suppliers", module: "settings" },
+  DESTINATION_ARCHIVED: { category: "suppliers", module: "settings" },
+  DESTINATION_RESTORED: { category: "suppliers", module: "settings" },
   ITINERARY_CREATED: { category: "customers", module: "itineraries" },
   ITINERARY_UPDATED: { category: "customers", module: "itineraries" },
   ITINERARY_DAYS_UPDATED: { category: "customers", module: "itineraries" },

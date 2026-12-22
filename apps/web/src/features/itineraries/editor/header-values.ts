@@ -2,10 +2,10 @@ import { updateItineraryRequestSchema, type ItineraryDetail } from "@ghar/contra
 import type { UpdateItineraryInput } from "../api/itineraries-api";
 import { issueField, lineList, parseWhole, splitList } from "../form-parse";
 
-/** Header text as the editor holds it. Lists are edited as text (comma or one per line). */
+/** Header values as the editor holds them. Destinations are a list of names; the other lists are edited as text. */
 export interface HeaderValues {
   title: string;
-  destinations: string;
+  destinations: string[];
   travelStart: string;
   travelEnd: string;
   nights: string;
@@ -37,7 +37,7 @@ const FIELDS: readonly HeaderField[] = [
 export function headerValuesFrom(itinerary: ItineraryDetail): HeaderValues {
   return {
     title: itinerary.title,
-    destinations: itinerary.destinations.join(", "),
+    destinations: [...itinerary.destinations],
     travelStart: itinerary.travelStart ?? "",
     travelEnd: itinerary.travelEnd ?? "",
     nights: String(itinerary.nights),
@@ -77,7 +77,7 @@ export function buildHeaderPatch(values: HeaderValues, expectedVersion: number):
   const candidate = {
     expectedVersion,
     title: values.title.trim(),
-    destinations: splitList(values.destinations),
+    destinations: [...values.destinations],
     travelStart: values.travelStart || null,
     travelEnd: values.travelEnd || null,
     nights,

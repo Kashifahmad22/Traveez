@@ -2,6 +2,7 @@ import { CSRF_HEADER_NAME } from "@ghar/contracts";
 import { http, HttpResponse } from "msw";
 import { makeUser, TEST_CSRF_TOKEN, TEST_OTPAUTH_URL, TEST_SECRET } from "../fixtures";
 import { crmManagementDefaultHandlers } from "./crm-management-handlers";
+import { destinationDefaultHandlers } from "./destination-handlers";
 import { paymentDefaultHandlers } from "./payment-handlers";
 import { scheduleDefaultHandlers } from "./schedule-handlers";
 import { settingsDefaultHandlers } from "./settings-handlers";
@@ -74,6 +75,7 @@ export function defaultHandlers() {
     ...scheduleDefaultHandlers(),
     ...taskDefaultHandlers(),
     ...settingsDefaultHandlers(),
+    ...destinationDefaultHandlers(),
   ];
 }
 

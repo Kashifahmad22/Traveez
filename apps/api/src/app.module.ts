@@ -24,6 +24,7 @@ import { PricingDataModule } from "./pricing-data/pricing-data.module";
 import { QuotationsModule } from "./quotations/quotations.module";
 import { SuppliersModule } from "./suppliers/suppliers.module";
 import { CatalogModule } from "./catalog/catalog.module";
+import { DestinationsModule } from "./destinations/destinations.module";
 import { DatabaseModule } from "./db/database.module";
 import { DepartmentsModule } from "./departments/departments.module";
 import { EmployeesModule } from "./employees/employees.module";
@@ -70,6 +71,7 @@ export class AppModule {
         TasksModule,
         SuppliersModule,
         CatalogModule,
+        DestinationsModule,
         ItinerariesModule,
         AccessReviewModule,
         EmployeesModule,

@@ -142,7 +142,10 @@ describe("enquiry itineraries: create", () => {
     await user.click(await screen.findByRole("button", { name: "New itinerary" }));
     const dialog = await screen.findByRole("dialog", { name: "New itinerary option" });
     expect(within(dialog).getByLabelText("Option title")).toHaveValue("Goa");
-    expect(within(dialog).getByLabelText("Destinations (comma separated)")).toHaveValue("Goa");
+    expect(within(dialog).getByRole("list", { name: "Destinations chosen" })).toHaveTextContent(
+      "Goa",
+    );
+    expect(within(dialog).getByRole("combobox", { name: "Destinations" })).toHaveValue("");
     expect(within(dialog).getByLabelText("Nights")).toHaveValue("4");
     expect(within(dialog).getByLabelText("Child ages (comma separated)")).toHaveValue("7");
 

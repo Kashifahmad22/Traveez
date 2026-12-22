@@ -209,6 +209,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: "Payment reminders",
         requires: { key: permissionKey("settings", "view") },
       },
+      {
+        to: "/settings/destinations",
+        label: "Destinations",
+        requires: { key: permissionKey("settings", "view") },
+      },
     ],
   },
 ];
