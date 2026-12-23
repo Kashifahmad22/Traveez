@@ -47,6 +47,9 @@ import { timeStep } from "./support/totp";
  *  7b (FIN-008) accounts records the hotel supplier's bill from the hotel service (INR, GST, ITC), pays part
  *    with TDS, records a wrong payment and reverses it; the bill is partly paid with the server's figures;
  *    sales gets 403 from supplier bills
+ *  7c (FIN-004) the owner enters the GST registration's address; accounts issues
+ *    the draft invoice (DINV series, draft banner, total = booking total), a part credit note, and the PDF
+ *    is a PDF; sales gets 403 from invoices
  *  8 (FIN-003) the overdue advance raised a payment reminder: sales (the booking owner) lacks followups.view, so
  *    it went to the organisation owner, who sees it under Today, created by the system, with the booking link
  *    and no amount; it can't be edited; the owner changes the reminder timing on the settings page; accounts
@@ -944,6 +947,100 @@ test("7b. accounts records the hotel supplier's bill, pays part with TDS and rev
   ).toContainText("Partly paid");
 
   expect((await api(sales.page as Page, "GET", "/supplier-bills")).status()).toBe(403);
+});
+
+test("7c. accounts issues the draft invoice and a part credit note after the owner adds the address", async () => {
+  // Owner: the registration's address (Settings).
+  await ownerPage.goto("/settings/tax");
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: "GST registrations" }),
+  ).toBeVisible();
+  await expect(ownerPage.getByText("No address yet — invoices need one.")).toBeVisible();
+  await ownerPage.getByRole("button", { name: "Set address" }).click();
+  const addr = ownerPage.getByRole("dialog", { name: "Registration address" });
+  await addr.getByLabel("Address line 1").fill("12 Connaught Place");
+  await addr.getByLabel("City").fill("New Delhi");
+  await addr.getByLabel("PIN code").fill("110001");
+  await addr.getByLabel("Reason").fill("Principal place of business");
+  await addr.getByRole("button", { name: "Save address" }).click();
+  await expect(ownerPage.getByRole("status").filter({ hasText: "Address saved." })).toBeVisible();
+
+  // The booking is IN_PROGRESS since step 5, which may be invoiced.
+  const before = (await (await api(ownerPage, "GET", `/bookings/${bookingId}`)).json()) as {
+    status: string;
+    totalPaise: string;
+  };
+  expect(before.status).toBe("IN_PROGRESS");
+
+  const page = accounts.page as Page;
+  await page.goto(`/trips/bookings/${bookingId}`);
+  const section = page.getByRole("region", { name: "Invoice" });
+  await expect(section).toContainText("No invoice yet.");
+  await section.getByRole("button", { name: "Issue draft invoice" }).click();
+  const issue = page.getByRole("dialog", { name: "Issue draft invoice" });
+  await expect(issue).toContainText("Drafts are not tax invoices until your CA signs off.");
+  await issue.getByRole("button", { name: "Issue invoice" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Draft invoice issued." })).toBeVisible();
+  await section.getByRole("link", { name: "View invoice" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^Invoice DINV\/\d{4}-\d{2}\/0001$/ }),
+  ).toBeVisible();
+  await expect(page.getByText("Draft invoice — not a tax invoice")).toBeVisible();
+  const match = /\/finance\/invoices\/([0-9a-f-]{36})$/.exec(page.url());
+  if (!match?.[1]) throw new Error(`Unexpected invoice URL ${page.url()}`);
+  const invoiceId = match[1];
+
+  await page.getByRole("button", { name: "Issue credit note" }).click();
+  const note = page.getByRole("dialog", { name: "Issue credit note" });
+  await note.getByRole("radio", { name: "Part amount" }).check();
+  await note.getByLabel("Amount (₹, incl. GST)").fill("1000");
+  await note.getByLabel("Reason").fill("Room downgraded at check-in");
+  await note.getByRole("button", { name: "Issue credit note" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Credit note issued." })).toBeVisible();
+
+  interface Parts {
+    taxablePaise: string;
+    taxPaise: string;
+    totalPaise: string;
+  }
+  const invoice = (await (await api(page, "GET", `/invoices/${invoiceId}`)).json()) as {
+    draft: boolean;
+    number: string;
+    status: string;
+    totals: Parts;
+    creditedPaise: string;
+    balancePaise: string;
+    seller: { gstin: string; address: { city: string } };
+    lines: Parts[];
+    creditNotes: { number: string; kind: string; totals: Parts; lines: Parts[] }[];
+  };
+  const sumOf = (xs: Parts[], k: keyof Parts) =>
+    xs.reduce((a, x) => a + BigInt(x[k]), 0n).toString();
+  expect(invoice).toMatchObject({
+    draft: true,
+    status: "PARTIALLY_CREDITED",
+    creditedPaise: "100000",
+    seller: { gstin: "07ABCDE1234F1Z5", address: { city: "New Delhi" } },
+  });
+  expect(invoice.totals.totalPaise).toBe(before.totalPaise);
+  expect(invoice.balancePaise).toBe((BigInt(before.totalPaise) - 100000n).toString());
+  expect(sumOf(invoice.lines, "totalPaise")).toBe(invoice.totals.totalPaise);
+  const cn = invoice.creditNotes[0];
+  if (!cn) throw new Error("No credit note");
+  expect(cn.number).toMatch(/^DCN\/\d{4}-\d{2}\/0001$/);
+  expect([cn.kind, cn.totals.totalPaise, sumOf(cn.lines, "totalPaise")]).toEqual([
+    "PARTIAL",
+    "100000",
+    "100000",
+  ]);
+  expect(BigInt(cn.totals.taxablePaise) + BigInt(cn.totals.taxPaise)).toBe(100000n);
+
+  const pdf = await api(page, "GET", `/invoices/${invoiceId}/pdf`);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toContain("application/pdf");
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+
+  expect((await api(sales.page as Page, "GET", "/invoices")).status()).toBe(403);
 });
 
 test("8. the overdue advance raises a payment reminder for the owner, which closes once it is paid", async () => {
