@@ -52,6 +52,8 @@ import { timeStep } from "./support/totp";
  *    is a PDF; sales gets 403 from invoices
  *  7d (FIN-005) accounts downloads the sales register (the draft invoice, marked draft, and the credit note as
  *    a negative row) and the purchase register (the hotel supplier's bill); sales gets 403
+ *  10 (FIN-006) the owner cancels the booking; accounts records a ₹1,000 cancellation charge, refunds
+ *    through the prefilled dialog, a refund below the charge is refused, and the booking ends settled
  *  8 (FIN-003) the overdue advance raised a payment reminder: sales (the booking owner) lacks followups.view, so
  *    it went to the organisation owner, who sees it under Today, created by the system, with the booking link
  *    and no amount; it can't be edited; the owner changes the reminder timing on the settings page; accounts
@@ -1242,4 +1244,116 @@ test("9. the owner exports customers, hands over the sales employee's CRM work, 
     ).total;
   expect(summary.crm?.enquiries?.leads).toBe(await totalOf("stage=lead"));
   expect(summary.crm?.enquiries?.active).toBe(await totalOf("stage=active"));
+});
+
+test("10. the owner cancels the booking; accounts settles the cancellation charge and refunds the rest", async () => {
+  await ownerPage.goto(`/trips/bookings/${bookingId}`);
+  const status = ownerPage.getByRole("region", { name: "Status" });
+  await status.getByRole("button", { name: "Cancel booking" }).click();
+  const cancel = ownerPage.getByRole("dialog", { name: "Cancel booking" });
+  await cancel.getByLabel("Reason for cancelling").fill("Customer called off the trip");
+  await cancel.getByRole("button", { name: "Cancel booking", exact: true }).click();
+  await expect(status).toContainText("Cancelled");
+
+  const page = accounts.page as Page;
+  interface View {
+    summary: Summary;
+    payments: { id: string; refundablePaise: string }[];
+    cancellation: { revision: number; refundDuePaise: string; status: string } | null;
+  }
+  const view = async (): Promise<View> => {
+    const res = await api(page, "GET", `/bookings/${bookingId}/payments`);
+    expect(res.status()).toBe(200);
+    return (await res.json()) as View;
+  };
+  const before = await view();
+  const charge = 100_000n;
+  const net = BigInt(before.summary.netReceivedPaise);
+  expect(net > charge, `net received ${net}`).toBe(true);
+  expect(before.cancellation).toBeNull();
+
+  await page.goto(`/trips/bookings/${bookingId}`);
+  const region = page.getByRole("region", { name: "Cancellation settlement" });
+  await expect(region.getByText("No cancellation charge recorded yet.")).toBeVisible();
+  await region.getByRole("button", { name: "Record cancellation charge" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cancellation charge" });
+  await dialog.getByLabel("Charge (₹)").fill(rupeesText(charge));
+  await dialog.getByLabel("Reason").fill("Hotel keeps one night as its cancellation fee");
+  await dialog.getByRole("button", { name: "Save charge" }).click();
+  await expect(page.getByText("Cancellation charge saved.")).toBeVisible();
+  await expect(region.getByText("Refund due", { exact: true }).first()).toBeVisible();
+  let v = await view();
+  expect(v.cancellation).toMatchObject({
+    revision: 1,
+    refundDuePaise: (net - charge).toString(),
+    status: "REFUND_DUE",
+  });
+
+  // A refund larger than the refund due is refused by the server.
+  const biggest = v.payments.reduce((a, p) =>
+    BigInt(p.refundablePaise) > BigInt(a.refundablePaise) ? p : a,
+  );
+  const tooMuch = await api(page, "POST", `/payments/${biggest.id}/refunds`, {
+    kind: "REFUND",
+    idempotencyKey: randomUUID(),
+    amountPaise: (BigInt(v.cancellation?.refundDuePaise ?? "0") + 1n).toString(),
+    method: "BANK_TRANSFER",
+    returnedOn: istDate(0),
+    reason: "Trying to refund the whole amount",
+  });
+  if (BigInt(biggest.refundablePaise) > BigInt(v.cancellation?.refundDuePaise ?? "0")) {
+    expect(tooMuch.status()).toBe(422);
+    expect(
+      ((await tooMuch.json()) as { fieldErrors: { code: string }[] }).fieldErrors[0]?.code,
+    ).toBe("exceeds_refund_due");
+  }
+
+  // Refund through the dialog, which offers the refund due (capped at what the payment can return),
+  // until nothing is due.
+  const section = page.getByRole("region", { name: "Payments" });
+  for (let i = 0; i < 6 && v.cancellation?.status === "REFUND_DUE"; i++) {
+    const row = v.payments.findIndex((p) => BigInt(p.refundablePaise) > 0n);
+    const due = BigInt(v.cancellation.refundDuePaise);
+    const offered =
+      BigInt(v.payments[row]?.refundablePaise ?? "0") < due
+        ? BigInt(v.payments[row]?.refundablePaise ?? "0")
+        : due;
+    await section.getByRole("button", { name: "Refund / reverse" }).first().click();
+    const ret = page.getByRole("dialog", { name: "Refund or reverse payment" });
+    await expect(ret.getByLabel("Amount to refund (₹)")).toBeVisible();
+    // The refund/reversal choice appears only while the payment has no returns (a reversal is then possible).
+    const refundChoice = ret.getByRole("radio", { name: /Refund money to the customer/ });
+    if ((await refundChoice.count()) > 0) await refundChoice.check();
+    await expect(ret.getByText(/Refund due under the cancellation settlement:/)).toBeVisible();
+    await expect(ret.getByLabel("Amount to refund (₹)")).toHaveValue(
+      `${offered / 100n}.${(offered % 100n).toString().padStart(2, "0")}`,
+    );
+    await ret.getByLabel("Method").selectOption("BANK_TRANSFER");
+    await ret.getByLabel("Reason").fill("Refund after the cancellation charge");
+    await ret.getByRole("button", { name: "Review" }).click();
+    await ret.getByRole("button", { name: "Confirm refund" }).click();
+    await expect(ret).toBeHidden();
+    v = await view();
+  }
+  expect(v.cancellation?.status).toBe("SETTLED");
+  expect(v.summary).toMatchObject({
+    netReceivedPaise: charge.toString(),
+    outstandingPaise: "0",
+    status: "REFUNDED",
+  });
+  await page.reload();
+  await expect(region.getByText("Settled", { exact: true })).toBeVisible();
+
+  // Sales gets no settlement: 403 without finance.approve.
+  const salesTry = await api(
+    sales.page as Page,
+    "POST",
+    `/bookings/${bookingId}/cancellation-settlement`,
+    {
+      chargePaise: "0",
+      reason: "Not allowed for sales",
+      expectedRevision: 1,
+    },
+  );
+  expect(salesTry.status()).toBe(403);
 });
