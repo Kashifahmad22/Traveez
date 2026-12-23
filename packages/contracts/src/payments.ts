@@ -37,6 +37,7 @@
  *   outstandingPaise = totalPaise − netReceivedPaise, or 0 when the booking is CANCELLED (nothing is due)
  *   status: PAID when netReceived ≥ total; PARTIALLY_PAID when 0 < netReceived < total; REFUNDED when
  *           netReceived = 0 and refundedPaise > 0; UNPAID otherwise.
+ *   (FIN-006, D-094: a CANCELLED booking is REFUNDED once any refund exists.)
  * Recording a payment is refused (422 `exceeds_outstanding`) when amount + pending + netReceived would
  * exceed the booking total; so netReceived never exceeds the total (no overpayment). The accepted
  * quotation total of the booking is the baseline and is never changed by any payment.
@@ -56,6 +57,7 @@ import { z } from "zod";
 import { bookingNumberSchema, bookingStatusSchema } from "./booking-status.js";
 import { calendarDateSchema, idSchema, instantSchema } from "./common.js";
 import type { CrmRoute } from "./crm.js";
+import { cancellationSettlementSchema } from "./cancellations.js";
 import { employeeRefSchema } from "./customers.js";
 import { nonNegativePaiseSchema } from "./money.js";
 
@@ -212,6 +214,10 @@ export const bookingPaymentsSchema = z.strictObject({
   /** Computed for the caller: finance.create (record/confirm/fail) and finance.approve (returns). */
   canRecord: z.boolean(),
   canReturn: z.boolean(),
+  /** FIN-006 (D-094): the latest cancellation settlement of a CANCELLED booking; null until set. */
+  cancellation: cancellationSettlementSchema.nullable(),
+  /** finance.approve and the booking is CANCELLED. */
+  canSettleCancellation: z.boolean(),
 });
 export type BookingPayments = z.infer<typeof bookingPaymentsSchema>;
 

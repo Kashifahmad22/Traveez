@@ -429,6 +429,8 @@ export const AUDIT_ACTIONS = {
   CREDIT_NOTE_ISSUED: { category: "finance", module: "finance" },
   // FIN-005 (D-093): accountant exports
   FINANCE_EXPORTED: { category: "finance", module: "finance" },
+  // FIN-006 (D-094): cancellation settlement
+  BOOKING_CANCELLATION_SETTLED: { category: "finance", module: "finance" },
   PAYMENT_CONFIRMED: { category: "finance", module: "finance" },
   PAYMENT_FAILED: { category: "finance", module: "finance" },
   PAYMENT_REFUNDED: { category: "finance", module: "finance" },
