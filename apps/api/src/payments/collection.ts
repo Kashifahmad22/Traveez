@@ -5,8 +5,8 @@
  *   refunded    = Σ REFUND returns              reversed = Σ REVERSAL returns
  *   netReceived = received − refunded − reversed
  *   outstanding = total − netReceived, or 0 for a CANCELLED booking
- *   status      = PAID (net ≥ total) | PARTIALLY_PAID (0 < net < total) | REFUNDED (net = 0, refunded > 0)
- *                 | UNPAID
+ *   status      = REFUNDED (CANCELLED and refunded > 0; FIN-006 T13) | PAID (net ≥ total)
+ *                 | PARTIALLY_PAID (0 < net < total) | REFUNDED (net = 0, refunded > 0) | UNPAID
  * A ledger that breaks the invariants (returns above a payment, or net above the total) throws: it can
  * only come from corrupt data, and showing a number for it would hide that.
  */
@@ -55,7 +55,8 @@ export function collectionOf(
   if (net > totalPaise) throw new Error("ledger invariant: net received exceeds the booking total");
   const outstanding = bookingStatus === "CANCELLED" ? 0n : totalPaise - net;
   let status: CollectionStatus;
-  if (net >= totalPaise) status = "PAID";
+  if (bookingStatus === "CANCELLED" && refunded > 0n) status = "REFUNDED";
+  else if (net >= totalPaise) status = "PAID";
   else if (net > 0n) status = "PARTIALLY_PAID";
   else if (refunded > 0n) status = "REFUNDED";
   else status = "UNPAID";

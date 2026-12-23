@@ -105,15 +105,38 @@ describe("collectionOf (D-079 formulas)", () => {
     });
   });
 
-  it("T13: cancelled, ₹45,000 received, ₹35,000 refunded → net ₹10,000, nothing outstanding", () => {
+  it("T13: cancelled, ₹45,000 received, ₹35,000 refunded → net ₹10,000, nothing outstanding, REFUNDED", () => {
     const s = collectionOf(total, "CANCELLED", [
       rcv(4_500_000n, [{ kind: "REFUND", amountPaise: 3_500_000n }]),
     ]);
     expect(s).toMatchObject({
       netReceivedPaise: "1000000",
       outstandingPaise: "0",
+      status: "REFUNDED",
+    });
+  });
+
+  it("T13: cancelled with money kept and no refund yet → PARTIALLY_PAID (not REFUNDED)", () => {
+    const s = collectionOf(total, "CANCELLED", [rcv(1_000_000n)]);
+    expect(s).toMatchObject({
+      netReceivedPaise: "1000000",
+      outstandingPaise: "0",
       status: "PARTIALLY_PAID",
     });
+  });
+
+  it("a cancelled booking refunded in full before any charge is REFUNDED", () => {
+    const s = collectionOf(total, "CANCELLED", [
+      rcv(1_000_000n, [{ kind: "REFUND", amountPaise: 1_000_000n }]),
+    ]);
+    expect(s).toMatchObject({ netReceivedPaise: "0", status: "REFUNDED" });
+  });
+
+  it("a confirmed booking with a partial refund stays PARTIALLY_PAID (FIN-001 unchanged)", () => {
+    const s = collectionOf(total, "CONFIRMED", [
+      rcv(4_500_000n, [{ kind: "REFUND", amountPaise: 1_000_000n }]),
+    ]);
+    expect(s).toMatchObject({ netReceivedPaise: "3500000", status: "PARTIALLY_PAID" });
   });
 
   it("refuses a ledger whose returns exceed what was received (corrupt data)", () => {
