@@ -650,6 +650,25 @@ add 'M131 booking finance-scope check removed on supplier bill create (a bill li
   src/supplier-bills/supplier-bills.service.ts \
   '        if (!booking || !(await this.bookings.canAccess(p, "finance.create", booking))) {' \
   '        if (!booking) {'
+# FIN-004 (draft invoices and credit notes, D-092: M132-M135). The sensitive key, the booking scope on the invoice
+# reads and writes, the credit balance and the draft flag are each a service-level guard; the database guards
+# (immutability, balance, production switch) are exercised by test/db/fin4-invoices.db.spec.ts.
+add 'M132 sensitive.customer_payments check removed from the invoice service (any finance.* holder reads invoices and PDFs)' \
+  src/invoices/invoices.service.ts \
+  '  if (!hasSensitive(p, SENSITIVE)) throw new PermissionDeniedException(SENSITIVE);' \
+  '  if (false && !hasSensitive(p, SENSITIVE)) throw new PermissionDeniedException(SENSITIVE);'
+add 'M133 booking scope check removed on invoice reads and issue (an invoice of another employee booking is served)' \
+  src/invoices/invoices.service.ts \
+  '    if (!b || !(await this.access.canAccess(p, key, b))) throw new NotFoundException();' \
+  '    if (!b) throw new NotFoundException();'
+add 'M134 exceeds_invoice_balance check removed from credit notes (the database guard is then the only one)' \
+  src/invoices/invoices.service.ts \
+  '    if (amount > balance) {' \
+  '    if (false && amount > balance) {'
+add 'M135 invoice draft flag forced to true on issue (a production invoice is issued as a draft while the switch is on)' \
+  src/invoices/invoices.service.ts \
+  '    const draft = !(setting?.productionInvoicingEnabled ?? false);' \
+  '    const draft = true;'
 
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
@@ -675,8 +694,8 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts
-    pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts
+    pnpm -s exec vitest run --bail=1 test/invoice-rules.spec.ts test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
   restore

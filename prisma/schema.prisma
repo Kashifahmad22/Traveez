@@ -160,6 +160,12 @@ model Organization {
   taxRules                 TaxRule[]
   exchangeRates            ExchangeRate[]
   gstRegistrations         GstRegistration[]
+  gstRegistrationAddresses GstRegistrationAddress[]
+  documentCounters         DocumentCounter[]
+  invoices                 Invoice[]
+  invoiceLines             InvoiceLine[]
+  creditNotes              CreditNote[]
+  creditNoteLines          CreditNoteLine[]
   financialSetting         FinancialSetting?
   customers                Customer[]
   customerPhones           CustomerPhone[]
@@ -410,6 +416,9 @@ model Employee {
   paymentsRecorded                 CustomerPayment[]             @relation("PaymentRecordedBy")
   paymentsConfirmed                CustomerPayment[]             @relation("PaymentConfirmedBy")
   paymentsFailed                   CustomerPayment[]             @relation("PaymentFailedBy")
+  invoicesIssued                   Invoice[]                     @relation("InvoiceIssuedBy")
+  creditNotesIssued                CreditNote[]                  @relation("CreditNoteIssuedBy")
+  gstRegistrationAddressesCreated  GstRegistrationAddress[]      @relation("GstRegistrationAddressCreatedBy")
   paymentSchedulesCreated          PaymentScheduleRevision[]     @relation("PaymentScheduleCreatedBy")
   paymentReturnsRecorded           CustomerPaymentReturn[]       @relation("PaymentReturnRecordedBy")
   supplierBillsCreated             SupplierBill[]                @relation("SupplierBillCreatedBy")
@@ -717,6 +726,9 @@ model GstRegistration {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
+  addresses    GstRegistrationAddress[]
+
+  @@unique([id, organizationId])
   @@unique([organizationId, gstin])
   @@index([organizationId, isDefault])
 }
@@ -1644,6 +1656,7 @@ model QuotationVersion {
   pdfs         QuotationPdf[]
   shares       QuotationShare[]
   bookings     Booking[]
+  invoices     Invoice[]
 
   @@unique([id, organizationId])
   @@unique([quotationId, versionNo])
@@ -1819,6 +1832,7 @@ model Booking {
   paymentScheduleRevisions PaymentScheduleRevision[]
   tasks                    Task[]
   paymentReminders         PaymentReminder[]
+  invoices                 Invoice[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, number])
@@ -2677,4 +2691,172 @@ model SupplierPaymentReversal {
   @@unique([paymentId])
   @@unique([paymentId, organizationId])
   @@index([organizationId])
+}
+
+// ---------------------------------------------------------------------------
+// Draft invoices and credit notes (FIN-004-BE, D-092). Invoices and credit notes are immutable (triggers refuse
+// UPDATE, DELETE and TRUNCATE). While the production gate is off (FinancialSetting.productionInvoicingEnabled)
+// every document is a DRAFT with its own D-prefixed number series.
+
+enum InvoiceDocumentType {
+  INVOICE
+  CREDIT_NOTE
+}
+
+enum CreditNoteKind {
+  FULL
+  PARTIAL
+}
+
+/// Append-only address history of a GST registration. The latest row (createdAt, then id) is the address in use.
+model GstRegistrationAddress {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  organizationId    String   @db.Uuid
+  gstRegistrationId String   @db.Uuid
+  line1             String
+  line2             String?
+  city              String
+  pincode           String   @db.Char(6)
+  createdById       String   @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  gstRegistration GstRegistration @relation(fields: [gstRegistrationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy       Employee        @relation("GstRegistrationAddressCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, gstRegistrationId, createdAt])
+}
+
+/// Gapless number counter per (organisation, document type, draft flag, financial year). Row-locked when a
+/// number is taken; the counter only grows (a trigger refuses DELETE and a decrease).
+model DocumentCounter {
+  organizationId String              @db.Uuid
+  documentType   InvoiceDocumentType
+  draft          Boolean
+  fy             String
+  lastSeq        Int                 @default(0)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, documentType, draft, fy])
+}
+
+/// An invoice copied from the accepted quotation version's stored pricing (never re-priced). One per booking
+/// until fully credited (service check under the booking row lock; see docs/DATABASE_DESIGN.md).
+model Invoice {
+  id                     String              @id @default(uuid(7)) @db.Uuid
+  organizationId         String              @db.Uuid
+  bookingId              String              @db.Uuid
+  quotationVersionId     String              @db.Uuid
+  /// `DINV/<fy>/0001` while draft, `INV/<fy>/0001` once production invoicing is on. Unique per organisation.
+  number                 String
+  fy                     String
+  invoiceDate            DateTime            @db.Date
+  draft                  Boolean
+  estimate               Boolean
+  supplyModel            SupplyModel
+  placeOfSupplyStateCode String              @db.Char(2)
+  /// Frozen seller block: legal and trade name, GSTIN, state, address of the registration in force.
+  sellerSnapshot         Json
+  /// Frozen buyer block: name, type, GSTIN, state at issue time, billing address (or null).
+  buyerSnapshot          Json
+  /// Integer paise, >= 0; totalPaise = taxablePaise + taxPaise (CHECK).
+  taxablePaise           BigInt
+  taxPaise               BigInt
+  totalPaise             BigInt
+  /// Client key, unique per organisation; `requestHash` tells a replay (200) from a conflict (409).
+  idempotencyKey         String              @db.Uuid
+  requestHash            String              @db.Char(64)
+  issuedById             String              @db.Uuid
+  issuedAt               DateTime            @default(now()) @db.Timestamptz(3)
+
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  booking           Booking           @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  quotationVersion  QuotationVersion  @relation(fields: [quotationVersionId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  issuedBy          Employee          @relation("InvoiceIssuedBy", fields: [issuedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  lines             InvoiceLine[]
+  creditNotes       CreditNote[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, number])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, bookingId])
+}
+
+model InvoiceLine {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @db.Uuid
+  invoiceId      String              @db.Uuid
+  lineNo         Int
+  category       PricingLineCategory
+  description    String
+  sac            String?             @db.Char(6)
+  quantity       Int
+  taxablePaise   BigInt
+  /// [{component, rateBps, amountPaise}] in the order of the quotation line's tax lines.
+  tax            Json
+  taxPaise       BigInt
+  totalPaise     BigInt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoice         Invoice          @relation(fields: [invoiceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  creditNoteLines CreditNoteLine[]
+
+  @@unique([id, organizationId])
+  @@unique([invoiceId, lineNo])
+}
+
+/// A credit note against one invoice. Its lines split the note over the invoice lines (see CreditNoteLine).
+model CreditNote {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  organizationId String         @db.Uuid
+  invoiceId      String         @db.Uuid
+  number         String
+  fy             String
+  noteDate       DateTime       @db.Date
+  kind           CreditNoteKind
+  reason         String
+  taxablePaise   BigInt
+  taxPaise       BigInt
+  totalPaise     BigInt
+  idempotencyKey String         @db.Uuid
+  requestHash    String         @db.Char(64)
+  issuedById     String         @db.Uuid
+  issuedAt       DateTime       @default(now()) @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoice      Invoice          @relation(fields: [invoiceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  issuedBy     Employee         @relation("CreditNoteIssuedBy", fields: [issuedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  lines        CreditNoteLine[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, number])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, invoiceId])
+}
+
+/// One credit line: the share of an invoice line credited by its note (same shape as InvoiceLine).
+model CreditNoteLine {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @db.Uuid
+  creditNoteId   String              @db.Uuid
+  invoiceLineId  String              @db.Uuid
+  lineNo         Int
+  category       PricingLineCategory
+  description    String
+  sac            String?             @db.Char(6)
+  quantity       Int
+  taxablePaise   BigInt
+  tax            Json
+  taxPaise       BigInt
+  totalPaise     BigInt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  creditNote   CreditNote   @relation(fields: [creditNoteId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  invoiceLine  InvoiceLine  @relation(fields: [invoiceLineId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([creditNoteId, lineNo])
+  @@index([organizationId, invoiceLineId])
 }

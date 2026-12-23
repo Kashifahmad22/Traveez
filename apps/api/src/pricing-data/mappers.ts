@@ -12,6 +12,7 @@ import {
 import type {
   ExchangeRate as DbExchangeRate,
   GstRegistration as DbGstRegistration,
+  GstRegistrationAddress as DbGstRegistrationAddress,
   TaxRule as DbTaxRule,
 } from "../generated/prisma/client";
 import type { ResolvedRule } from "../pricing/engine";
@@ -100,7 +101,14 @@ export function toExchangeRateView(r: DbExchangeRate): ExchangeRate {
   });
 }
 
-export function toGstRegistrationView(g: DbGstRegistration): GstRegistration {
+/**
+ * A registration as the contract shows it. `addresses` is the registration's address history ordered newest
+ * first (take 1 gives the latest); absent or empty means no address has been entered yet (FIN-004, D-092).
+ */
+export function toGstRegistrationView(
+  g: DbGstRegistration & { addresses?: DbGstRegistrationAddress[] },
+): GstRegistration {
+  const latest = g.addresses?.[0];
   return gstRegistrationSchema.parse({
     id: g.id,
     gstin: g.gstin,
@@ -110,5 +118,13 @@ export function toGstRegistrationView(g: DbGstRegistration): GstRegistration {
     effectiveTo: g.effectiveTo ? toDay(g.effectiveTo) : null,
     isDefault: g.isDefault,
     createdAt: g.createdAt.toISOString(),
+    address: latest
+      ? {
+          line1: latest.line1,
+          line2: latest.line2,
+          city: latest.city,
+          pincode: latest.pincode,
+        }
+      : null,
   });
 }

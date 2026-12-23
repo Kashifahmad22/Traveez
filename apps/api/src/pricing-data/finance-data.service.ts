@@ -76,6 +76,13 @@ export class ExchangeRatesService {
   }
 }
 
+/** The latest address of a registration (history newest first, take 1). */
+const LATEST_ADDRESS_ORDER: Prisma.GstRegistrationAddressOrderByWithRelationInput[] = [
+  { createdAt: "desc" },
+  { id: "desc" },
+];
+const LATEST_ADDRESS = { addresses: { orderBy: LATEST_ADDRESS_ORDER, take: 1 } };
+
 @Injectable()
 export class GstRegistrationsService {
   constructor(
@@ -87,6 +94,7 @@ export class GstRegistrationsService {
     const rows = await this.prisma.gstRegistration.findMany({
       where: { organizationId: p.organizationId },
       orderBy: [{ isDefault: "desc" }, { effectiveFrom: "desc" }],
+      include: LATEST_ADDRESS,
     });
     return rows.map(toGstRegistrationView);
   }
@@ -137,6 +145,7 @@ export class GstRegistrationsService {
   async end(p: Principal, id: string, b: { effectiveTo: string; reason: string }, meta: Meta) {
     const current = await this.prisma.gstRegistration.findFirst({
       where: { id, organizationId: p.organizationId },
+      include: LATEST_ADDRESS,
     });
     if (!current) throw new NotFoundException();
     if (current.effectiveTo !== null)
@@ -160,6 +169,7 @@ export class GstRegistrationsService {
         const updated = await tx.gstRegistration.update({
           where: { id, organizationId: p.organizationId, effectiveTo: null },
           data: { effectiveTo: fromDay(b.effectiveTo) },
+          include: LATEST_ADDRESS,
         });
         await this.audit.record(tx, {
           organizationId: p.organizationId,
@@ -187,6 +197,56 @@ export class GstRegistrationsService {
         ]);
       throw registrationError(e);
     }
+  }
+
+  /**
+   * Sets the registration's address (FIN-004, D-092): appends a row to the address history (never edits one);
+   * the latest row is the address in use. Audited as GST_REGISTRATION_ADDRESS_SET with the reason.
+   */
+  async setAddress(
+    p: Principal,
+    id: string,
+    b: {
+      address: { line1: string; line2?: string | undefined; city: string; pincode: string };
+      reason: string;
+    },
+    meta: Meta,
+  ): Promise<GstRegistration> {
+    const row = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.gstRegistration.findFirst({
+        where: { id, organizationId: p.organizationId },
+        select: { id: true },
+      });
+      if (!current) throw new NotFoundException();
+      await tx.gstRegistrationAddress.create({
+        data: {
+          organizationId: p.organizationId,
+          gstRegistrationId: id,
+          line1: b.address.line1,
+          line2: b.address.line2 ?? null,
+          city: b.address.city,
+          pincode: b.address.pincode,
+          createdById: p.employeeId,
+        },
+      });
+      const updated = await tx.gstRegistration.findFirstOrThrow({
+        where: { id, organizationId: p.organizationId },
+        include: LATEST_ADDRESS,
+      });
+      await this.audit.record(tx, {
+        organizationId: p.organizationId,
+        actorUserId: p.userId,
+        actorIp: meta.ip,
+        requestId: meta.requestId,
+        action: "GST_REGISTRATION_ADDRESS_SET",
+        entityType: "GstRegistration",
+        entityId: id,
+        after: toGstRegistrationView(updated) as unknown as Prisma.InputJsonValue,
+        reason: b.reason,
+      });
+      return updated;
+    });
+    return toGstRegistrationView(row);
   }
 }
 

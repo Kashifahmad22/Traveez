@@ -92,6 +92,10 @@ export interface OrgRecords {
   bookingService: string;
   /** A RECEIVED payment (with its receipt) on `booking`, written directly with its frozen snapshot (FIN-001-BE). */
   payment: string;
+  /** A draft invoice of `booking` (90 paise outstanding), written with its frozen snapshots (FIN-004-BE, D-092). */
+  invoice: string;
+  /** A 10-paise credit note of `invoice` (FIN-004-BE). */
+  creditNote: string;
   /** An INR supplier bill of the owner with one unreversed payment (FIN-008-BE, D-091). */
   supplierBill: string;
   /** The payment of `supplierBill`, written through POST /supplier-bills/{id}/payments (FIN-008-BE). */
@@ -476,6 +480,13 @@ async function buildRecords(
     reason,
   });
   if (defaultGst.status !== 201) throw new Error(`default gst failed: ${defaultGst.status}`);
+  // FIN-004-BE: an invoice needs the seller's registered address (the issue route refuses without it).
+  const defaultAddress = await owner.put(
+    `/api/v1/gst-registrations/${defaultGst.body.id as string}/address`,
+    { address: { line1: "Matrix road", city: "Panaji", pincode: "403001" }, reason },
+  );
+  if (defaultAddress.status !== 200)
+    throw new Error(`gst address failed: ${defaultAddress.status}`);
   const bEnq = await owner.post("/api/v1/enquiries", {
     customerId: bCust.body.id as string,
     destinations: ["Goa"],
@@ -593,6 +604,110 @@ async function buildRecords(
   });
   if (billPay.status !== 201)
     throw new Error(`supplier payment failed: ${billPay.status} ${JSON.stringify(billPay.body)}`);
+  // FIN-004-BE: one draft invoice of the sample booking (totals 100 paise: taxable 90, tax 10) with one 10-paise
+  // credit note, written directly with frozen snapshots (the invoice rules are exercised by the DB spec). The
+  // booking is not confirmed, so issuing another invoice is refused (422) and the routes have real ids.
+  const invoiceBooking = await prisma.booking.findUniqueOrThrow({
+    where: { id: bConv.body.id as string },
+    select: { quotationVersionId: true },
+  });
+  // The sample rows take draft numbers 0001, so the series counters must already be past them.
+  for (const documentType of ["INVOICE", "CREDIT_NOTE"] as const) {
+    await prisma.documentCounter.upsert({
+      where: {
+        organizationId_documentType_draft_fy: {
+          organizationId: org,
+          documentType,
+          draft: true,
+          fy: "2026-27",
+        },
+      },
+      create: { organizationId: org, documentType, draft: true, fy: "2026-27", lastSeq: 1 },
+      update: { lastSeq: 1 },
+    });
+  }
+  const sampleInvoice = await prisma.invoice.create({
+    data: {
+      organizationId: org,
+      bookingId: bConv.body.id as string,
+      quotationVersionId: invoiceBooking.quotationVersionId,
+      number: "DINV/2026-27/0001",
+      fy: "2026-27",
+      invoiceDate: new Date("2026-12-01T00:00:00.000Z"),
+      draft: true,
+      estimate: false,
+      supplyModel: "TOUR_PACKAGE_NO_ITC",
+      placeOfSupplyStateCode: "07",
+      sellerSnapshot: {
+        legalName: "Matrix organisation",
+        tradeName: "Matrix organisation",
+        gstin: "07ABCDE1234F1Z5",
+        stateCode: "07",
+        address: { line1: "Matrix road", line2: null, city: "Panaji", pincode: "403001" },
+      },
+      buyerSnapshot: {
+        name: "Matrix customer",
+        customerType: "INDIVIDUAL",
+        gstin: null,
+        stateCode: "07",
+        billingAddress: null,
+      },
+      taxablePaise: 90n,
+      taxPaise: 10n,
+      totalPaise: 100n,
+      idempotencyKey: randomUUID(),
+      requestHash: "0".repeat(64),
+      issuedById: ownerRecorder.employeeId,
+    },
+  });
+  const sampleLine = await prisma.invoiceLine.create({
+    data: {
+      organizationId: org,
+      invoiceId: sampleInvoice.id,
+      lineNo: 1,
+      category: "HOTEL",
+      description: "Matrix line",
+      sac: null,
+      quantity: 1,
+      taxablePaise: 90n,
+      tax: [{ component: "CGST", rateBps: 500, amountPaise: "10" }],
+      taxPaise: 10n,
+      totalPaise: 100n,
+    },
+  });
+  const sampleNote = await prisma.creditNote.create({
+    data: {
+      organizationId: org,
+      invoiceId: sampleInvoice.id,
+      number: "DCN/2026-27/0001",
+      fy: "2026-27",
+      noteDate: new Date("2026-12-02T00:00:00.000Z"),
+      kind: "PARTIAL",
+      reason: "Matrix credit note",
+      taxablePaise: 10n,
+      taxPaise: 0n,
+      totalPaise: 10n,
+      idempotencyKey: randomUUID(),
+      requestHash: "0".repeat(64),
+      issuedById: ownerRecorder.employeeId,
+    },
+  });
+  await prisma.creditNoteLine.create({
+    data: {
+      organizationId: org,
+      creditNoteId: sampleNote.id,
+      invoiceLineId: sampleLine.id,
+      lineNo: 1,
+      category: "HOTEL",
+      description: "Matrix line",
+      sac: null,
+      quantity: 1,
+      taxablePaise: 10n,
+      tax: [{ component: "CGST", rateBps: 500, amountPaise: "0" }],
+      taxPaise: 0n,
+      totalPaise: 10n,
+    },
+  });
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -635,6 +750,8 @@ async function buildRecords(
       })
     ).id,
     payment: samplePayment.id,
+    invoice: sampleInvoice.id,
+    creditNote: sampleNote.id,
     supplierBill: billRes.body.id as string,
     supplierPayment: (billPay.body.payments as { id: string }[])[0]?.id as string,
     hotelSupplier: hotelSup.body.id as string,
