@@ -9,6 +9,8 @@ export type NavGate =
       key: PermissionKey;
       /** Extra boolean sensitive permission that must also be held (e.g. financial reports). */
       sensitive?: SensitivePermission;
+      /** At least one of these sensitive permissions must be held (e.g. accountant exports). */
+      anySensitive?: readonly SensitivePermission[];
       ownerOnly?: never;
     }
   | {
@@ -19,6 +21,7 @@ export type NavGate =
       ownerOnly: true;
       key?: never;
       sensitive?: never;
+      anySensitive?: never;
     };
 
 export interface NavItem {
@@ -168,6 +171,14 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         requires: {
           key: permissionKey("finance", "view"),
           sensitive: "sensitive.customer_payments",
+        },
+      },
+      {
+        to: "/finance/exports",
+        label: "Exports",
+        requires: {
+          key: permissionKey("finance", "export"),
+          anySensitive: ["sensitive.customer_payments", "sensitive.supplier_payments"],
         },
       },
       {
