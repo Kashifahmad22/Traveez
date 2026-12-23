@@ -21,6 +21,8 @@ import { AcceptedQuotationView } from "./accepted-quotation-view";
 import { AcceptanceFacts, TripFacts } from "./booking-facts";
 import { HistoryList } from "./history-list";
 import { OperationalDetails } from "./operational-form";
+import { canSeeServices } from "../services/permissions";
+import { BookingServicesSection } from "../services/booking-services-section";
 import { StatusPanel } from "./status-panel";
 
 /**
@@ -135,6 +137,8 @@ function BookingView({ booking }: { booking: BookingDetail }) {
 
       <StatusPanel booking={booking} />
       <OperationalDetails booking={booking} />
+
+      {canSeeServices(user) ? <BookingServicesSection bookingId={booking.id} /> : null}
 
       {canSeePayments(user) ? <PaymentsSection bookingId={booking.id} /> : null}
       {canSeeSchedules(user) ? <InstalmentScheduleSection bookingId={booking.id} /> : null}
