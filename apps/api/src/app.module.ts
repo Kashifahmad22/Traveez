@@ -8,6 +8,7 @@ import { AuthGuard } from "./access/auth.guard";
 import { AccessAdminModule } from "./access-admin/access-admin.module";
 import { AccessReviewModule } from "./access-review/access-review.module";
 import { AssignmentsModule } from "./assignments/assignments.module";
+import { BookingServicesModule } from "./booking-services/booking-services.module";
 import { BookingsModule } from "./bookings/bookings.module";
 import { PaymentsModule } from "./payments/payments.module";
 import { RemindersModule } from "./reminders/reminders.module";
@@ -84,6 +85,7 @@ export class AppModule {
         PricingModule,
         QuotationsModule,
         BookingsModule,
+        BookingServicesModule,
         PaymentsModule,
         RemindersModule,
       ],

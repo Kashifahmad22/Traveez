@@ -37,6 +37,7 @@ import {
 import { toJsonInput } from "../quotations/quotation-json";
 import type { Prisma } from "../generated/prisma/client";
 import { ReminderSyncService } from "../reminders/reminder-sync.service";
+import { createQuotationServices } from "../booking-services/quotation-services";
 import { BookingAccessService } from "./booking-access.service";
 import {
   allocateBookingSeq,
@@ -258,6 +259,8 @@ export class BookingsService {
         actorId: p.employeeId,
       },
     });
+    // BOOK-002 (D-090): one PENDING service per supplier line of the accepted version, in the same transaction.
+    await createQuotationServices(tx, org, booking.id, p.employeeId, v.lines);
 
     // Enquiry → WON from any state, LOST included (D-078: an explicitly accepted quotation wins the
     // enquiry). Audited with the previous state and the conversion that caused it, and on the timeline.

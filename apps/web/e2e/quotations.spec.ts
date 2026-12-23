@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import {
+  BOOKING_SERVICE_FORBIDDEN_KEY,
   PAYMENT_VIEW_KEY,
   QUOTATION_SALES_FORBIDDEN_KEY,
   QUOTATION_WHATSAPP_ATTACH_NOTICE,
@@ -32,6 +33,9 @@ import { timeStep } from "./support/totp";
  *  4 (BOOK-001) sales records the customer's acceptance on the approved version and creates the booking: the
  *    booking shows PENDING_CONFIRMATION, the accepted total equals the quotation total, no cost text, and the
  *    quotation no longer offers a second conversion
+ *  4b (BOOK-002) the booking has one supplier service per priced line (hotel, vehicle); the owner marks the
+ *    hotel requested and confirms it with the supplier's reference: 1 of 2 confirmed; sales (no operations
+ *    keys) sees no supplier section and gets 403 from the services API
  *  5 the owner confirms the booking, starts the trip and edits the operational notes; the history shows them
  *  6 (FIN-001) an accounts employee (finance keys + sensitive.customer_payments, no enquiry access) opens the
  *    booking, records a received advance and a pending cheque, confirms the cheque, downloads a receipt and
@@ -490,6 +494,60 @@ test("4. sales records the customer's acceptance and creates the booking; the qu
   await expect(
     page.getByRole("button", { name: "Record acceptance and create booking" }),
   ).toHaveCount(0);
+});
+
+test("4b. the owner requests and confirms the hotel service with the supplier's reference", async () => {
+  await ownerPage.goto(`/trips/bookings/${bookingId}`);
+  await expect(ownerPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
+  const section = ownerPage.getByRole("region", { name: "Supplier confirmations" });
+  await expect(section).toContainText("0 of 2 confirmed");
+  // Each service is a row group (its details, then its actions) after the header group: hotel, then vehicle.
+  const services = section.getByRole("table", { name: "Booking services" }).getByRole("rowgroup");
+  await expect(services).toHaveCount(3);
+  const hotel = services.nth(1);
+  await expect(hotel).toContainText("Hotel");
+  await expect(hotel).toContainText("Pending");
+  await expect(services.nth(2)).toContainText("Transport");
+
+  await hotel.getByRole("button", { name: "Mark requested" }).click();
+  await expect(
+    ownerPage.getByRole("status").filter({ hasText: "Service marked requested." }),
+  ).toBeVisible();
+  await hotel.getByRole("button", { name: "Confirm", exact: true }).click();
+  const confirm = ownerPage.getByRole("dialog", { name: "Confirm service" });
+  await confirm.getByLabel("Confirmation reference").fill("HX-4471");
+  await confirm.getByRole("button", { name: "Confirm service" }).click();
+  await expect(
+    ownerPage.getByRole("status").filter({ hasText: "Service confirmed." }),
+  ).toBeVisible();
+  await expect(section).toContainText("1 of 2 confirmed");
+  await expect(hotel).toContainText("HX-4471");
+
+  const res = await api(ownerPage, "GET", `/bookings/${bookingId}/services`);
+  expect(res.status()).toBe(200);
+  const list = (await res.json()) as {
+    services: {
+      category: string;
+      status: string;
+      confirmationRef: string | null;
+      history: unknown[];
+    }[];
+    summary: { confirmed: number; open: number };
+  };
+  expect(list.services.map((svc) => [svc.category, svc.status, svc.confirmationRef])).toEqual([
+    ["HOTEL", "CONFIRMED", "HX-4471"],
+    ["TRANSPORT", "PENDING", null],
+  ]);
+  expect(list.services[0]?.history).toHaveLength(3);
+  expect(list.summary).toMatchObject({ confirmed: 1, open: 1 });
+  const leaked = keysOf(list).filter((key) => BOOKING_SERVICE_FORBIDDEN_KEY.test(key));
+  expect(leaked).toEqual([]);
+
+  const salesPage = sales.page as Page;
+  await salesPage.goto(`/trips/bookings/${bookingId}`);
+  await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
+  await expect(salesPage.getByRole("region", { name: "Supplier confirmations" })).toHaveCount(0);
+  expect((await api(salesPage, "GET", `/bookings/${bookingId}/services`)).status()).toBe(403);
 });
 
 test("5. the owner confirms and starts the trip, edits the operational notes, and the history shows them", async () => {

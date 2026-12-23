@@ -23,6 +23,16 @@ registerMswLifecycle();
 /** Sales-audience text must never carry cost-side words. */
 const COST_WORDS = /\b(cost|costs|markup|margin|landed|supplier|net cost|potential ITC|rate)\b/i;
 
+/**
+ * The page text without the supplier confirmations section. That section is operations-only (BOOK-002) and is
+ * covered by its own tests, where its wording is checked for cost-side words without the word "supplier".
+ */
+function pageTextOutsideServices(): string {
+  const clone = document.body.cloneNode(true) as HTMLElement;
+  clone.querySelector('section[aria-labelledby="services-heading"]')?.remove();
+  return clone.textContent ?? "";
+}
+
 function region(name: string) {
   return screen.getByRole("region", { name });
 }
@@ -58,7 +68,7 @@ describe("booking page: read-only content", () => {
   it("shows no cost, margin or supplier wording anywhere on the page", async () => {
     serveBooking(bookingDetail());
     await openBooking();
-    expect(document.body.textContent ?? "").not.toMatch(COST_WORDS);
+    expect(pageTextOutsideServices()).not.toMatch(COST_WORDS);
   });
 
   it("shows the history oldest first, with field names but not their values", async () => {

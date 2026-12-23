@@ -412,6 +412,10 @@ export const AUDIT_ACTIONS = {
   BOOKING_CREATED: { category: "customers", module: "bookings" },
   BOOKING_UPDATED: { category: "customers", module: "bookings" },
   BOOKING_STATUS_CHANGED: { category: "customers", module: "bookings" },
+  // BOOK-002 (D-090): supplier confirmations
+  BOOKING_SERVICE_ADDED: { category: "customers", module: "operations" },
+  BOOKING_SERVICE_UPDATED: { category: "customers", module: "operations" },
+  BOOKING_SERVICE_STATUS_CHANGED: { category: "customers", module: "operations" },
   // FIN-001 (D-079); entity = the payment; ids and codes only
   PAYMENT_RECORDED: { category: "finance", module: "finance" },
   PAYMENT_CONFIRMED: { category: "finance", module: "finance" },

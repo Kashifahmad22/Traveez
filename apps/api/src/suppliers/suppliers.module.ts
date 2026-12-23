@@ -15,7 +15,7 @@ import { SuppliersService } from "./suppliers.service";
 @Module({
   controllers: [HotelSuppliersController, TransportVendorsController, OtherSuppliersController],
   providers: [SuppliersService, SupplierAccessService],
-  exports: [SuppliersService],
+  exports: [SuppliersService, SupplierAccessService],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Nest module, decorated class
 export class SuppliersModule {}

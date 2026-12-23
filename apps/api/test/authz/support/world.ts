@@ -88,6 +88,8 @@ export interface OrgRecords {
   supplier: string;
   /** A booking converted by the owner from an approved quotation of its own (BOOK-001-BE). */
   booking: string;
+  /** The first (line 1) supplier service of `booking`, created by its conversion (BOOK-002-BE). */
+  bookingService: string;
   /** A RECEIVED payment (with its receipt) on `booking`, written directly with its frozen snapshot (FIN-001-BE). */
   payment: string;
   /** A HOTEL record created by the owner, through POST /hotels (ENG-1-BE). */
@@ -597,6 +599,13 @@ async function buildRecords(
     itinerary: itin.body.id as string,
     quotation: quo.body.id as string,
     booking: bConv.body.id as string,
+    bookingService: (
+      await prisma.bookingService.findFirstOrThrow({
+        where: { bookingId: bConv.body.id as string },
+        orderBy: { lineNo: "asc" },
+        select: { id: true },
+      })
+    ).id,
     payment: samplePayment.id,
     hotelSupplier: hotelSup.body.id as string,
     vendor: vendorSup.body.id as string,
@@ -673,6 +682,7 @@ export async function buildWorld(): Promise<World> {
       hotelSupplier: A.hotelSupplier,
       vendor: A.vendor,
       hotelRoom: A.hotelRoom,
+      bookingService: A.bookingService,
     },
     async close() {
       await app.close();
