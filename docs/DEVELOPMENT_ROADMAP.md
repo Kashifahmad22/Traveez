@@ -182,7 +182,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | QUO-003-AC | Enable AC-09 to AC-14 and AC-25 (deferred since Phase 1) against the merged quotation, PDF, approval and selection modules | O | QUO-003-BE | `apps/api/test/authz/**` | Each case shown to fail when its control is removed |
 
 ### ENG-3 — Itinerary templates
-**Status:** built, in local verification, draft PR to follow (branch `feature/eng-3-itinerary-templates`, stacked on QUO-003 #46; D-089). Contracts 0.22.0. Orchestrator calls during review: an archived source option answers 422 `record_archived`; in the New option dialog the enquiry's travel dates win over a template's nights (a note shows the template's nights).
+**Status:** built and verified locally, draft PR #47 awaiting owner review (branch `feature/eng-3-itinerary-templates`, stacked on QUO-003 #46; D-089). Contracts 0.22.0. Orchestrator calls during review: an archived source option answers 422 `record_archived`; in the New option dialog the enquiry's travel dates win over a template's nights (a note shows the template's nights).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
@@ -193,13 +193,22 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 ## Phase 5 — Booking operations (detailed 23 Dec 2026)
 
 ### BOOK-002 — Supplier confirmations
-**Status:** in progress (branch `feature/book-002-service-confirmations`, stacked on ENG-3 #47; D-090). Contracts 0.23.0.
+**Status:** built and verified locally, draft PR #48 awaiting owner review (branch `feature/book-002-service-confirmations`, stacked on ENG-3 #47; D-090). Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 997 passed; real-backend E2E 71 passed; M124–M127 killed. Owner decision: booking confirmation stays manual.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
 | BOOK-002-C | Service lifecycle, generation rule, requests, views, routes, audit actions | O | — | `packages/contracts/src/{booking-services,admin}.ts` | Unit tests |
 | BOOK-002-BE | BookingService + history tables, migration with backfill, generation at conversion, 4 routes, supplier family and visibility checks, audit, route matrix | BE → O review | BOOK-002-C | `apps/api/src/bookings/**`, `prisma/**`, `apps/api/test/**` | DB suites; forbidden-key scan; foreign org and out-of-scope 404; mutants |
 | BOOK-002-FE | "Supplier confirmations" section on the booking page: list with status, reference, supplier; request, confirm, waitlist, fail, cancel; edit supplier, dates and notes; add a service | FE → O review | BOOK-002-C | `apps/web/src/features/bookings/**` | MSW tests; E2E: ops requests and confirms a hotel service with a reference |
+
+### FIN-008 — Supplier bills and payments
+**Status:** in progress (branch `feature/fin-008-supplier-bills`, stacked on BOOK-002 #48; D-091). Contracts 0.24.0.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| FIN-008-C | Bill and payment requests, settlement rule, views, routes, audit actions | O | — | `packages/contracts/src/{supplier-bills,admin}.ts` | Unit tests |
+| FIN-008-BE | SupplierBill, SupplierPayment, SupplierPaymentReversal (append-only), 6 routes, scoped by finance key + sensitive.supplier_payments, booking link checks, idempotency, row locks, audit, route matrix | BE → O review | FIN-008-C | `apps/api/src/supplier-bills/**`, `prisma/**`, `apps/api/test/**` | DB suites; no overpayment under concurrency; 403 without the sensitive key; foreign org 404; mutants |
+| FIN-008-FE | Finance › Supplier bills (list, filters, detail with ledger, record payment, reverse, cancel, new bill); "Record supplier bill" from a booking service | FE → O review | FIN-008-C | `apps/web/src/features/{supplier-bills,bookings}/**` | MSW tests; E2E: accounts records a bill for the hotel service, pays part with TDS, reverses a wrong payment |
 
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.
