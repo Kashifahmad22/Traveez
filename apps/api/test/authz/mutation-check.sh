@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QUO-003 (self-approval of quotations, D-088: M120). SUP-4 (managed destinations: picker and management organisation filters, parent rank) and ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002/FIN-003 mutation check (security, ITC, solver, registration periods, dashboard scope,
+# BOOK-002 (booking services, D-090: M124-M127). QUO-003 (self-approval of quotations, D-088: M120). SUP-4 (managed destinations: picker and management organisation filters, parent rank) and ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002/FIN-003 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
@@ -615,6 +615,23 @@ add 'M123 templateId organisation check removed on POST /itineraries (another or
   '          where: { id: b.templateId, organizationId: p.organizationId, archivedAt: null },' \
   '          where: { id: b.templateId, archivedAt: null },'
 
+add "M124 booking scope check removed from the services list (any employee of the organisation lists the services of any booking)" \
+  src/booking-services/booking-services.service.ts \
+  'const b = await this.bookingAccess.loadScoped(p, "bookings.view", bookingId);' \
+  'const b = await this.prisma.booking.findFirstOrThrow({ where: { id: bookingId, organizationId: p.organizationId } });'
+add "M125 supplier category family check removed (a supplier of the wrong family is accepted for a service)" \
+  src/booking-services/booking-services.service.ts \
+  'if (supplierFamilyOf(s.category) !== family) {' \
+  'if (false && supplierFamilyOf(s.category) !== family) {'
+add "M126 supplier visibility check removed (a supplier outside the caller's view key is accepted for a service)" \
+  src/booking-services/booking-services.service.ts \
+  'if (!(await this.suppliers.canAccess(p, family, familyKey(family, "view"), s))) {' \
+  'if (false) {'
+add "M127 booking_closed check removed from the service writes (COMPLETED and CANCELLED bookings accept service writes)" \
+  src/booking-services/booking-services.service.ts \
+  'if (!bookingOpen(status)) {' \
+  'if (false && !bookingOpen(status)) {'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -639,7 +656,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

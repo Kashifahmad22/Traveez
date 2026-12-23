@@ -1162,6 +1162,37 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
         send(o(), "post", `/api/v1/bookings/${bk}/status`, { expectedVersion: 2, to: "CONFIRMED" }),
       [{ action: "BOOKING_STATUS_CHANGED", entityId: bk }],
     );
+    // BOOK-002: a manual supplier service on the booking, its details, then a status move.
+    const svc = (
+      await audited(
+        "POST /bookings/:id/services",
+        () =>
+          send(o(), "post", `/api/v1/bookings/${bk}/services`, {
+            category: "HOTEL",
+            description: "Audit hotel stay",
+            quantity: 1,
+          }),
+        [{ action: "BOOKING_SERVICE_ADDED" }],
+      )
+    ).body.id as string;
+    await audited(
+      "PATCH /bookings/:id/services/:serviceId",
+      () =>
+        send(o(), "patch", `/api/v1/bookings/${bk}/services/${svc}`, {
+          expectedVersion: 1,
+          notes: "Audit note",
+        }),
+      [{ action: "BOOKING_SERVICE_UPDATED", entityId: svc }],
+    );
+    await audited(
+      "POST /bookings/:id/services/:serviceId/status",
+      () =>
+        send(o(), "post", `/api/v1/bookings/${bk}/services/${svc}/status`, {
+          expectedVersion: 2,
+          status: "REQUESTED",
+        }),
+      [{ action: "BOOKING_SERVICE_STATUS_CHANGED", entityId: svc }],
+    );
     // Quotation 3: no discount, approved at finalise, then revised.
     const i3 = await option("Audit quote three");
     const q3 = (

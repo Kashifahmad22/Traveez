@@ -193,6 +193,8 @@ model Organization {
   quotationShares          QuotationShare[]
   bookings                 Booking[]
   bookingEvents            BookingEvent[]
+  bookingServices          BookingService[]
+  bookingServiceEvents     BookingServiceEvent[]
   customerPayments         CustomerPayment[]
   customerPaymentReturns   CustomerPaymentReturn[]
   paymentScheduleRevisions PaymentScheduleRevision[]
@@ -387,7 +389,7 @@ model Employee {
   vehicleAvailabilityCreated VehicleAvailability[]         @relation("VehicleAvailabilityCreatedBy")
   itinerariesOwned           Itinerary[]                   @relation("ItineraryOwner")
   itinerariesCreated         Itinerary[]                   @relation("ItineraryCreatedBy")
-  itineraryTemplatesCreated  ItineraryTemplate[]          @relation("ItineraryTemplateCreatedBy")
+  itineraryTemplatesCreated  ItineraryTemplate[]           @relation("ItineraryTemplateCreatedBy")
   quotationsOwned            Quotation[]                   @relation("QuotationOwner")
   quotationsCreated          Quotation[]                   @relation("QuotationCreatedBy")
   quotationVersionsCreated   QuotationVersion[]            @relation("QuotationVersionCreatedBy")
@@ -400,6 +402,7 @@ model Employee {
   bookingsCreated            Booking[]                     @relation("BookingCreatedBy")
   bookingsAcceptanceRecorded Booking[]                     @relation("BookingAcceptanceRecordedBy")
   bookingEventsActed         BookingEvent[]                @relation("BookingEventActor")
+  bookingServiceEventsActed  BookingServiceEvent[]         @relation("BookingServiceEventActor")
   paymentsRecorded           CustomerPayment[]             @relation("PaymentRecordedBy")
   paymentsConfirmed          CustomerPayment[]             @relation("PaymentConfirmedBy")
   paymentsFailed             CustomerPayment[]             @relation("PaymentFailedBy")
@@ -1299,13 +1302,14 @@ model Supplier {
   createdAt       DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime          @updatedAt @db.Timestamptz(3)
 
-  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  owner         Employee     @relation("SupplierOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  createdBy     Employee     @relation("SupplierCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
-  gstVerifiedBy Employee?    @relation("SupplierGstVerifiedBy", fields: [gstVerifiedById, organizationId], references: [id, organizationId], onDelete: Restrict)
-  department    Department?  @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  hotels        Hotel[]
-  vehicles      Vehicle[]
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  owner           Employee         @relation("SupplierOwner", fields: [ownerId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy       Employee         @relation("SupplierCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  gstVerifiedBy   Employee?        @relation("SupplierGstVerifiedBy", fields: [gstVerifiedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department      Department?      @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  hotels          Hotel[]
+  vehicles        Vehicle[]
+  bookingServices BookingService[]
 
   @@unique([id, organizationId])
   @@index([organizationId, category, name])
@@ -1799,6 +1803,7 @@ model Booking {
   acceptanceRecordedBy     Employee                  @relation("BookingAcceptanceRecordedBy", fields: [acceptanceRecordedById, organizationId], references: [id, organizationId], onDelete: Restrict)
   department               Department?               @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   events                   BookingEvent[]
+  services                 BookingService[]
   payments                 CustomerPayment[]
   paymentReturns           CustomerPaymentReturn[]
   paymentScheduleRevisions PaymentScheduleRevision[]
@@ -1834,6 +1839,83 @@ model BookingEvent {
 
   @@unique([id, organizationId])
   @@index([organizationId, bookingId, createdAt])
+}
+
+enum BookingServiceSource {
+  QUOTATION
+  MANUAL
+}
+
+enum BookingServiceCategory {
+  HOTEL
+  TRANSPORT
+  ACTIVITY
+  FLIGHT
+  OTHER
+}
+
+enum BookingServiceStatus {
+  PENDING
+  REQUESTED
+  CONFIRMED
+  WAITLISTED
+  FAILED
+  CANCELLED
+}
+
+/// BOOK-002 (D-090): one supplier arrangement of a booking. Never deleted (CANCELLED instead). Moves are
+/// guarded by trigger and recorded in BookingServiceEvent.
+model BookingService {
+  id              String                 @id @default(uuid(7)) @db.Uuid
+  organizationId  String                 @db.Uuid
+  bookingId       String                 @db.Uuid
+  /// The accepted version's line number (QUOTATION) or the next free number (MANUAL); unique per booking.
+  lineNo          Int
+  source          BookingServiceSource
+  category        BookingServiceCategory
+  description     String
+  quantity        Int
+  status          BookingServiceStatus   @default(PENDING)
+  /// The latest supplier confirmation reference; kept after a later cancellation.
+  confirmationRef String?
+  supplierId      String?                @db.Uuid
+  serviceStart    DateTime?              @db.Date
+  serviceEnd      DateTime?              @db.Date
+  notes           String?
+  /// Optimistic concurrency (409 VERSION_CONFLICT); bumped by every change.
+  version         Int                    @default(1)
+  createdAt       DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime               @updatedAt @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  booking      Booking               @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  supplier     Supplier?             @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  events       BookingServiceEvent[]
+
+  @@unique([id, organizationId])
+  @@unique([bookingId, lineNo])
+  @@index([organizationId, bookingId])
+  @@index([organizationId, supplierId])
+}
+
+/// BOOK-002: append-only history of a booking service (creation and every status move).
+model BookingServiceEvent {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  organizationId  String                @db.Uuid
+  serviceId       String                @db.Uuid
+  fromStatus      BookingServiceStatus?
+  toStatus        BookingServiceStatus
+  confirmationRef String?
+  reason          String?
+  actorId         String                @db.Uuid
+  at              DateTime              @default(now()) @db.Timestamptz(3)
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  service      BookingService @relation(fields: [serviceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  actor        Employee       @relation("BookingServiceEventActor", fields: [actorId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, serviceId, at])
 }
 
 // ---------------------------------------------------------------------------

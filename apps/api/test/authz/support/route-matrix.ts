@@ -72,6 +72,8 @@ export interface SampleRefs {
   vendor: string;
   /** A room category of the caller's organisation's sample hotel (rate sample requests). */
   hotelRoom: string;
+  /** A supplier service of the sample booking (`:serviceId` in the BOOK-002 routes). */
+  bookingService: string;
 }
 
 /**
@@ -880,6 +882,26 @@ export const ROUTES: readonly RouteSpec[] = [
     body: () => ({ expectedVersion: 99, to: "CONFIRMED" }),
   }),
 
+  // ---- BOOK-002-BE: supplier confirmations (D-090). The sample booking's services; the privileged PATCH and
+  // status calls use a version that never matches (409), so the sample service never changes. A privileged
+  // POST adds a manual service to the sample booking.
+  route("GET", "/bookings/:id/services", P("operations.view"), { idKind: "booking" }),
+  route("POST", "/bookings/:id/services", P("operations.create"), {
+    idKind: "booking",
+    okStatus: 201,
+    body: () => ({ category: "OTHER", description: "Matrix service", quantity: 1 }),
+  }),
+  route("PATCH", "/bookings/:id/services/:serviceId", P("operations.edit"), {
+    idKind: "booking",
+    okStatus: 409,
+    body: () => ({ expectedVersion: 99, notes: "Matrix note" }),
+  }),
+  route("POST", "/bookings/:id/services/:serviceId/status", P("operations.edit"), {
+    idKind: "booking",
+    okStatus: 409,
+    body: () => ({ expectedVersion: 99, status: "REQUESTED" }),
+  }),
+
   // ---- FIN-001-BE: customer payments (D-079). Every route also needs sensitive.customer_payments (the owner
   // holds it implicitly, as every sensitive key). The sample payment is RECEIVED.
   route("GET", "/bookings/:id/payments", P("finance.view"), { idKind: "booking" }),
@@ -1068,7 +1090,10 @@ export function urlFor(r: RouteSpec, refs: SampleRefs, id?: string): string {
   const path =
     id === undefined
       ? r.path
-      : r.path.replace(":id", encodeURIComponent(id)).replace(":versionNo", "1");
+      : r.path
+          .replace(":id", encodeURIComponent(id))
+          .replace(":serviceId", encodeURIComponent(refs.bookingService))
+          .replace(":versionNo", "1");
   return `/api/v1${path}${r.query ? r.query(refs) : ""}`;
 }
 
