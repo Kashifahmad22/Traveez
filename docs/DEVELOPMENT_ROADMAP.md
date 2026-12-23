@@ -220,7 +220,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | FIN-004-FE | Booking page "Invoice" section (issue, view, PDF, credit note), Finance › Invoices list and detail, settings: registration address | FE → O review | FIN-004-C | `apps/web/src/features/{invoices,bookings,settings}/**` | MSW tests; E2E: owner sets the address, accounts issues the draft invoice for the booking, a partial credit note, the PDF |
 
 ### FIN-005 — Accountant exports
-**Status:** in progress (branch `feature/fin-005-accountant-exports`, stacked on FIN-004 #50; D-093). Contracts 0.26.0.
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/fin-005-accountant-exports`, stacked on FIN-004 #50; D-093). Contracts 0.26.0. Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1103 passed; real-backend E2E 74 passed; M59–M63, M136–M138 killed.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
