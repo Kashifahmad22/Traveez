@@ -202,13 +202,22 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | BOOK-002-FE | "Supplier confirmations" section on the booking page: list with status, reference, supplier; request, confirm, waitlist, fail, cancel; edit supplier, dates and notes; add a service | FE → O review | BOOK-002-C | `apps/web/src/features/bookings/**` | MSW tests; E2E: ops requests and confirms a hotel service with a reference |
 
 ### FIN-008 — Supplier bills and payments
-**Status:** in progress (branch `feature/fin-008-supplier-bills`, stacked on BOOK-002 #48; D-091). Contracts 0.24.0.
+**Status:** built and verified locally, draft PR #49 awaiting owner review (branch `feature/fin-008-supplier-bills`, stacked on BOOK-002 #48; D-091). Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1034 passed; real-backend E2E 72 passed; M59–M63, M124–M131 killed.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
 | FIN-008-C | Bill and payment requests, settlement rule, views, routes, audit actions | O | — | `packages/contracts/src/{supplier-bills,admin}.ts` | Unit tests |
 | FIN-008-BE | SupplierBill, SupplierPayment, SupplierPaymentReversal (append-only), 6 routes, scoped by finance key + sensitive.supplier_payments, booking link checks, idempotency, row locks, audit, route matrix | BE → O review | FIN-008-C | `apps/api/src/supplier-bills/**`, `prisma/**`, `apps/api/test/**` | DB suites; no overpayment under concurrency; 403 without the sensitive key; foreign org 404; mutants |
 | FIN-008-FE | Finance › Supplier bills (list, filters, detail with ledger, record payment, reverse, cancel, new bill); "Record supplier bill" from a booking service | FE → O review | FIN-008-C | `apps/web/src/features/{supplier-bills,bookings}/**` | MSW tests; E2E: accounts records a bill for the hotel service, pays part with TDS, reverses a wrong payment |
+
+### FIN-004 — Draft invoices and credit notes
+**Status:** in progress (branch `feature/fin-004-draft-invoices`, stacked on FIN-008 #49; D-092). Contracts 0.25.0; `allocateAcross` added to @ghar/money.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| FIN-004-C | Invoice and credit-note requests, views, numbering, routes, audit; registration address; `allocateAcross` | O | — | `packages/contracts/src/{invoices,pricing,admin}.ts`, `packages/money` | Unit and property tests |
+| FIN-004-BE | Invoice, InvoiceLine, CreditNote, CreditNoteLine, DocumentCounter, GstRegistrationAddress; 7 routes; copy from stored quotation pricing; gapless row-locked numbers; immutability triggers; draft watermark PDFs; idempotency; audit | BE → O review | FIN-004-C | `apps/api/src/invoices/**`, `prisma/**`, `apps/api/test/**` | DB suites incl. totals equal booking total, credit split exact, balance never negative under concurrency; 403 without the sensitive key; mutants |
+| FIN-004-FE | Booking page "Invoice" section (issue, view, PDF, credit note), Finance › Invoices list and detail, settings: registration address | FE → O review | FIN-004-C | `apps/web/src/features/{invoices,bookings,settings}/**` | MSW tests; E2E: owner sets the address, accounts issues the draft invoice for the booking, a partial credit note, the PDF |
 
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.

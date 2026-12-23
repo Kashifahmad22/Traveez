@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   allocate,
+  allocateAcross,
   applyBps,
   assertInt64,
   BPS_DENOMINATOR,
@@ -372,5 +373,64 @@ describe("sum and formatting", () => {
     expect(formatMinor(1_234_567n, 0)).toBe("12,34,567");
     expect(formatMinor(1_234n, 3, "KD ")).toBe("KD 1.234");
     expect(code(() => formatMinor(1n, -1))).toBe("invalid_exponent");
+  });
+});
+
+describe("allocateAcross (FIN-004 credit notes, D-092)", () => {
+  it("splits over rows by row totals, then within each row by its parts; exact", () => {
+    // Two invoice lines: [taxable, CGST, SGST] = 24,000.00 + 600 + 600 and 10,000.00 + 900 + 900.
+    const rows = [
+      [2_400_000n, 60_000n, 60_000n],
+      [1_000_000n, 90_000n, 90_000n],
+    ];
+    const out = allocateAcross(1_000_000n, rows);
+    expect(out.flat().reduce((a, b) => a + b, 0n)).toBe(1_000_000n);
+    // Rows by totals 2,520,000 : 1,180,000 → 681,081 and 318,919 (the leftover paisa goes to the larger remainder).
+    expect(out).toEqual([
+      [648_649n, 16_216n, 16_216n],
+      [270_271n, 24_324n, 24_324n],
+    ]);
+  });
+
+  it("the whole total returns every part; zero returns zeros", () => {
+    const rows = [
+      [7n, 1n],
+      [3n, 0n],
+    ];
+    expect(allocateAcross(11n, rows)).toEqual(rows);
+    expect(allocateAcross(0n, rows)).toEqual([
+      [0n, 0n],
+      [0n, 0n],
+    ]);
+  });
+
+  it("never gives a part more than it holds when the total is within the rows' sum", () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.array(fc.bigInt({ min: 0n, max: 10_000_000n }), { minLength: 1, maxLength: 4 }),
+          {
+            minLength: 1,
+            maxLength: 6,
+          },
+        ),
+        fc.bigInt({ min: 0n, max: 1n << 40n }),
+        (rows, seed) => {
+          const all = rows.flat().reduce((a, b) => a + b, 0n);
+          fc.pre(all > 0n);
+          const total = seed % (all + 1n);
+          const out = allocateAcross(total, rows);
+          expect(out.flat().reduce((a, b) => a + b, 0n)).toBe(total);
+          out.forEach((r, i) =>
+            r.forEach((v, j) => expect(v >= 0n && v <= (rows[i]?.[j] ?? -1n)).toBe(true)),
+          );
+        },
+      ),
+    );
+  });
+
+  it("refuses a total above the rows' sum or negative parts", () => {
+    expect(code(() => allocateAcross(12n, [[11n]]))).toBe("invalid_weights");
+    expect(code(() => allocateAcross(1n, [[-1n, 2n]]))).toBe("invalid_weights");
   });
 });

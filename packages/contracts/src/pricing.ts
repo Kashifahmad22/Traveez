@@ -335,6 +335,14 @@ export const createGstRegistrationRequestSchema = z
         message: "GSTIN is required unless unregistered",
       });
   });
+/** A registration's place of business, printed on invoices (FIN-004, D-092). Entered by the owner, never inferred. */
+export const postalAddressSchema = z.strictObject({
+  line1: z.string().trim().min(1).max(120),
+  line2: z.string().trim().min(1).max(120).nullable(),
+  city: z.string().trim().min(1).max(60),
+  pincode: z.string().regex(/^[1-9][0-9]{5}$/, { error: "PIN code is 6 digits" }),
+});
+export type PostalAddress = z.infer<typeof postalAddressSchema>;
 export const gstRegistrationSchema = z.strictObject({
   id: idSchema,
   gstin: gstinSchema.nullable(),
@@ -344,6 +352,8 @@ export const gstRegistrationSchema = z.strictObject({
   effectiveTo: calendarDateSchema.nullable(),
   isDefault: z.boolean(),
   createdAt: instantSchema,
+  /** Latest address set for this registration (append-only history); null until the owner enters it. */
+  address: postalAddressSchema.nullable(),
 });
 export type GstRegistration = z.infer<typeof gstRegistrationSchema>;
 /** Ends an open-ended registration on `effectiveTo` (inclusive). Allowed once. */

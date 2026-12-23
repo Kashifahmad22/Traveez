@@ -300,6 +300,11 @@ Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
 
 Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
 
+## FIN-004 draft invoices and credit notes (contracts 0.25.0, D-092)
+Source of truth: `packages/contracts/src/invoices.ts` (`INVOICE_ROUTES`, 7 routes).
+- `GET /invoices`, `GET /invoices/:id`, `GET /invoices/:id/pdf`, `GET /credit-notes/:id/pdf` (`finance.view`); `POST /bookings/:id/invoices` (`finance.create`, idempotent); `POST /invoices/:id/credit-notes` (`finance.approve`, FULL or PARTIAL, idempotent). All also need `sensitive.customer_payments`. `PUT /gst-registrations/:id/address` (`gst.edit`); `gstRegistrationSchema` gains `address`.
+- Drafts only while the production gate is off (`DINV/…`, `DCN/…`, watermark). Copies stored quotation pricing; credit-note split by `allocateAcross`. 422 codes in `INVOICE_BUSINESS_RULE_CODES`. Audit `INVOICE_ISSUED`, `CREDIT_NOTE_ISSUED`, `GST_REGISTRATION_ADDRESS_SET`.
+
 ## FIN-008 supplier bills and payments (contracts 0.24.0, D-091)
 Source of truth: `packages/contracts/src/supplier-bills.ts` (`SUPPLIER_BILL_ROUTES`, 6 routes). Replaces the earlier sketch (`GET/POST /supplier-bills`, `POST /supplier-bills/{id}/payments`, `POST /supplier-payments/{id}/reverse`).
 - `GET /supplier-bills` (filters supplier, booking, status, overdue), `GET /supplier-bills/:id` (`finance.view`); `POST /supplier-bills` (`finance.create`); `POST /supplier-bills/:id/cancel` (`finance.edit`, reason, nothing settled); `POST /supplier-bills/:id/payments` (`finance.create`, idempotent); `POST /supplier-payments/:id/reverse` (`finance.approve`, reason, once). Every route also needs `sensitive.supplier_payments`.
