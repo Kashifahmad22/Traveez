@@ -300,6 +300,11 @@ Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
 
 Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
 
+## BOOK-002 supplier confirmations (contracts 0.23.0, D-090)
+Source of truth: `packages/contracts/src/booking-services.ts` (`BOOKING_SERVICE_ROUTES`, 4 routes). Replaces the earlier sketch `GET/PATCH /bookings/{id}/services/{sid}`.
+- `GET /bookings/:id/services` (`operations.view`): services in line order with history, `allowedTransitions`, `canEdit`, a status `summary` and `canAdd`. `POST /bookings/:id/services` (`operations.create`) adds a manual service. `PATCH /bookings/:id/services/:serviceId` (`operations.edit`) sets supplier, service dates and notes. `POST …/:serviceId/status` (`operations.edit`) moves the status (CONFIRMED needs `confirmationRef`; FAILED and CANCELLED need `reason`).
+- The booking must be visible under `bookings.view`; otherwise 404. 422 `booking_closed`, `invalid_transition`, `service_cancelled`, `supplier_not_available`, `supplier_category_mismatch`; 409 on a stale `expectedVersion`. Audit `BOOKING_SERVICE_*`. No cost, rate, price, tax, payment or supplier contact field.
+
 ## ENG-3 itinerary templates (contracts 0.22.0, D-089)
 Source of truth: `packages/contracts/src/itinerary-templates.ts` (`ITINERARY_TEMPLATE_ROUTES`, 7 routes).
 - `GET /itinerary-templates?q&includeArchived&page`, `GET /itinerary-templates/:id` (`itineraries.view`, organisation-wide); `POST /itinerary-templates` from `sourceItineraryId` (`itineraries.create`, the option must be visible to the caller and not archived: 422 `record_archived`); `PATCH`, `PUT /:id/days` (`itineraries.edit`); `POST /:id/archive|restore` (`itineraries.delete`). Changing a template needs its creator or the key at scope all (403). `allowedActions` lists edit / archive / restore.

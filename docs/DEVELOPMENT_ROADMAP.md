@@ -190,6 +190,17 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | ENG-3-BE | ItineraryTemplate model + migration, 7 routes, create from an option, start an option from a template, creator-or-scope-all edit rule, audit, route matrix | BE → O review | ENG-3-C | `apps/api/src/itinerary-templates/**`, `apps/api/src/itineraries/**`, `prisma/**`, `apps/api/test/**` | DB suites; cost-free key scan; foreign org 404; mutants |
 | ENG-3-FE | Templates page (list, search, detail, edit header and days, archive/restore), "Save as template" on an option, "Start from template" when adding an option | FE → O review | ENG-3-C | `apps/web/src/features/itineraries/**` | MSW tests; E2E: save an option as a template, start a new option from it |
 
+## Phase 5 — Booking operations (detailed 23 Dec 2026)
+
+### BOOK-002 — Supplier confirmations
+**Status:** in progress (branch `feature/book-002-service-confirmations`, stacked on ENG-3 #47; D-090). Contracts 0.23.0.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| BOOK-002-C | Service lifecycle, generation rule, requests, views, routes, audit actions | O | — | `packages/contracts/src/{booking-services,admin}.ts` | Unit tests |
+| BOOK-002-BE | BookingService + history tables, migration with backfill, generation at conversion, 4 routes, supplier family and visibility checks, audit, route matrix | BE → O review | BOOK-002-C | `apps/api/src/bookings/**`, `prisma/**`, `apps/api/test/**` | DB suites; forbidden-key scan; foreign org and out-of-scope 404; mutants |
+| BOOK-002-FE | "Supplier confirmations" section on the booking page: list with status, reference, supplier; request, confirm, waitlist, fail, cancel; edit supplier, dates and notes; add a service | FE → O review | BOOK-002-C | `apps/web/src/features/bookings/**` | MSW tests; E2E: ops requests and confirms a hotel service with a reference |
+
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.
 - **Small prompts:** each delegation names the task ID, the files in scope, the doc sections to read and the test command. Never ask an agent to "review the whole app".
