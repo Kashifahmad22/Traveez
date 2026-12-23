@@ -15,7 +15,7 @@
  * tax invoice" (credit notes: "Draft credit note — not a tax document") and a watermark with the same words
  * on every PDF page. `estimate` repeats the quotation's flag (rules not yet CA-approved).
  *
- * An invoice is issued by hand (finance) for a CONFIRMED or COMPLETED booking (else 422
+ * An invoice is issued by hand (finance) for a CONFIRMED, IN_PROGRESS or COMPLETED booking (else 422
  * `booking_not_confirmed`); one per booking until it is fully credited (else 422 `invoice_exists`). It copies
  * the accepted quotation version's stored customer pricing exactly: lines, tax lines, totals, supply model,
  * place of supply. Nothing is re-priced, so the invoice total equals the booking total; a version without
