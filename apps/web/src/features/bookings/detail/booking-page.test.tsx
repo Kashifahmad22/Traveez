@@ -10,6 +10,16 @@ import { registerMswLifecycle, server } from "@/test/msw/server";
 import { ALL_QUOTATION_KEYS } from "@/features/quotations/quotation-test-helpers";
 import { renderApp } from "@/test/render-app";
 import {
+  FINANCE_PERMISSIONS,
+  PAYMENT_SENSITIVE,
+  PAYMENTS_LIST_URL,
+  serveLedger,
+  serveStaff,
+} from "@/features/payments/payment-test-helpers";
+import { bookingPayments, cancelledBookingPayments } from "@/test/payment-fixtures";
+import { bookingSchedule } from "@/test/schedule-fixtures";
+import { serveSchedule, SCHEDULE_URL } from "@/features/schedules/schedule-test-helpers";
+import {
   BOOKING_STATUS_URL,
   BOOKING_PATH,
   BOOKING_URL,
@@ -304,5 +314,84 @@ describe("booking page: access", () => {
     await openBooking();
     expect(screen.queryByRole("link", { name: "Meera Iyer" })).not.toBeInTheDocument();
     expect(screen.getByText("Meera Iyer")).toBeInTheDocument();
+  });
+});
+
+describe("booking page: payment status badges (AC-15, D-095)", () => {
+  it("shows the payment status next to the booking status, for a user without finance keys", async () => {
+    let ledgerRequests = 0;
+    serveUserKeys(["bookings.view"]);
+    serveBooking(bookingDetail({ paymentStatus: { status: "PARTIALLY_PAID", overdue: false } }), [
+      http.get(PAYMENTS_LIST_URL, () => {
+        ledgerRequests += 1;
+        return problem(403, "FORBIDDEN", { requiredPermission: "finance.view" });
+      }),
+    ]);
+    await openBooking();
+    expect(screen.getByRole("img", { name: "Payment status: Partially paid" })).toHaveTextContent(
+      "Partially paid",
+    );
+    expect(screen.queryByRole("img", { name: "Payment overdue" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Payments" })).not.toBeInTheDocument();
+    expect(ledgerRequests).toBe(0);
+  });
+
+  it("adds the overdue badge when an instalment is overdue", async () => {
+    serveUserKeys(["bookings.view"]);
+    serveBooking(bookingDetail({ paymentStatus: { status: "UNPAID", overdue: true } }));
+    await openBooking();
+    expect(screen.getByRole("img", { name: "Payment status: Unpaid" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Payment overdue" })).toHaveTextContent("Overdue");
+  });
+});
+
+describe("booking page: payments refresh after a status move", () => {
+  it("re-reads payments and schedule after cancelling, with no reload", async () => {
+    const user = userEvent.setup();
+    let cancelled = false;
+    let ledgerReads = 0;
+    let scheduleReads = 0;
+    serveStaff(FINANCE_PERMISSIONS, PAYMENT_SENSITIVE);
+    serveBooking(bookingDetail({ canEdit: false, allowedTransitions: ["CANCELLED"] }), [
+      http.post(BOOKING_STATUS_URL(BOOKING_ONE), () => {
+        cancelled = true;
+        return HttpResponse.json(
+          bookingDetail({ version: 2, status: "CANCELLED", allowedTransitions: [] }),
+        );
+      }),
+    ]);
+    serveLedger(bookingPayments(), [
+      http.get(PAYMENTS_LIST_URL, () => {
+        ledgerReads += 1;
+        return HttpResponse.json(cancelled ? cancelledBookingPayments() : bookingPayments());
+      }),
+    ]);
+    serveSchedule(bookingSchedule(), [
+      http.get(SCHEDULE_URL, () => {
+        scheduleReads += 1;
+        return HttpResponse.json(
+          bookingSchedule({ bookingStatus: cancelled ? "CANCELLED" : "CONFIRMED", canEdit: false }),
+        );
+      }),
+    ]);
+    await openBooking();
+    await screen.findByRole("heading", { level: 2, name: "Payments" });
+    await screen.findByRole("button", { name: "Record payment" });
+    const readsBefore = ledgerReads;
+    const scheduleBefore = scheduleReads;
+
+    await user.click(within(region("Status")).getByRole("button", { name: "Cancel booking" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Reason for cancelling"), "Client postponed");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel booking" }));
+
+    expect(await screen.findByText("Booking cancelled — no balance due.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record payment" })).not.toBeInTheDocument();
+    expect(ledgerReads).toBeGreaterThan(readsBefore);
+    expect(scheduleReads).toBeGreaterThan(scheduleBefore);
+    const schedule = screen
+      .getByRole("heading", { name: "Instalment schedule" })
+      .closest("section") as HTMLElement;
+    expect(await within(schedule).findAllByText("Not due (cancelled)")).toHaveLength(3);
   });
 });

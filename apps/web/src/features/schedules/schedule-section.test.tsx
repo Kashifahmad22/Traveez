@@ -171,3 +171,25 @@ describe("instalment schedule section: the current revision", () => {
     expect(within(table).queryByText("Balance")).not.toBeInTheDocument();
   });
 });
+
+describe("instalment schedule: cancelled booking labels (BOOK-003)", () => {
+  it("reads Not due (cancelled) in every instalment status cell, not the instalment state", async () => {
+    await openScheduleBooking(bookingSchedule({ bookingStatus: "CANCELLED", canEdit: false }));
+    const table = await within(scheduleSection()).findByRole("table");
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(within(row).getByText("Not due (cancelled)")).toBeInTheDocument();
+      expect(within(row).queryByText("Unpaid")).not.toBeInTheDocument();
+      expect(within(row).queryByText("Partially paid")).not.toBeInTheDocument();
+      expect(within(row).queryByText("Paid")).not.toBeInTheDocument();
+    }
+  });
+
+  it("keeps the instalment state labels on a confirmed booking", async () => {
+    await openScheduleBooking(bookingSchedule({ canEdit: false }));
+    const table = await within(scheduleSection()).findByRole("table");
+    expect(within(table).queryByText("Not due (cancelled)")).not.toBeInTheDocument();
+    expect(within(table).getByText("Partially paid")).toBeInTheDocument();
+  });
+});

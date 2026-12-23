@@ -2,13 +2,24 @@ import type { CurrentSchedule } from "@ghar/contracts";
 import { Badge } from "@/components/ui/badge";
 import { formatCalendarDate } from "@/lib/format-date";
 import { formatPaiseInr } from "@/features/quotations/money";
-import { INSTALMENT_STATE_LABELS, INSTALMENT_STATE_TONES } from "./labels";
+import {
+  CANCELLED_INSTALMENT_LABEL,
+  INSTALMENT_STATE_LABELS,
+  INSTALMENT_STATE_TONES,
+} from "./labels";
 
 /**
  * The current revision's instalments with the coverage the server derived. Every figure is shown as sent; the
  * table adds no total (the booking total is shown above it, from the server).
  */
-export function ScheduleTable({ current }: { current: CurrentSchedule }) {
+export function ScheduleTable({
+  current,
+  cancelled = false,
+}: {
+  current: CurrentSchedule;
+  /** A CANCELLED booking: the status cell reads "Not due (cancelled)" instead of the instalment state. */
+  cancelled?: boolean;
+}) {
   return (
     <div className="overflow-x-auto rounded-md border border-border">
       <table className="w-full min-w-[40rem] text-left text-sm">
@@ -59,9 +70,13 @@ export function ScheduleTable({ current }: { current: CurrentSchedule }) {
               </td>
               <td className="px-3 py-2">
                 <div className="flex flex-wrap gap-1">
-                  <Badge tone={INSTALMENT_STATE_TONES[instalment.state]}>
-                    {INSTALMENT_STATE_LABELS[instalment.state]}
-                  </Badge>
+                  {cancelled ? (
+                    <Badge tone="neutral">{CANCELLED_INSTALMENT_LABEL}</Badge>
+                  ) : (
+                    <Badge tone={INSTALMENT_STATE_TONES[instalment.state]}>
+                      {INSTALMENT_STATE_LABELS[instalment.state]}
+                    </Badge>
+                  )}
                   {instalment.isOverdue ? <Badge tone="danger">Overdue</Badge> : null}
                 </div>
               </td>

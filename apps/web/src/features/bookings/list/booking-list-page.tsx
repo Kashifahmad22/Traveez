@@ -11,6 +11,7 @@ import { parsePage, patchParams, pickEnum } from "@/features/catalog/shared/list
 import { formatPaiseInr } from "@/features/quotations/money";
 import { formatCalendarDate, formatDateTime } from "@/lib/format-date";
 import { bookingsApi } from "../api/bookings-api";
+import { PaymentStatusBadges } from "../payment-status-badges";
 import { BOOKING_STATUS_LABELS, BOOKING_STATUS_TONES } from "../labels";
 import { bookingPath } from "../paths";
 import { bookingKeys } from "../query-keys";
@@ -113,6 +114,9 @@ function BookingTable({ rows }: { rows: BookingSummary[] }) {
               Status
             </th>
             <th scope="col" className="px-3 py-2">
+              Payment
+            </th>
+            <th scope="col" className="px-3 py-2">
               Created
             </th>
           </tr>
@@ -143,6 +147,11 @@ function BookingTable({ rows }: { rows: BookingSummary[] }) {
                 <Badge tone={BOOKING_STATUS_TONES[row.status]}>
                   {BOOKING_STATUS_LABELS[row.status]}
                 </Badge>
+              </td>
+              <td className="px-3 py-2">
+                <div className="flex flex-wrap gap-1">
+                  <PaymentStatusBadges paymentStatus={row.paymentStatus} />
+                </div>
               </td>
               <td className="px-3 py-2">{formatDateTime(row.createdAt)}</td>
             </tr>
