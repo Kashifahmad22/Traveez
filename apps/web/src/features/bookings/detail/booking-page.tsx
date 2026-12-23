@@ -6,6 +6,8 @@ import { LoadingState } from "@/components/states/loading-state";
 import { Badge } from "@/components/ui/badge";
 import { useAuthenticatedUser } from "@/features/auth/use-auth";
 import { enquiryPath } from "@/features/itineraries/paths";
+import { InvoiceSection } from "@/features/invoices/booking/invoice-section";
+import { canSeeInvoices } from "@/features/invoices/permissions";
 import { canSeePayments } from "@/features/payments/permissions";
 import { PaymentsSection } from "@/features/payments/payments-section";
 import { canSeeSchedules } from "@/features/schedules/permissions";
@@ -143,6 +145,9 @@ function BookingView({ booking }: { booking: BookingDetail }) {
       ) : null}
 
       {canSeePayments(user) ? <PaymentsSection bookingId={booking.id} /> : null}
+      {canSeeInvoices(user) ? (
+        <InvoiceSection bookingId={booking.id} bookingNumber={booking.number} />
+      ) : null}
       {canSeeSchedules(user) ? <InstalmentScheduleSection bookingId={booking.id} /> : null}
 
       <section aria-labelledby="accepted-heading" className="space-y-4">

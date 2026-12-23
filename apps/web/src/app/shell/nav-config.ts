@@ -163,6 +163,14 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         },
       },
       {
+        to: "/finance/invoices",
+        label: "Invoices",
+        requires: {
+          key: permissionKey("finance", "view"),
+          sensitive: "sensitive.customer_payments",
+        },
+      },
+      {
         to: "/finance/reports",
         label: "Reports",
         requires: {
