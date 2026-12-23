@@ -229,7 +229,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | FIN-005-FE | Finance › Exports: date range, a download per register by keys | FE → O review | FIN-005-C | `apps/web/src/features/finance-exports/**` | MSW tests; E2E: accounts downloads the sales and purchase registers containing the draft invoice and the supplier bill |
 
 ### FIN-006 — Cancellation settlement
-**Status:** in progress (branch `feature/fin-006-cancellation-settlement`, stacked on FIN-005 #51; D-094). Contracts 0.27.0.
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/fin-006-cancellation-settlement`, stacked on FIN-005 #51; D-094). Contracts 0.27.0. Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1127 passed (T12 and T13 in `fin6-cancellation.db.spec.ts`); real-backend E2E 75 passed; M59–M63, M139–M141 killed. Known, pre-existing: the canceller's own payments section shows the old balance until reload (refetch missing on status change).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
