@@ -5,13 +5,16 @@
  * - RFC 4180 quoting: a cell with a comma, quote, CR or LF is quoted and inner quotes are doubled.
  * - Formula injection guard (OWASP "CSV injection"): a text cell starting with = + - @ TAB or CR gets a
  *   leading apostrophe, so a spreadsheet shows it as text instead of running it. E.164 phones ("+91…")
- *   are therefore written as "'+91…".
+ *   are therefore written as "'+91…". A plain decimal ("-1000.00") is left as it is: negative register
+ *   amounts must stay numbers, and a bare number cannot run anything (FIN-005, D-093).
  * - Arrays are joined with "; ". null / undefined are empty cells.
  * - Money is formatted from integer paise with bigint arithmetic only (paiseToRupeesText).
  */
 
 export const CSV_BOM = "﻿";
 const FORMULA_START = /^[=+\-@\t\r]/;
+/** A plain decimal such as "-1000.00" is a number to a spreadsheet, not a formula (FIN-005, D-093). */
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 const NEEDS_QUOTES = /[",\r\n]/;
 
 export type CsvValue = string | number | boolean | null | undefined | readonly string[];
@@ -21,7 +24,7 @@ export function csvCell(value: CsvValue): string {
   let s: string;
   if (Array.isArray(value)) s = value.join("; ");
   else s = String(value as string | number | boolean);
-  if (FORMULA_START.test(s)) s = `'${s}`;
+  if (FORMULA_START.test(s) && !PLAIN_NUMBER.test(s)) s = `'${s}`;
   return NEEDS_QUOTES.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
@@ -42,4 +45,14 @@ export function paiseToRupeesText(paise: bigint): string {
   const sign = paise < 0n ? "-" : "";
   const abs = paise < 0n ? -paise : paise;
   return `${sign}${(abs / 100n).toString()}.${(abs % 100n).toString().padStart(2, "0")}`;
+}
+
+/** Integer minor units as a decimal with the currency's exponent ("1.234" for 3); bigint only (FIN-005). */
+export function minorToDecimalText(minor: bigint, exponent: number): string {
+  if (!Number.isInteger(exponent) || exponent < 0 || exponent > 4) throw new Error("Bad exponent");
+  if (exponent === 0) return minor.toString();
+  const sign = minor < 0n ? "-" : "";
+  const abs = minor < 0n ? -minor : minor;
+  const unit = 10n ** BigInt(exponent);
+  return `${sign}${(abs / unit).toString()}.${(abs % unit).toString().padStart(exponent, "0")}`;
 }

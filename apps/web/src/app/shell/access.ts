@@ -9,7 +9,11 @@ import { type NavGate, type NavGroup, NAV_GROUPS } from "./nav-config";
 export function canSee(user: CurrentUser, gate: NavGate): boolean {
   if (gate.ownerOnly) return user.isOwner;
   if (!hasPermission(user, gate.key)) return false;
-  return gate.sensitive === undefined || hasSensitive(user, gate.sensitive);
+  if (gate.sensitive !== undefined && !hasSensitive(user, gate.sensitive)) return false;
+  if (gate.anySensitive !== undefined) {
+    return gate.anySensitive.some((key) => hasSensitive(user, key));
+  }
+  return true;
 }
 
 /** Sidebar groups the user can open. Groups with no visible item are dropped. */

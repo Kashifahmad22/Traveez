@@ -50,6 +50,8 @@ import { timeStep } from "./support/totp";
  *  7c (FIN-004) the owner enters the GST registration's address; accounts issues
  *    the draft invoice (DINV series, draft banner, total = booking total), a part credit note, and the PDF
  *    is a PDF; sales gets 403 from invoices
+ *  7d (FIN-005) accounts downloads the sales register (the draft invoice, marked draft, and the credit note as
+ *    a negative row) and the purchase register (the hotel supplier's bill); sales gets 403
  *  8 (FIN-003) the overdue advance raised a payment reminder: sales (the booking owner) lacks followups.view, so
  *    it went to the organisation owner, who sees it under Today, created by the system, with the booking link
  *    and no amount; it can't be edited; the owner changes the reminder timing on the settings page; accounts
@@ -245,6 +247,8 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
       { module: "finance", action: "create", scope: "all" },
       { module: "finance", action: "edit", scope: "all" },
       { module: "finance", action: "approve", scope: "all" },
+      // FIN-005: accountant exports.
+      { module: "finance", action: "export", scope: "all" },
       // BOOK-002 / FIN-008: sees supplier confirmations and records supplier bills.
       { module: "operations", action: "view", scope: "all" },
     ],
@@ -1041,6 +1045,57 @@ test("7c. accounts issues the draft invoice and a part credit note after the own
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
 
   expect((await api(sales.page as Page, "GET", "/invoices")).status()).toBe(403);
+});
+
+test("7d. accounts downloads the sales and purchase registers", async () => {
+  const page = accounts.page as Page;
+  await page.goto("/finance/exports");
+  await expect(page.getByRole("heading", { level: 1, name: "Accountant exports" })).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("Draft invoices are included");
+
+  const fetchCsv = async (button: string, notice: string) => {
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: button }).click(),
+    ]);
+    await expect(page.getByRole("status").filter({ hasText: notice })).toBeVisible();
+    const path = await download.path();
+    const { readFile } = await import("node:fs/promises");
+    return { name: download.suggestedFilename(), text: await readFile(path, "utf8") };
+  };
+
+  const salesCsv = await fetchCsv("Download sales register CSV", "Sales register downloaded.");
+  expect(salesCsv.name).toMatch(/^sales-register-\d{4}-04-01-to-\d{4}-\d{2}-\d{2}\.csv$/);
+  const salesRows = salesCsv.text
+    .replace(/^\uFEFF/, "")
+    .trimEnd()
+    .split("\r\n");
+  expect(salesRows[0]).toBe(
+    "documentType,number,date,draft,originalInvoice,booking,customer,customerGstin,customerState,placeOfSupply,taxable,cgst,sgst,igst,total",
+  );
+  const invoiceRow = salesRows.find((r) => /,DINV\/\d{4}-\d{2}\/0001,/.test(r));
+  const noteRow = salesRows.find((r) => /,DCN\/\d{4}-\d{2}\/0001,/.test(r));
+  expect(invoiceRow, salesCsv.text).toContain(",true,");
+  expect(noteRow, salesCsv.text).toMatch(/DINV\/\d{4}-\d{2}\/0001/);
+  expect(noteRow?.endsWith(",-1000.00")).toBe(true);
+
+  const purchases = await fetchCsv(
+    "Download purchase register CSV",
+    "Purchase register downloaded.",
+  );
+  const billRow = purchases.text.split("\r\n").find((r) => r.includes(BILL_NO));
+  expect(billRow, purchases.text).toContain(SUPPLIER_NAME);
+  expect(billRow).toContain(",INR,25200.00,1200.00,true,PARTIALLY_PAID,10200.00,15000.00,");
+
+  expect(
+    (
+      await api(
+        sales.page as Page,
+        "GET",
+        "/finance/exports/sales-register?from=2026-04-01&to=2026-12-31",
+      )
+    ).status(),
+  ).toBe(403);
 });
 
 test("8. the overdue advance raises a payment reminder for the owner, which closes once it is paid", async () => {

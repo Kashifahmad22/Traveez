@@ -1015,6 +1015,22 @@ export const ROUTES: readonly RouteSpec[] = [
     body: () => ({ reason }),
   }),
 
+  // ---- FIN-005-BE: accountant exports (D-093). Every route carries finance.export and the register's sensitive key
+  // (sales and receipts: sensitive.customer_payments; purchases and supplier payments: sensitive.supplier_payments).
+  // The sample range is a past month; the owner reads it (an empty CSV on the sample organisation).
+  route("GET", "/finance/exports/sales-register", P("finance.export"), {
+    query: () => "?from=2026-06-01&to=2026-06-30",
+  }),
+  route("GET", "/finance/exports/receipts-register", P("finance.export"), {
+    query: () => "?from=2026-06-01&to=2026-06-30",
+  }),
+  route("GET", "/finance/exports/purchase-register", P("finance.export"), {
+    query: () => "?from=2026-06-01&to=2026-06-30",
+  }),
+  route("GET", "/finance/exports/supplier-payments-register", P("finance.export"), {
+    query: () => "?from=2026-06-01&to=2026-06-30",
+  }),
+
   // ---- FIN-003-BE: payment reminder settings (D-082). The sample PUT names a version that never matches
   // (409 VERSION_CONFLICT), so the sample organisation's settings never change.
   route("GET", "/settings/payment-reminders", P("settings.view")),

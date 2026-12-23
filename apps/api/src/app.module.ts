@@ -10,6 +10,7 @@ import { AccessReviewModule } from "./access-review/access-review.module";
 import { AssignmentsModule } from "./assignments/assignments.module";
 import { BookingServicesModule } from "./booking-services/booking-services.module";
 import { BookingsModule } from "./bookings/bookings.module";
+import { FinanceExportsModule } from "./finance-exports/finance-exports.module";
 import { InvoicesModule } from "./invoices/invoices.module";
 import { PaymentsModule } from "./payments/payments.module";
 import { SupplierBillsModule } from "./supplier-bills/supplier-bills.module";
@@ -91,6 +92,7 @@ export class AppModule {
         PaymentsModule,
         InvoicesModule,
         SupplierBillsModule,
+        FinanceExportsModule,
         RemindersModule,
       ],
       providers: [

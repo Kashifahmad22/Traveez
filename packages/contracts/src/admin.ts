@@ -427,6 +427,8 @@ export const AUDIT_ACTIONS = {
   // FIN-004 (D-092): draft invoices and credit notes
   INVOICE_ISSUED: { category: "finance", module: "finance" },
   CREDIT_NOTE_ISSUED: { category: "finance", module: "finance" },
+  // FIN-005 (D-093): accountant exports
+  FINANCE_EXPORTED: { category: "finance", module: "finance" },
   PAYMENT_CONFIRMED: { category: "finance", module: "finance" },
   PAYMENT_FAILED: { category: "finance", module: "finance" },
   PAYMENT_REFUNDED: { category: "finance", module: "finance" },
