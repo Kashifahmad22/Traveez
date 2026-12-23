@@ -300,6 +300,11 @@ Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
 
 Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
 
+## FIN-008 supplier bills and payments (contracts 0.24.0, D-091)
+Source of truth: `packages/contracts/src/supplier-bills.ts` (`SUPPLIER_BILL_ROUTES`, 6 routes). Replaces the earlier sketch (`GET/POST /supplier-bills`, `POST /supplier-bills/{id}/payments`, `POST /supplier-payments/{id}/reverse`).
+- `GET /supplier-bills` (filters supplier, booking, status, overdue), `GET /supplier-bills/:id` (`finance.view`); `POST /supplier-bills` (`finance.create`); `POST /supplier-bills/:id/cancel` (`finance.edit`, reason, nothing settled); `POST /supplier-bills/:id/payments` (`finance.create`, idempotent); `POST /supplier-payments/:id/reverse` (`finance.approve`, reason, once). Every route also needs `sensitive.supplier_payments`.
+- Integer minor units as strings; settlement by `billSettlement`. 422 codes in `SUPPLIER_BILL_BUSINESS_RULE_CODES`; 409 for a reused idempotency key with another body. Audit `SUPPLIER_BILL_*`, `SUPPLIER_PAYMENT_*`.
+
 ## BOOK-002 supplier confirmations (contracts 0.23.0, D-090)
 Source of truth: `packages/contracts/src/booking-services.ts` (`BOOKING_SERVICE_ROUTES`, 4 routes). Replaces the earlier sketch `GET/PATCH /bookings/{id}/services/{sid}`.
 - `GET /bookings/:id/services` (`operations.view`): services in line order with history, `allowedTransitions`, `canEdit`, a status `summary` and `canAdd`. `POST /bookings/:id/services` (`operations.create`) adds a manual service. `PATCH /bookings/:id/services/:serviceId` (`operations.edit`) sets supplier, service dates and notes. `POST …/:serviceId/status` (`operations.edit`) moves the status (CONFIRMED needs `confirmationRef`; FAILED and CANCELLED need `reason`).

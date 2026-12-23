@@ -418,6 +418,11 @@ export const AUDIT_ACTIONS = {
   BOOKING_SERVICE_STATUS_CHANGED: { category: "customers", module: "operations" },
   // FIN-001 (D-079); entity = the payment; ids and codes only
   PAYMENT_RECORDED: { category: "finance", module: "finance" },
+  // FIN-008 (D-091): supplier bills and payments
+  SUPPLIER_BILL_CREATED: { category: "finance", module: "finance" },
+  SUPPLIER_BILL_CANCELLED: { category: "finance", module: "finance" },
+  SUPPLIER_PAYMENT_RECORDED: { category: "finance", module: "finance" },
+  SUPPLIER_PAYMENT_REVERSED: { category: "finance", module: "finance" },
   PAYMENT_CONFIRMED: { category: "finance", module: "finance" },
   PAYMENT_FAILED: { category: "finance", module: "finance" },
   PAYMENT_REFUNDED: { category: "finance", module: "finance" },

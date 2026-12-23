@@ -23,6 +23,7 @@ import { AuthRequiredException } from "../access/auth-exceptions";
 import {
   BusinessRuleException,
   DuplicateRecordException,
+  IdempotencyConflictException,
   InvalidInputException,
   PermissionDeniedException,
   TooManyRequestsException,
@@ -102,6 +103,9 @@ export class ProblemFilter implements ExceptionFilter {
       return this.build(422, "BUSINESS_RULE_VIOLATION", "Business rule violation", correlationId, {
         fieldErrors: this.nonEmpty(exception.fieldErrors),
       });
+    }
+    if (exception instanceof IdempotencyConflictException) {
+      return this.build(409, "IDEMPOTENCY_CONFLICT", "Idempotency conflict", correlationId);
     }
     if (exception instanceof VersionConflictException) {
       return this.build(409, "VERSION_CONFLICT", "Version conflict", correlationId, {

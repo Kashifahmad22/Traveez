@@ -10,4 +10,5 @@ export function isMoveTarget(status: BookingServiceStatus): status is MoveTarget
 
 /** Which dialog is open. Services are referenced by id so a reload shows their latest version. */
 export type ServiceDialog =
-  { kind: "add" } | { kind: "edit" | "confirm" | "failed" | "cancelled"; serviceId: string };
+  | { kind: "add" }
+  | { kind: "edit" | "confirm" | "failed" | "cancelled" | "bill"; serviceId: string };

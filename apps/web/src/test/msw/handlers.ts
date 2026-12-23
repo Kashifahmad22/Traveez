@@ -7,6 +7,7 @@ import { destinationDefaultHandlers } from "./destination-handlers";
 import { paymentDefaultHandlers } from "./payment-handlers";
 import { scheduleDefaultHandlers } from "./schedule-handlers";
 import { settingsDefaultHandlers } from "./settings-handlers";
+import { supplierBillDefaultHandlers } from "./supplier-bill-handlers";
 import { taskDefaultHandlers } from "./task-handlers";
 import { problem } from "./problems";
 
@@ -78,6 +79,7 @@ export function defaultHandlers() {
     ...settingsDefaultHandlers(),
     ...destinationDefaultHandlers(),
     ...bookingServiceDefaultHandlers(),
+    ...supplierBillDefaultHandlers(),
   ];
 }
 

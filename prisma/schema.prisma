@@ -197,6 +197,9 @@ model Organization {
   bookingServiceEvents     BookingServiceEvent[]
   customerPayments         CustomerPayment[]
   customerPaymentReturns   CustomerPaymentReturn[]
+  supplierBills            SupplierBill[]
+  supplierPayments         SupplierPayment[]
+  supplierPaymentReversals SupplierPaymentReversal[]
   paymentScheduleRevisions PaymentScheduleRevision[]
   paymentInstalments       PaymentInstalment[]
   paymentReminders         PaymentReminder[]
@@ -324,6 +327,7 @@ model Department {
   enquiries        Enquiry[]
   tasks            Task[]
   suppliers        Supplier[]
+  supplierBills    SupplierBill[]
   hotels           Hotel[]
   vehicles         Vehicle[]
   itineraries      Itinerary[]
@@ -358,60 +362,64 @@ model Employee {
   reports           Employee[]          @relation("Manager")
   templateApplied   PermissionTemplate? @relation(fields: [templateAppliedId, organizationId], references: [id, organizationId], onDelete: Restrict)
 
-  memberships                DepartmentMembership[]
-  permissions                EmployeePermission[]
-  sensitivePermissions       EmployeeSensitivePermission[]
-  assignments                ResourceAssignment[]          @relation("Assignee")
-  assignmentsMade            ResourceAssignment[]          @relation("Assigner")
-  customersOwned             Customer[]                    @relation("CustomerOwner")
-  customersCreated           Customer[]                    @relation("CustomerCreatedBy")
-  accessRequestsMade         CustomerAccessRequest[]       @relation("AccessRequester")
-  accessRequestsDecided      CustomerAccessRequest[]       @relation("AccessDecider")
-  activityEvents             ActivityEvent[]               @relation("ActivityActor")
-  travellersCreated          Traveller[]                   @relation("TravellerCreatedBy")
-  preferencesUpdated         CustomerPreferences[]         @relation("PreferencesUpdatedBy")
-  interactionsLogged         Interaction[]                 @relation("InteractionLoggedBy")
-  notesAuthored              Note[]                        @relation("NoteAuthor")
-  enquiriesOwned             Enquiry[]                     @relation("EnquiryOwner")
-  enquiriesCreated           Enquiry[]                     @relation("EnquiryCreatedBy")
-  suppliersOwned             Supplier[]                    @relation("SupplierOwner")
-  suppliersCreated           Supplier[]                    @relation("SupplierCreatedBy")
-  suppliersVerified          Supplier[]                    @relation("SupplierGstVerifiedBy")
-  hotelsOwned                Hotel[]                       @relation("HotelOwner")
-  hotelsCreated              Hotel[]                       @relation("HotelCreatedBy")
-  vehiclesOwned              Vehicle[]                     @relation("VehicleOwner")
-  vehiclesCreated            Vehicle[]                     @relation("VehicleCreatedBy")
-  destinationsCreated        Destination[]                 @relation("DestinationCreatedBy")
-  hotelContractsCreated      HotelContract[]               @relation("HotelContractCreatedBy")
-  hotelRatesCreated          HotelRate[]                   @relation("HotelRateCreatedBy")
-  hotelAvailabilityCreated   HotelAvailability[]           @relation("HotelAvailabilityCreatedBy")
-  transportRatesCreated      TransportRate[]               @relation("TransportRateCreatedBy")
-  vehicleAvailabilityCreated VehicleAvailability[]         @relation("VehicleAvailabilityCreatedBy")
-  itinerariesOwned           Itinerary[]                   @relation("ItineraryOwner")
-  itinerariesCreated         Itinerary[]                   @relation("ItineraryCreatedBy")
-  itineraryTemplatesCreated  ItineraryTemplate[]           @relation("ItineraryTemplateCreatedBy")
-  quotationsOwned            Quotation[]                   @relation("QuotationOwner")
-  quotationsCreated          Quotation[]                   @relation("QuotationCreatedBy")
-  quotationVersionsCreated   QuotationVersion[]            @relation("QuotationVersionCreatedBy")
-  quotationVersionsFinalized QuotationVersion[]            @relation("QuotationVersionFinalizedBy")
-  quotationVersionsDecided   QuotationVersion[]            @relation("QuotationVersionDecidedBy")
-  quotationPdfsCreated       QuotationPdf[]                @relation("QuotationPdfCreatedBy")
-  quotationSharesCreated     QuotationShare[]              @relation("QuotationShareCreatedBy")
-  quotationSharesMarked      QuotationShare[]              @relation("QuotationShareMarkedSharedBy")
-  bookingsOwned              Booking[]                     @relation("BookingOwner")
-  bookingsCreated            Booking[]                     @relation("BookingCreatedBy")
-  bookingsAcceptanceRecorded Booking[]                     @relation("BookingAcceptanceRecordedBy")
-  bookingEventsActed         BookingEvent[]                @relation("BookingEventActor")
-  bookingServiceEventsActed  BookingServiceEvent[]         @relation("BookingServiceEventActor")
-  paymentsRecorded           CustomerPayment[]             @relation("PaymentRecordedBy")
-  paymentsConfirmed          CustomerPayment[]             @relation("PaymentConfirmedBy")
-  paymentsFailed             CustomerPayment[]             @relation("PaymentFailedBy")
-  paymentSchedulesCreated    PaymentScheduleRevision[]     @relation("PaymentScheduleCreatedBy")
-  paymentReturnsRecorded     CustomerPaymentReturn[]       @relation("PaymentReturnRecordedBy")
-  tasksAssigned              Task[]                        @relation("TaskAssignee")
-  tasksCreated               Task[]                        @relation("TaskCreatedBy")
-  tasksCompleted             Task[]                        @relation("TaskCompletedBy")
-  tasksCancelled             Task[]                        @relation("TaskCancelledBy")
+  memberships                      DepartmentMembership[]
+  permissions                      EmployeePermission[]
+  sensitivePermissions             EmployeeSensitivePermission[]
+  assignments                      ResourceAssignment[]          @relation("Assignee")
+  assignmentsMade                  ResourceAssignment[]          @relation("Assigner")
+  customersOwned                   Customer[]                    @relation("CustomerOwner")
+  customersCreated                 Customer[]                    @relation("CustomerCreatedBy")
+  accessRequestsMade               CustomerAccessRequest[]       @relation("AccessRequester")
+  accessRequestsDecided            CustomerAccessRequest[]       @relation("AccessDecider")
+  activityEvents                   ActivityEvent[]               @relation("ActivityActor")
+  travellersCreated                Traveller[]                   @relation("TravellerCreatedBy")
+  preferencesUpdated               CustomerPreferences[]         @relation("PreferencesUpdatedBy")
+  interactionsLogged               Interaction[]                 @relation("InteractionLoggedBy")
+  notesAuthored                    Note[]                        @relation("NoteAuthor")
+  enquiriesOwned                   Enquiry[]                     @relation("EnquiryOwner")
+  enquiriesCreated                 Enquiry[]                     @relation("EnquiryCreatedBy")
+  suppliersOwned                   Supplier[]                    @relation("SupplierOwner")
+  suppliersCreated                 Supplier[]                    @relation("SupplierCreatedBy")
+  suppliersVerified                Supplier[]                    @relation("SupplierGstVerifiedBy")
+  hotelsOwned                      Hotel[]                       @relation("HotelOwner")
+  hotelsCreated                    Hotel[]                       @relation("HotelCreatedBy")
+  vehiclesOwned                    Vehicle[]                     @relation("VehicleOwner")
+  vehiclesCreated                  Vehicle[]                     @relation("VehicleCreatedBy")
+  destinationsCreated              Destination[]                 @relation("DestinationCreatedBy")
+  hotelContractsCreated            HotelContract[]               @relation("HotelContractCreatedBy")
+  hotelRatesCreated                HotelRate[]                   @relation("HotelRateCreatedBy")
+  hotelAvailabilityCreated         HotelAvailability[]           @relation("HotelAvailabilityCreatedBy")
+  transportRatesCreated            TransportRate[]               @relation("TransportRateCreatedBy")
+  vehicleAvailabilityCreated       VehicleAvailability[]         @relation("VehicleAvailabilityCreatedBy")
+  itinerariesOwned                 Itinerary[]                   @relation("ItineraryOwner")
+  itinerariesCreated               Itinerary[]                   @relation("ItineraryCreatedBy")
+  itineraryTemplatesCreated        ItineraryTemplate[]           @relation("ItineraryTemplateCreatedBy")
+  quotationsOwned                  Quotation[]                   @relation("QuotationOwner")
+  quotationsCreated                Quotation[]                   @relation("QuotationCreatedBy")
+  quotationVersionsCreated         QuotationVersion[]            @relation("QuotationVersionCreatedBy")
+  quotationVersionsFinalized       QuotationVersion[]            @relation("QuotationVersionFinalizedBy")
+  quotationVersionsDecided         QuotationVersion[]            @relation("QuotationVersionDecidedBy")
+  quotationPdfsCreated             QuotationPdf[]                @relation("QuotationPdfCreatedBy")
+  quotationSharesCreated           QuotationShare[]              @relation("QuotationShareCreatedBy")
+  quotationSharesMarked            QuotationShare[]              @relation("QuotationShareMarkedSharedBy")
+  bookingsOwned                    Booking[]                     @relation("BookingOwner")
+  bookingsCreated                  Booking[]                     @relation("BookingCreatedBy")
+  bookingsAcceptanceRecorded       Booking[]                     @relation("BookingAcceptanceRecordedBy")
+  bookingEventsActed               BookingEvent[]                @relation("BookingEventActor")
+  bookingServiceEventsActed        BookingServiceEvent[]         @relation("BookingServiceEventActor")
+  paymentsRecorded                 CustomerPayment[]             @relation("PaymentRecordedBy")
+  paymentsConfirmed                CustomerPayment[]             @relation("PaymentConfirmedBy")
+  paymentsFailed                   CustomerPayment[]             @relation("PaymentFailedBy")
+  paymentSchedulesCreated          PaymentScheduleRevision[]     @relation("PaymentScheduleCreatedBy")
+  paymentReturnsRecorded           CustomerPaymentReturn[]       @relation("PaymentReturnRecordedBy")
+  supplierBillsCreated             SupplierBill[]                @relation("SupplierBillCreatedBy")
+  supplierBillsCancelled           SupplierBill[]                @relation("SupplierBillCancelledBy")
+  supplierPaymentsRecorded         SupplierPayment[]             @relation("SupplierPaymentRecordedBy")
+  supplierPaymentReversalsRecorded SupplierPaymentReversal[]     @relation("SupplierPaymentReversedBy")
+  tasksAssigned                    Task[]                        @relation("TaskAssignee")
+  tasksCreated                     Task[]                        @relation("TaskCreatedBy")
+  tasksCompleted                   Task[]                        @relation("TaskCompletedBy")
+  tasksCancelled                   Task[]                        @relation("TaskCancelledBy")
 
   @@unique([id, organizationId])
   @@unique([userId, organizationId])
@@ -1309,6 +1317,7 @@ model Supplier {
   department      Department?      @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
   hotels          Hotel[]
   vehicles        Vehicle[]
+  supplierBills   SupplierBill[]
   bookingServices BookingService[]
 
   @@unique([id, organizationId])
@@ -1806,6 +1815,7 @@ model Booking {
   services                 BookingService[]
   payments                 CustomerPayment[]
   paymentReturns           CustomerPaymentReturn[]
+  supplierBills            SupplierBill[]
   paymentScheduleRevisions PaymentScheduleRevision[]
   tasks                    Task[]
   paymentReminders         PaymentReminder[]
@@ -1887,10 +1897,11 @@ model BookingService {
   createdAt       DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime               @updatedAt @db.Timestamptz(3)
 
-  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  booking      Booking               @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  supplier     Supplier?             @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
-  events       BookingServiceEvent[]
+  organization  Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  booking       Booking               @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  supplier      Supplier?             @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  events        BookingServiceEvent[]
+  supplierBills SupplierBill[]
 
   @@unique([id, organizationId])
   @@unique([bookingId, lineNo])
@@ -2564,4 +2575,106 @@ model ItineraryTemplate {
   @@unique([id, organizationId])
   @@index([organizationId, archivedAt])
   @@index([organizationId, createdById])
+}
+
+// ---------------------------------------------------------------------------
+// FIN-008-BE: supplier bills and payments (D-091). Bills are cancelled, never edited; payments and their
+// reversals are append-only. The live-bill-number partial unique index, CHECKs and triggers are in the
+// migration (Prisma does not model them).
+// ---------------------------------------------------------------------------
+
+model SupplierBill {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  organizationId     String    @db.Uuid
+  supplierId         String    @db.Uuid
+  /// The supplier's bill number as entered (trimmed).
+  billNo             String
+  /// Lower-case, spaces removed (CHECK). Unique per supplier among live bills (partial index).
+  billNoNormalised   String
+  billDate           DateTime  @db.Date
+  dueDate            DateTime? @db.Date
+  /// ISO 4217 code (CHECK: three upper-case letters).
+  currency           String    @db.Char(3)
+  /// Total in the currency's minor units, GST included, > 0 (CHECK).
+  amountMinor        BigInt
+  /// GST included in the total; INR bills only (CHECK: NULL iff the currency is not INR).
+  gstMinor           BigInt?
+  itcEligible        Boolean   @default(false)
+  bookingId          String?   @db.Uuid
+  /// A service of `bookingId` (trigger: the service belongs to the bill's booking).
+  bookingServiceId   String?   @db.Uuid
+  notes              String?
+  /// Set once by the cancellation; the cancel columns are the only ones that ever change.
+  cancelledAt        DateTime? @db.Timestamptz(3)
+  cancellationReason String?
+  cancelledById      String?   @db.Uuid
+  createdById        String    @db.Uuid
+  /// The creator's primary department at creation (scope; does not follow transfers).
+  ownerDepartmentId  String?   @db.Uuid
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplier       Supplier          @relation(fields: [supplierId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  booking        Booking?          @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  bookingService BookingService?   @relation(fields: [bookingServiceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  createdBy      Employee          @relation("SupplierBillCreatedBy", fields: [createdById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  cancelledBy    Employee?         @relation("SupplierBillCancelledBy", fields: [cancelledById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  department     Department?       @relation(fields: [ownerDepartmentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  payments       SupplierPayment[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, supplierId])
+  @@index([organizationId, bookingId])
+  @@index([organizationId, billDate])
+  @@index([organizationId, createdById])
+}
+
+/// Append-only (triggers refuse UPDATE, DELETE and TRUNCATE). A wrong payment is reversed, never edited.
+model SupplierPayment {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @db.Uuid
+  billId         String        @db.Uuid
+  /// Client-generated per submit; unique per organisation (a replay returns the same row).
+  idempotencyKey String        @db.Uuid
+  /// Paid in the bill's currency, minor units, > 0 (CHECK).
+  amountMinor    BigInt
+  /// TDS deducted (INR bills only, trigger), recorded as given; counts towards settlement. >= 0 (CHECK).
+  tdsMinor       BigInt        @default(0)
+  /// INR actually paid for a foreign-currency bill (required there, NULL for INR bills; trigger).
+  inrPaise       BigInt?
+  paidOn         DateTime      @db.Date
+  method         PaymentMethod
+  reference      String
+  notes          String?
+  /// SHA-256 of the canonical request (bill and body), compared on an idempotent replay.
+  requestHash    String        @db.Char(64)
+  recordedById   String        @db.Uuid
+  recordedAt     DateTime      @default(now()) @db.Timestamptz(3)
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  bill         SupplierBill             @relation(fields: [billId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  recordedBy   Employee                 @relation("SupplierPaymentRecordedBy", fields: [recordedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+  reversal     SupplierPaymentReversal?
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, billId, recordedAt])
+}
+
+/// Append-only: a payment is reversed once (paymentId unique), with a reason.
+model SupplierPaymentReversal {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  paymentId      String   @db.Uuid
+  reason         String
+  reversedById   String   @db.Uuid
+  reversedAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  payment      SupplierPayment @relation(fields: [paymentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  reversedBy   Employee        @relation("SupplierPaymentReversedBy", fields: [reversedById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([paymentId])
+  @@unique([paymentId, organizationId])
+  @@index([organizationId])
 }

@@ -22,7 +22,7 @@ import {
   supplierFamilyOf,
 } from "@ghar/contracts";
 import type { BOOKING_SERVICE_BUSINESS_RULE_CODES } from "@ghar/contracts";
-import { can, type Principal } from "../access/access-core";
+import { can, hasSensitive, type Principal } from "../access/access-core";
 import {
   BusinessRuleException,
   InvalidInputException,
@@ -347,8 +347,9 @@ export class BookingServicesService {
   }
 
   /**
-   * One service as the caller may see it. The supplier shows only under the view key of the service's family
-   * (record scope); otherwise `supplier` is null.
+   * One service as the caller may see it. The supplier shows under the view key of the service's family (record
+   * scope), or to a caller holding sensitive.supplier_payments (accounts bill the supplier from the booking page,
+   * FIN-008); otherwise `supplier` is null. Setting a supplier (PATCH) still needs the family view key.
    */
   private async viewOf(
     p: Principal,
@@ -358,7 +359,8 @@ export class BookingServicesService {
     const family = bookingServiceCategoryFamily(row.category);
     const supplierVisible =
       row.supplier !== null &&
-      (await this.suppliers.canAccess(p, family, familyKey(family, "view"), row.supplier));
+      (hasSensitive(p, "sensitive.supplier_payments") ||
+        (await this.suppliers.canAccess(p, family, familyKey(family, "view"), row.supplier)));
     const { allowedTransitions, canEdit } = serviceAffordances({
       canEditOps: can(p, "operations.edit"),
       bookingStatus,

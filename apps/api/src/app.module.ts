@@ -11,6 +11,7 @@ import { AssignmentsModule } from "./assignments/assignments.module";
 import { BookingServicesModule } from "./booking-services/booking-services.module";
 import { BookingsModule } from "./bookings/bookings.module";
 import { PaymentsModule } from "./payments/payments.module";
+import { SupplierBillsModule } from "./supplier-bills/supplier-bills.module";
 import { RemindersModule } from "./reminders/reminders.module";
 import { AuthModule } from "./auth/auth.module";
 import { CrmModule } from "./crm/crm.module";
@@ -87,6 +88,7 @@ export class AppModule {
         BookingsModule,
         BookingServicesModule,
         PaymentsModule,
+        SupplierBillsModule,
         RemindersModule,
       ],
       providers: [

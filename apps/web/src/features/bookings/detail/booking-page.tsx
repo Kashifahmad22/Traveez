@@ -138,7 +138,9 @@ function BookingView({ booking }: { booking: BookingDetail }) {
       <StatusPanel booking={booking} />
       <OperationalDetails booking={booking} />
 
-      {canSeeServices(user) ? <BookingServicesSection bookingId={booking.id} /> : null}
+      {canSeeServices(user) ? (
+        <BookingServicesSection bookingId={booking.id} bookingNumber={booking.number} />
+      ) : null}
 
       {canSeePayments(user) ? <PaymentsSection bookingId={booking.id} /> : null}
       {canSeeSchedules(user) ? <InstalmentScheduleSection bookingId={booking.id} /> : null}
