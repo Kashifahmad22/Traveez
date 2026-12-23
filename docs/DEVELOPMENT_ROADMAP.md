@@ -229,13 +229,23 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | FIN-005-FE | Finance › Exports: date range, a download per register by keys | FE → O review | FIN-005-C | `apps/web/src/features/finance-exports/**` | MSW tests; E2E: accounts downloads the sales and purchase registers containing the draft invoice and the supplier bill |
 
 ### FIN-006 — Cancellation settlement
-**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/fin-006-cancellation-settlement`, stacked on FIN-005 #51; D-094). Contracts 0.27.0. Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1127 passed (T12 and T13 in `fin6-cancellation.db.spec.ts`); real-backend E2E 75 passed; M59–M63, M139–M141 killed. Known, pre-existing: the canceller's own payments section shows the old balance until reload (refetch missing on status change).
+**Status:** built and verified locally, draft PR #52 awaiting owner review (branch `feature/fin-006-cancellation-settlement`, stacked on FIN-005 #51; D-094). Contracts 0.27.0. Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1127 passed (T12 and T13 in `fin6-cancellation.db.spec.ts`); real-backend E2E 75 passed; M59–M63, M139–M141 killed. Known, pre-existing: the canceller's own payments section shows the old balance until reload (refetch missing on status change).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
 | FIN-006-C | Settlement request/view, `cancellationSettlement`, rule codes, route | O | — | `packages/contracts/src/{cancellations,payments,admin}.ts` | Unit tests incl. T13 figures |
 | FIN-006-BE | Settlement revisions table, route, payments view, refund cap, REFUNDED status for cancelled bookings, audit | BE → O review | FIN-006-C | `apps/api/src/payments/**`, `prisma/**`, `apps/api/test/**` | DB suites: T13 end to end, revisions and 409, refund cap, reversal still allowed, 403/404; mutants |
 | FIN-006-FE | Cancellation settlement card and dialog on a cancelled booking's payments; refund dialog prefilled with the refund due | FE → O review | FIN-006-C | `apps/web/src/features/payments/**` | MSW tests; E2E: cancel, set the charge, refund the rest, settled |
+
+### BOOK-003 — Phase 5 acceptance (T12, T13, AC-15, AC-22)
+**Status:** in progress (branch `feature/book-003-phase5-acceptance`, stacked on FIN-006 #52; D-095). Contracts 0.28.0. Phase 5 also needs the CA's sign-off (`productionInvoicingEnabled`), which is the owner's step.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| BOOK-003-C | `paymentStatus` on booking views, `paymentLeakKeys` | O | — | `packages/contracts/src/{payment-status,bookings}.ts` | Unit tests |
+| BOOK-003-BE | Fill `paymentStatus` in every booking view (batched for lists), leak-guard tests moved to `paymentLeakKeys` | BE → O review | BOOK-003-C | `apps/api/src/bookings/**`, `apps/api/test/**` | DB suites: status and overdue per case, no other payment key for a user without the sensitive key; mutant |
+| BOOK-003-FE | Payment status badge on booking list and detail; payments refetched after a status change; a cancelled booking's instalments read "Not due (cancelled)" | FE → O review | BOOK-003-C | `apps/web/src/features/{bookings,payments,schedules}/**` | MSW tests; E2E: sales sees "Partially paid" and no amount |
+| BOOK-003-A | `phase5.authz.spec.ts`: AC-15 and AC-22 (finance exports) on real records; T12/T13 cross-referenced; register update | O | BE | `apps/api/test/authz/**`, docs | Shown to fail when the status filter or export key check is removed |
 
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.

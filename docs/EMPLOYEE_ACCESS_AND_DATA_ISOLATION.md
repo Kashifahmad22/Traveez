@@ -169,7 +169,7 @@ Fixtures: owner **O**; Sales **S1**, **S2** (same department, scope `own/assigne
 | AC-12 | Customer PDF for any quotation | Contains no cost/margin strings (text extraction check) |
 | AC-13 | S1 applies a discount above their max | Version becomes `PENDING_APPROVAL`; the response does not reveal the margin floor |
 | AC-14 | S1 approves own quotation | 403 (no `quotations.approve`); also blocked for self-approval even with the permission, if org setting `forbidSelfApproval` (422 `self_approval_forbidden`; the owner is exempt, D-088) |
-| AC-15 | S1 views booking payments without `sensitive.customer_payments` | Status only; no amounts or receipts |
+| AC-15 | S1 views booking payments without `sensitive.customer_payments` | Status only; no amounts or receipts (D-095: `paymentStatus` on booking views; the ledger answers 403) |
 | AC-16 | S1 `GET /employees/{S2}/performance` | 404 |
 | AC-17 | S1 reads S2's PRIVATE note on a shared customer | Not returned |
 | AC-18 | Delegated admin grants a permission they don't hold / edits owner | 403 |
