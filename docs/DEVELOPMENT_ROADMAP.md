@@ -211,13 +211,22 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | FIN-008-FE | Finance › Supplier bills (list, filters, detail with ledger, record payment, reverse, cancel, new bill); "Record supplier bill" from a booking service | FE → O review | FIN-008-C | `apps/web/src/features/{supplier-bills,bookings}/**` | MSW tests; E2E: accounts records a bill for the hotel service, pays part with TDS, reverses a wrong payment |
 
 ### FIN-004 — Draft invoices and credit notes
-**Status:** in progress (branch `feature/fin-004-draft-invoices`, stacked on FIN-008 #49; D-092). Contracts 0.25.0; `allocateAcross` added to @ghar/money.
+**Status:** built and verified locally, draft PR #50 awaiting owner review (branch `feature/fin-004-draft-invoices`, stacked on FIN-008 #49; D-092). Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1074 passed; real-backend E2E 73 passed; M59–M63, M132–M135 killed.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
 | FIN-004-C | Invoice and credit-note requests, views, numbering, routes, audit; registration address; `allocateAcross` | O | — | `packages/contracts/src/{invoices,pricing,admin}.ts`, `packages/money` | Unit and property tests |
 | FIN-004-BE | Invoice, InvoiceLine, CreditNote, CreditNoteLine, DocumentCounter, GstRegistrationAddress; 7 routes; copy from stored quotation pricing; gapless row-locked numbers; immutability triggers; draft watermark PDFs; idempotency; audit | BE → O review | FIN-004-C | `apps/api/src/invoices/**`, `prisma/**`, `apps/api/test/**` | DB suites incl. totals equal booking total, credit split exact, balance never negative under concurrency; 403 without the sensitive key; mutants |
 | FIN-004-FE | Booking page "Invoice" section (issue, view, PDF, credit note), Finance › Invoices list and detail, settings: registration address | FE → O review | FIN-004-C | `apps/web/src/features/{invoices,bookings,settings}/**` | MSW tests; E2E: owner sets the address, accounts issues the draft invoice for the booking, a partial credit note, the PDF |
+
+### FIN-005 — Accountant exports
+**Status:** in progress (branch `feature/fin-005-accountant-exports`, stacked on FIN-004 #50; D-093). Contracts 0.26.0.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| FIN-005-C | Registers, columns, query, sensitive keys, file name, `minorToDecimalText` | O | — | `packages/contracts/src/{finance-exports,csv,admin}.ts` | Unit tests |
+| FIN-005-BE | 4 CSV routes, scoped rows, signed reversal/credit rows, row cap, audit | BE → O review | FIN-005-C | `apps/api/src/finance-exports/**`, `apps/api/test/**` | DB suites: exact CSV rows for a seeded month; 403 without finance.export or the sensitive key (AC-22); scope; mutants |
+| FIN-005-FE | Finance › Exports: date range, a download per register by keys | FE → O review | FIN-005-C | `apps/web/src/features/finance-exports/**` | MSW tests; E2E: accounts downloads the sales and purchase registers containing the draft invoice and the supplier bill |
 
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.

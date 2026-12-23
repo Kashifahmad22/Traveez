@@ -43,3 +43,13 @@ export function paiseToRupeesText(paise: bigint): string {
   const abs = paise < 0n ? -paise : paise;
   return `${sign}${(abs / 100n).toString()}.${(abs % 100n).toString().padStart(2, "0")}`;
 }
+
+/** Integer minor units as a decimal with the currency's exponent ("1.234" for 3); bigint only (FIN-005). */
+export function minorToDecimalText(minor: bigint, exponent: number): string {
+  if (!Number.isInteger(exponent) || exponent < 0 || exponent > 4) throw new Error("Bad exponent");
+  if (exponent === 0) return minor.toString();
+  const sign = minor < 0n ? "-" : "";
+  const abs = minor < 0n ? -minor : minor;
+  const unit = 10n ** BigInt(exponent);
+  return `${sign}${(abs / unit).toString()}.${(abs % unit).toString().padStart(exponent, "0")}`;
+}
