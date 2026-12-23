@@ -9,6 +9,7 @@ import {
   type BookingAudience,
   type BookingDetail,
   type BookingHistoryEntry,
+  type BookingPaymentStatus,
   type BookingStatus,
   type BookingSummary,
   bookingOperationalAcceptedSchema,
@@ -47,6 +48,7 @@ export function acceptedOf(b: { acceptedView: Prisma.JsonValue }) {
   return quotationCustomerViewSchema.parse(b.acceptedView);
 }
 
+/** AC-15 (D-095): `paymentStatus` (status and overdue only) is in every audience's view. */
 export function summaryOf(
   b: {
     id: string;
@@ -66,6 +68,7 @@ export function summaryOf(
     acceptedView: Prisma.JsonValue;
   },
   audience: BookingAudience,
+  paymentStatus: BookingPaymentStatus,
 ): BookingSummary {
   const accepted = acceptedOf(b);
   const base = {
@@ -81,6 +84,7 @@ export function summaryOf(
     travelStart: day(b.travelStart),
     travelEnd: day(b.travelEnd),
     travellers: { adults: b.adults, children: b.children, infants: b.infants },
+    paymentStatus,
     createdAt: iso(b.createdAt),
     updatedAt: iso(b.updatedAt),
   };
@@ -104,7 +108,12 @@ export function historyOf(row: BookingRow): BookingHistoryEntry[] {
 
 export function detailOf(
   row: BookingRow,
-  ctx: { allowedTransitions: BookingStatus[]; canEdit: boolean; audience: BookingAudience },
+  ctx: {
+    allowedTransitions: BookingStatus[];
+    canEdit: boolean;
+    audience: BookingAudience;
+    paymentStatus: BookingPaymentStatus;
+  },
 ): BookingDetail {
   const rest = {
     version: row.version,
@@ -125,7 +134,7 @@ export function detailOf(
     history: historyOf(row),
   };
   const accepted = acceptedOf(row);
-  const summary = summaryOf(row, ctx.audience);
+  const summary = summaryOf(row, ctx.audience, ctx.paymentStatus);
   if (summary.audience === "COMMERCIAL") return { ...summary, ...rest, accepted };
   // Operational: the frozen view without its commercial parts (absent, not null), validated strictly.
   const operational = bookingOperationalAcceptedSchema.parse(
