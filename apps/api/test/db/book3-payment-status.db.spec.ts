@@ -230,7 +230,7 @@ describe("payment status: the four statuses and overdue", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------
-describe("payment status: COMMERCIAL and OPERATIONAL audiences, leak guard, agreement with the ledger", () => {
+describe("AC-15: payment status: COMMERCIAL and OPERATIONAL audiences, leak guard, agreement with the ledger", () => {
   const ids = (): string[] => Object.values(sc).map((s) => s.bookingId);
 
   it("a sales user (COMMERCIAL, no finance or sensitive key) sees the status in the list and the detail", async () => {
