@@ -49,6 +49,8 @@ export type IdKind =
   | "quotation"
   | "booking"
   | "payment"
+  | "invoice"
+  | "creditNote"
   | "supplierBill"
   | "supplierPayment";
 
@@ -951,6 +953,31 @@ export const ROUTES: readonly RouteSpec[] = [
     }),
   }),
   route("GET", "/finance/instalments/due", P("finance.view")),
+
+  // ---- FIN-004-BE: draft invoices and credit notes (D-092). Every route also needs sensitive.customer_payments (the
+  // owner holds it implicitly). The sample invoice has 90 paise outstanding; its booking is not confirmed, so an
+  // issue is refused (422) and a credit above the balance is refused (422): no sample record changes.
+  route("GET", "/invoices", P("finance.view")),
+  route("GET", "/invoices/:id", P("finance.view"), { idKind: "invoice" }),
+  route("GET", "/invoices/:id/pdf", P("finance.view"), { idKind: "invoice" }),
+  route("POST", "/bookings/:id/invoices", P("finance.create"), {
+    idKind: "booking",
+    okStatus: 422,
+    body: () => ({ idempotencyKey: randomUUID() }),
+  }),
+  route("POST", "/invoices/:id/credit-notes", P("finance.approve"), {
+    idKind: "invoice",
+    okStatus: 422,
+    body: () => ({ idempotencyKey: randomUUID(), kind: "PARTIAL", amountPaise: "1000", reason }),
+  }),
+  route("GET", "/credit-notes/:id/pdf", P("finance.view"), { idKind: "creditNote" }),
+  route("PUT", "/gst-registrations/:id/address", P("gst.edit"), {
+    idKind: "gstRegistration",
+    body: () => ({
+      address: { line1: "Matrix road", city: "Panaji", pincode: "403001" },
+      reason,
+    }),
+  }),
 
   // ---- FIN-008-BE: supplier bills and payments (D-091). Every route also needs sensitive.supplier_payments (the
   // owner holds it implicitly). The sample bill is INR with one unreversed payment, so its cancel is refused.

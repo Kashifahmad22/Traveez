@@ -198,6 +198,22 @@ export function allocate(total: bigint, weights: readonly bigint[]): bigint[] {
   return shares.map((share, i) => (bumped.has(i) ? share + 1n : share));
 }
 
+/**
+ * Splits `total` over rows of parts (FIN-004 credit notes, D-092): first over the rows in proportion
+ * to each row's sum, then within each row over its parts in proportion to them, both by `allocate`.
+ * Exact (the result sums to `total`) and no part exceeds what it holds. 0 ≤ total ≤ Σ all parts.
+ */
+export function allocateAcross(total: bigint, rows: readonly (readonly bigint[])[]): bigint[][] {
+  if (rows.some((r) => r.some((v) => v < 0n)))
+    throw new MoneyError("invalid_weights", "Negative part");
+  const rowSums = rows.map((r) => sum(r));
+  if (total < 0n || total > sum(rowSums))
+    throw new MoneyError("invalid_weights", "Total outside 0 and the sum of the parts");
+  // A row whose parts are all zero gets a zero share; `allocate` then returns zeros for it.
+  const shares = allocate(total, rowSums);
+  return rows.map((r) => allocate(shares.shift() as bigint, r));
+}
+
 /** Groups an integer string the Indian way: 12,34,56,789. */
 function groupIndian(digits: string): string {
   if (digits.length <= 3) return digits;

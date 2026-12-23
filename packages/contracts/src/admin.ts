@@ -318,6 +318,7 @@ export const AUDIT_ACTIONS = {
   TAX_RULE_RETIRED: { category: "tax", module: "gst" },
   GST_REGISTRATION_CREATED: { category: "tax", module: "gst" },
   GST_REGISTRATION_ENDED: { category: "tax", module: "gst" },
+  GST_REGISTRATION_ADDRESS_SET: { category: "tax", module: "gst" },
   EXCHANGE_RATE_CREATED: { category: "finance", module: "finance" },
   FINANCIAL_SETTINGS_UPDATED: { category: "finance", module: "settings" },
   CUSTOMER_CREATED: { category: "customers", module: "customers" },
@@ -423,6 +424,9 @@ export const AUDIT_ACTIONS = {
   SUPPLIER_BILL_CANCELLED: { category: "finance", module: "finance" },
   SUPPLIER_PAYMENT_RECORDED: { category: "finance", module: "finance" },
   SUPPLIER_PAYMENT_REVERSED: { category: "finance", module: "finance" },
+  // FIN-004 (D-092): draft invoices and credit notes
+  INVOICE_ISSUED: { category: "finance", module: "finance" },
+  CREDIT_NOTE_ISSUED: { category: "finance", module: "finance" },
   PAYMENT_CONFIRMED: { category: "finance", module: "finance" },
   PAYMENT_FAILED: { category: "finance", module: "finance" },
   PAYMENT_REFUNDED: { category: "finance", module: "finance" },

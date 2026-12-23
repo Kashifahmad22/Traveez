@@ -20,6 +20,7 @@ import {
   endGstRegistrationRequestSchema,
   exchangeRateListQuerySchema,
   retireTaxRuleRequestSchema,
+  setRegistrationAddressRequestSchema,
   submitTaxRuleRequestSchema,
   taxRuleListQuerySchema,
   updateFinancialSettingsRequestSchema,
@@ -174,6 +175,19 @@ export class PricingDataController {
     @Req() req: Request,
   ) {
     return this.registrations.end(a.principal, id, b, requestMeta(req));
+  }
+
+  /** Appends the registration's address (append-only history; the latest one is used on invoices). */
+  @Put("gst-registrations/:id/address")
+  @Requires("gst.edit")
+  setRegistrationAddress(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Body(ZodPipe(setRegistrationAddressRequestSchema))
+    b: z.output<typeof setRegistrationAddressRequestSchema>,
+    @Req() req: Request,
+  ) {
+    return this.registrations.setAddress(a.principal, id, b, requestMeta(req));
   }
 
   // ---- financial settings ----

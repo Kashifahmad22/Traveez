@@ -2004,6 +2004,58 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     );
   });
 
+  it("FIN-004: the GST address, credit notes and the invoice issue, one audit row each", async () => {
+    const actor = w.A.owner.userId;
+    await audited(
+      "PUT /gst-registrations/:id/address",
+      () =>
+        send(o(), "put", `/api/v1/gst-registrations/${w.A.gstRegistration}/address`, {
+          address: { line1: "Audit road", city: "Panaji", pincode: "403001" },
+          reason: "Audit address",
+        }),
+      [{ action: "GST_REGISTRATION_ADDRESS_SET", entityId: w.A.gstRegistration }],
+      actor,
+    );
+    await audited(
+      "POST /invoices/:id/credit-notes",
+      () =>
+        send(o(), "post", `/api/v1/invoices/${w.A.invoice}/credit-notes`, {
+          idempotencyKey: randomUUID(),
+          kind: "PARTIAL",
+          amountPaise: "10",
+          reason: "Audit partial note",
+        }),
+      [{ action: "CREDIT_NOTE_ISSUED" }],
+      actor,
+    );
+    await audited(
+      "POST /invoices/:id/credit-notes",
+      () =>
+        send(o(), "post", `/api/v1/invoices/${w.A.invoice}/credit-notes`, {
+          idempotencyKey: randomUUID(),
+          kind: "FULL",
+          reason: "Audit full note",
+        }),
+      [{ action: "CREDIT_NOTE_ISSUED" }],
+      actor,
+    );
+    // The sample invoice is fully credited, so its confirmed booking may take a new invoice.
+    const confirmed = await send(o(), "post", `/api/v1/bookings/${w.A.booking}/status`, {
+      expectedVersion: 1,
+      to: "CONFIRMED",
+    });
+    expect(confirmed.status).toBe(200);
+    await audited(
+      "POST /bookings/:id/invoices",
+      () =>
+        send(o(), "post", `/api/v1/bookings/${w.A.booking}/invoices`, {
+          idempotencyKey: randomUUID(),
+        }),
+      [{ action: "INVOICE_ISSUED" }],
+      actor,
+    );
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

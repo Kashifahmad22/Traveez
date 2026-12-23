@@ -6,6 +6,7 @@ import { BOOKING_FEATURE_ROUTES } from "@/features/bookings/routes";
 import { CATALOG_FEATURE_ROUTES, CATALOG_STANDALONE_ROUTES } from "@/features/catalog/routes";
 import { CUSTOMER_ROUTES, CUSTOMER_STANDALONE_ROUTES } from "@/features/customers/routes";
 import { ENQUIRY_ROUTES, ENQUIRY_STANDALONE_ROUTES } from "@/features/enquiries/routes";
+import { INVOICE_FEATURE_ROUTES } from "@/features/invoices/routes";
 import { ITINERARY_FEATURE_ROUTES } from "@/features/itineraries/routes";
 import { QUOTATION_FEATURE_ROUTES } from "@/features/quotations/routes";
 import { SCHEDULE_FEATURE_ROUTES } from "@/features/schedules/routes";
@@ -36,6 +37,7 @@ const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   ...SUPPLIER_ROUTES,
   ...CATALOG_FEATURE_ROUTES,
   ...ITINERARY_FEATURE_ROUTES,
+  ...INVOICE_FEATURE_ROUTES,
   ...QUOTATION_FEATURE_ROUTES,
   ...BOOKING_FEATURE_ROUTES,
   ...SCHEDULE_FEATURE_ROUTES,

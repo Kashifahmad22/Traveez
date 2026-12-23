@@ -4,6 +4,7 @@ import { makeUser, TEST_CSRF_TOKEN, TEST_OTPAUTH_URL, TEST_SECRET } from "../fix
 import { crmManagementDefaultHandlers } from "./crm-management-handlers";
 import { bookingServiceDefaultHandlers } from "./booking-service-handlers";
 import { destinationDefaultHandlers } from "./destination-handlers";
+import { invoiceDefaultHandlers } from "./invoice-handlers";
 import { paymentDefaultHandlers } from "./payment-handlers";
 import { scheduleDefaultHandlers } from "./schedule-handlers";
 import { settingsDefaultHandlers } from "./settings-handlers";
@@ -74,6 +75,7 @@ export function defaultHandlers() {
     ),
     ...crmManagementDefaultHandlers(),
     ...paymentDefaultHandlers(),
+    ...invoiceDefaultHandlers(),
     ...scheduleDefaultHandlers(),
     ...taskDefaultHandlers(),
     ...settingsDefaultHandlers(),
