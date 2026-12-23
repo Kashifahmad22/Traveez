@@ -113,6 +113,14 @@ async function confirm(bookingId: string): Promise<void> {
   if (r.status !== 200) throw new Error(`confirm failed ${r.status} ${JSON.stringify(r.body)}`);
 }
 
+async function start(bookingId: string): Promise<void> {
+  const r = await call(ctx.owner, "post", `${B}/${bookingId}/status`, {
+    expectedVersion: 2,
+    to: "IN_PROGRESS",
+  });
+  if (r.status !== 200) throw new Error(`start failed ${r.status} ${JSON.stringify(r.body)}`);
+}
+
 /** Binary download with the browser's cookies (the JSON helper cannot read PDFs). */
 async function download(b: Browser, url: string) {
   const cookie = [...b.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
@@ -247,6 +255,8 @@ beforeAll(async () => {
     "main",
     "prod",
     "pend",
+    "prog",
+    "cancelled",
     "fy1",
     "fy2",
     "bill",
@@ -261,6 +271,14 @@ beforeAll(async () => {
   }
   await confirm(bkOf("main").bookingId);
   await confirm(bkOf("prod").bookingId);
+  await confirm(bkOf("prog").bookingId);
+  await start(bkOf("prog").bookingId);
+  const cancelled = await call(ctx.owner, "post", `${B}/${bkOf("cancelled").bookingId}/status`, {
+    expectedVersion: 1,
+    to: "CANCELLED",
+    reason: "Customer withdrew the trip",
+  });
+  expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
   await confirm(bkOf("fy1").bookingId);
   await confirm(bkOf("fy2").bookingId);
   await confirm(bkOf("bill").bookingId);
@@ -796,6 +814,18 @@ describe("the production switch (test-only: the CA has not signed off)", () => {
     } finally {
       await setProductionSwitch(ctx.orgA, false);
     }
+  });
+});
+
+describe("booking status for invoicing", () => {
+  it("a cancelled booking is 422 booking_not_confirmed, and an IN_PROGRESS booking can be invoiced (201)", async () => {
+    const cancelledRes = await issue(acc, bkOf("cancelled").bookingId);
+    expect(cancelledRes.status).toBe(422);
+    expect(ruleOf(cancelledRes)).toBe("booking_not_confirmed");
+    const progRes = await issue(acc, bkOf("prog").bookingId);
+    expect(progRes.status, JSON.stringify(progRes.body)).toBe(201);
+    expect(progRes.body.draft).toBe(true);
+    expect(progRes.body.number).toMatch(/^DINV\/.+\/\d{4}$/);
   });
 });
 

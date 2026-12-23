@@ -311,7 +311,13 @@ export class InvoicesService {
         return { id: existing.id, created: false };
       throw new IdempotencyConflictException();
     }
-    if (lock.status !== "CONFIRMED" && lock.status !== "COMPLETED") {
+    // A booking is invoiceable once confirmed: CONFIRMED, IN_PROGRESS or COMPLETED. PENDING_CONFIRMATION and
+    // CANCELLED are refused (422 booking_not_confirmed).
+    if (
+      lock.status !== "CONFIRMED" &&
+      lock.status !== "IN_PROGRESS" &&
+      lock.status !== "COMPLETED"
+    ) {
       throw invoiceRule(
         "booking_not_confirmed",
         "Only a confirmed or completed booking is invoiced",
