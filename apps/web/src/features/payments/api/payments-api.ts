@@ -1,5 +1,6 @@
 import {
   bookingPaymentsSchema,
+  setCancellationSettlementRequestSchema,
   confirmPaymentRequestSchema,
   failPaymentRequestSchema,
   paymentReturnRequestSchema,
@@ -11,6 +12,7 @@ import {
   type Payment,
   type PaymentReturnRequest,
   type RecordPaymentRequest,
+  type SetCancellationSettlementRequest,
 } from "@ghar/contracts";
 import type { ApiClient } from "@/lib/api/client";
 import { apiClient } from "@/lib/api/instance";
@@ -58,6 +60,20 @@ export function createPaymentsApi(client: ApiClient) {
         `${one(paymentId)}/refunds`,
         paymentReturnRequestSchema.parse(body),
         paymentSchema,
+      );
+    },
+    /**
+     * POST /bookings/:id/cancellation-settlement [finance.approve]. FIN-006 (D-094): appends a revision of the
+     * cancellation charge and answers the refreshed payments view, which replaces the cached one.
+     */
+    settleCancellation(
+      bookingId: string,
+      body: SetCancellationSettlementRequest,
+    ): Promise<BookingPayments> {
+      return client.post(
+        `/bookings/${encodeURIComponent(bookingId)}/cancellation-settlement`,
+        setCancellationSettlementRequestSchema.parse(body),
+        bookingPaymentsSchema,
       );
     },
     /** GET /payments/:id/receipt [finance.view]: the receipt PDF of a RECEIVED payment, as a Blob. */
