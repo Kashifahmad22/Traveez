@@ -48,7 +48,9 @@ export type IdKind =
   | "itineraryTemplate"
   | "quotation"
   | "booking"
-  | "payment";
+  | "payment"
+  | "supplierBill"
+  | "supplierPayment";
 
 /** Ids a sample request may reference inside its body or query (always in the caller's org). */
 export interface SampleRefs {
@@ -949,6 +951,42 @@ export const ROUTES: readonly RouteSpec[] = [
     }),
   }),
   route("GET", "/finance/instalments/due", P("finance.view")),
+
+  // ---- FIN-008-BE: supplier bills and payments (D-091). Every route also needs sensitive.supplier_payments (the
+  // owner holds it implicitly). The sample bill is INR with one unreversed payment, so its cancel is refused.
+  route("GET", "/supplier-bills", P("finance.view")),
+  route("POST", "/supplier-bills", P("finance.create"), {
+    body: (r) => ({
+      supplierId: r.hotelSupplier,
+      billNo: randomUUID(),
+      billDate: "2026-01-15",
+      currency: "INR",
+      amountMinor: "100",
+      gstMinor: "0",
+      itcEligible: false,
+    }),
+  }),
+  route("GET", "/supplier-bills/:id", P("finance.view"), { idKind: "supplierBill" }),
+  route("POST", "/supplier-bills/:id/cancel", P("finance.edit"), {
+    idKind: "supplierBill",
+    okStatus: 422,
+    body: () => ({ reason }),
+  }),
+  route("POST", "/supplier-bills/:id/payments", P("finance.create"), {
+    idKind: "supplierBill",
+    body: () => ({
+      idempotencyKey: randomUUID(),
+      amountMinor: "100",
+      tdsMinor: "0",
+      paidOn: "2026-01-15",
+      method: "BANK_TRANSFER",
+      reference: "UTR-MATRIX",
+    }),
+  }),
+  route("POST", "/supplier-payments/:id/reverse", P("finance.approve"), {
+    idKind: "supplierPayment",
+    body: () => ({ reason }),
+  }),
 
   // ---- FIN-003-BE: payment reminder settings (D-082). The sample PUT names a version that never matches
   // (409 VERSION_CONFLICT), so the sample organisation's settings never change.

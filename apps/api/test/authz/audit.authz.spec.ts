@@ -1949,6 +1949,61 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     }
   });
 
+  it("FIN-008: supplier bill created, paid, reversed and cancelled, one audit row each", async () => {
+    // The fully privileged non-owner: finance.* and sensitive.supplier_payments through its grants.
+    const actor = w.people.SUPER.userId;
+    const billId = (
+      await audited(
+        "POST /supplier-bills",
+        () =>
+          send(SUPER, "post", "/api/v1/supplier-bills", {
+            supplierId: w.A.supplier,
+            billNo: `AUD-${randomUUID().slice(0, 8)}`,
+            billDate: "2026-01-15",
+            currency: "INR",
+            amountMinor: "50000",
+            gstMinor: "0",
+            itcEligible: false,
+          }),
+        [{ action: "SUPPLIER_BILL_CREATED" }],
+        actor,
+      )
+    ).body.id as string;
+    const paid = await audited(
+      "POST /supplier-bills/:id/payments",
+      () =>
+        send(SUPER, "post", `/api/v1/supplier-bills/${billId}/payments`, {
+          idempotencyKey: randomUUID(),
+          amountMinor: "50000",
+          tdsMinor: "0",
+          paidOn: "2026-01-15",
+          method: "UPI",
+          reference: "UPI-AUDIT",
+        }),
+      [{ action: "SUPPLIER_PAYMENT_RECORDED" }],
+      actor,
+    );
+    const paymentId = (paid.body.payments as { id: string }[])[0]?.id as string;
+    await audited(
+      "POST /supplier-payments/:id/reverse",
+      () =>
+        send(SUPER, "post", `/api/v1/supplier-payments/${paymentId}/reverse`, {
+          reason: "Audit reversal reason",
+        }),
+      [{ action: "SUPPLIER_PAYMENT_REVERSED", entityId: paymentId }],
+      actor,
+    );
+    await audited(
+      "POST /supplier-bills/:id/cancel",
+      () =>
+        send(SUPER, "post", `/api/v1/supplier-bills/${billId}/cancel`, {
+          reason: "Audit cancellation reason",
+        }),
+      [{ action: "SUPPLIER_BILL_CANCELLED", entityId: billId }],
+      actor,
+    );
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),

@@ -92,6 +92,10 @@ export interface OrgRecords {
   bookingService: string;
   /** A RECEIVED payment (with its receipt) on `booking`, written directly with its frozen snapshot (FIN-001-BE). */
   payment: string;
+  /** An INR supplier bill of the owner with one unreversed payment (FIN-008-BE, D-091). */
+  supplierBill: string;
+  /** The payment of `supplierBill`, written through POST /supplier-bills/{id}/payments (FIN-008-BE). */
+  supplierPayment: string;
   /** A HOTEL record created by the owner, through POST /hotels (ENG-1-BE). */
   hotel: string;
   /** A TRANSPORT vehicle created by the owner, through POST /transport/vehicles (ENG-1-BE). */
@@ -565,6 +569,30 @@ async function buildRecords(
     },
   });
   await prisma.organization.update({ where: { id: org }, data: { lastReceiptSeq: 1 } });
+  // FIN-008-BE: one INR supplier bill of the owner with one payment, through the API, so the supplier routes
+  // have real ids. The bill is settled in part, so its cancellation is refused (bill_has_payments).
+  const billRes = await owner.post("/api/v1/supplier-bills", {
+    supplierId: otherSup.body.id as string,
+    billNo: `MATRIX-${tag}`,
+    billDate: "2026-01-15",
+    dueDate: "2026-02-15",
+    currency: "INR",
+    amountMinor: "100000",
+    gstMinor: "9000",
+    itcEligible: true,
+  });
+  if (billRes.status !== 201)
+    throw new Error(`supplier bill failed: ${billRes.status} ${JSON.stringify(billRes.body)}`);
+  const billPay = await owner.post(`/api/v1/supplier-bills/${billRes.body.id as string}/payments`, {
+    idempotencyKey: randomUUID(),
+    amountMinor: "1000",
+    tdsMinor: "0",
+    paidOn: "2026-01-15",
+    method: "BANK_TRANSFER",
+    reference: "UTR-MATRIX",
+  });
+  if (billPay.status !== 201)
+    throw new Error(`supplier payment failed: ${billPay.status} ${JSON.stringify(billPay.body)}`);
   const rq = await login(app, `requester@${tag}.test`);
   const look = await rq.get(
     `/api/v1/customers/lookup?phone=${encodeURIComponent(`+91${customerPhone}`)}`,
@@ -607,6 +635,8 @@ async function buildRecords(
       })
     ).id,
     payment: samplePayment.id,
+    supplierBill: billRes.body.id as string,
+    supplierPayment: (billPay.body.payments as { id: string }[])[0]?.id as string,
     hotelSupplier: hotelSup.body.id as string,
     vendor: vendorSup.body.id as string,
     supplier: otherSup.body.id as string,

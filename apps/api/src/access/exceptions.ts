@@ -56,6 +56,14 @@ export class DuplicateRecordException extends ConflictException {
   }
 }
 
+/** 409 IDEMPOTENCY_CONFLICT: an idempotency key was reused with a different request body (FIN-008, D-091). */
+export class IdempotencyConflictException extends ConflictException {
+  constructor() {
+    super("Idempotency conflict");
+    this.name = "IdempotencyConflictException";
+  }
+}
+
 /** 422 BUSINESS_RULE_VIOLATION: well-formed request that the current state does not allow. */
 export class BusinessRuleException extends HttpException {
   constructor(readonly fieldErrors: FieldError[]) {

@@ -19,11 +19,11 @@ afterAll(async () => {
 });
 
 describe("migrations", () => {
-  it("create all 59 tables (15 identity/access + 4 pricing data + 9 CRM + 1 task + 1 supplier + 2 catalogue + 4 hotel rooms, contracts, rates and availability + 3 vehicle rates, charges and availability + 1 managed destination list (SUP-4) + 1 itinerary template (ENG-3) + 3 itinerary + 3 quotation + 2 quotation PDF and sharing + 2 booking + 2 booking services (BOOK-002) + 2 customer payments + 2 payment schedules + 2 payment reminders)", async () => {
+  it("create all 62 tables (15 identity/access + 4 pricing data + 9 CRM + 1 task + 1 supplier + 2 catalogue + 4 hotel rooms, contracts, rates and availability + 3 vehicle rates, charges and availability + 1 managed destination list (SUP-4) + 1 itinerary template (ENG-3) + 3 itinerary + 3 quotation + 2 quotation PDF and sharing + 2 booking + 2 booking services (BOOK-002) + 2 customer payments + 2 payment schedules + 2 payment reminders + 3 supplier bills, payments and reversals (FIN-008))", async () => {
     const rows = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
       "select count(*) as n from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'",
     );
-    expect(Number(rows[0]?.n)).toBe(59);
+    expect(Number(rows[0]?.n)).toBe(62);
   });
 });
 
