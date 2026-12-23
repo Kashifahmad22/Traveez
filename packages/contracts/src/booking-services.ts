@@ -24,7 +24,8 @@
  * `supplier_not_available`) in the family that serves the category (`bookingServiceCategoryFamily`,
  * else 422 `supplier_category_mismatch`), and visible to the caller under that family's `<module>.view`
  * (hotels / transport / suppliers, record scope; otherwise also `supplier_not_available`). Views show
- * only the supplier's id, name and category, never contacts, rates or bank details.
+ * only the supplier's id, name and category, never contacts, rates or bank details; a supplier the caller
+ * cannot see under that family's view key shows as `supplier: null`.
  *
  * Access: every route needs the booking visible under bookings.view (scoped; EMPLOYEE_ACCESS §4) and the
  * route's operations key; a missing, foreign or out-of-scope booking or service → identical 404.
@@ -183,7 +184,7 @@ export const bookingServiceHistoryEntrySchema = z.strictObject({
 
 export const bookingServiceSchema = z.strictObject({
   id: idSchema,
-  /** The accepted version's line number (QUOTATION) or the next free number (MANUAL). */
+  /** The accepted version's line position, 1-based (QUOTATION), or the next free number (MANUAL). */
   lineNo: z.number().int().min(1),
   source: z.enum(BOOKING_SERVICE_SOURCES),
   category: bookingServiceCategorySchema,
