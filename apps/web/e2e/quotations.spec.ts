@@ -44,6 +44,9 @@ import { timeStep } from "./support/totp";
  *  7 (FIN-002) accounts sets an instalment schedule (one instalment past due, one due later): the received money
  *    covers it oldest first, the past one is overdue for its remainder, the due list shows it; a revision
  *    needs a reason and keeps the first revision in the history; sales gets 403 on the schedule
+ *  7b (FIN-008) accounts records the hotel supplier's bill from the hotel service (INR, GST, ITC), pays part
+ *    with TDS, records a wrong payment and reverses it; the bill is partly paid with the server's figures;
+ *    sales gets 403 from supplier bills
  *  8 (FIN-003) the overdue advance raised a payment reminder: sales (the booking owner) lacks followups.view, so
  *    it went to the organisation owner, who sees it under Today, created by the system, with the booking link
  *    and no amount; it can't be edited; the owner changes the reminder timing on the settings page; accounts
@@ -59,6 +62,7 @@ const NOT_FOUND = "Quotation not found or not available to you";
 const RUN = Date.now();
 const CUSTOMER_NAME = `E2E Quo Customer ${RUN}`;
 const SUPPLIER_NAME = `E2E Quo Hotels ${RUN}`;
+const BILL_NO = `HB-${RUN}`;
 const HOTEL_NAME = `E2E Quo Palace ${RUN}`;
 const TRANSPORT_NAME = `E2E Quo Cabs ${RUN}`;
 const VEHICLE_NAME = `E2E Quo Innova ${RUN}`;
@@ -101,6 +105,7 @@ let hotelId = "";
 let vehicleId = "";
 let quotationId = "";
 let bookingId = "";
+let hotelSupplierId = "";
 /** Every /quotations JSON body the sales employee received, checked in step 2. */
 const salesQuotationBodies: unknown[] = [];
 const pendingBodies: Promise<void>[] = [];
@@ -237,8 +242,10 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
       { module: "finance", action: "create", scope: "all" },
       { module: "finance", action: "edit", scope: "all" },
       { module: "finance", action: "approve", scope: "all" },
+      // BOOK-002 / FIN-008: sees supplier confirmations and records supplier bills.
+      { module: "operations", action: "view", scope: "all" },
     ],
-    ["sensitive.customer_payments"],
+    ["sensitive.customer_payments", "sensitive.supplier_payments"],
   );
   await grant(ownerPage, other.employeeId as string, [
     { module: "enquiries", action: "view", scope: "own" },
@@ -264,6 +271,7 @@ test("0. the owner provisions staff and the catalogue; sales creates the custome
   });
   expect(hotelSupplier.status()).toBe(201);
   const supplierId = ((await hotelSupplier.json()) as { id: string }).id;
+  hotelSupplierId = supplierId;
   const hotel = await api(ownerPage, "POST", "/hotels", {
     supplierId,
     name: HOTEL_NAME,
@@ -548,6 +556,24 @@ test("4b. the owner requests and confirms the hotel service with the supplier's 
   await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
   await expect(salesPage.getByRole("region", { name: "Supplier confirmations" })).toHaveCount(0);
   expect((await api(salesPage, "GET", `/bookings/${bookingId}/services`)).status()).toBe(403);
+
+  // Setup for step 7b: the hotel service names its supplier (the supplier picker is covered by component tests).
+  const hotelService = (
+    (await (await api(ownerPage, "GET", `/bookings/${bookingId}/services`)).json()) as {
+      services: { id: string; version: number }[];
+    }
+  ).services[0];
+  if (!hotelService) throw new Error("No hotel service");
+  const named = await api(
+    ownerPage,
+    "PATCH",
+    `/bookings/${bookingId}/services/${hotelService.id}`,
+    {
+      expectedVersion: hotelService.version,
+      supplierId: hotelSupplierId,
+    },
+  );
+  expect(named.status()).toBe(200);
 });
 
 test("5. the owner confirms and starts the trip, edits the operational notes, and the history shows them", async () => {
@@ -829,6 +855,95 @@ test("7. accounts sets and revises an instalment schedule; overdue money shows i
   await salesPage.goto(`/trips/bookings/${bookingId}`);
   await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
   await expect(salesPage.getByRole("region", { name: "Instalment schedule" })).toHaveCount(0);
+});
+
+test("7b. accounts records the hotel supplier's bill, pays part with TDS and reverses a wrong payment", async () => {
+  const page = accounts.page as Page;
+  await page.goto(`/trips/bookings/${bookingId}`);
+  await expect(page.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
+  const services = page
+    .getByRole("region", { name: "Supplier confirmations" })
+    .getByRole("table", { name: "Booking services" })
+    .getByRole("rowgroup");
+  await services.nth(1).getByRole("button", { name: "Record supplier bill" }).click();
+
+  const bill = page.getByRole("dialog", { name: "New supplier bill" });
+  await expect(bill).toContainText("service line 1");
+  await expect(bill.getByRole("combobox", { name: "Supplier" })).toContainText(SUPPLIER_NAME);
+  await bill.getByLabel("Bill number").fill(BILL_NO);
+  await bill.getByLabel("Bill date").fill("2026-12-01");
+  await bill.getByLabel("Amount").fill("25200");
+  await bill.getByLabel("GST included").fill("1200");
+  await bill.getByLabel("ITC claimable").check();
+  await bill.getByRole("button", { name: "Save bill" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Bill ${BILL_NO}` })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Bill saved." })).toBeVisible();
+  const match = /\/finance\/supplier-bills\/([0-9a-f-]{36})$/.exec(page.url());
+  if (!match?.[1]) throw new Error(`Unexpected bill URL ${page.url()}`);
+  const billId = match[1];
+
+  await page.getByRole("button", { name: "Record payment" }).click();
+  let pay = page.getByRole("dialog", { name: "Record payment" });
+  await pay.getByLabel("Amount").fill("10000");
+  await pay.getByLabel("TDS deducted").fill("200");
+  await pay.getByLabel("Method").selectOption({ label: "Bank transfer" });
+  await pay.getByLabel("Reference").fill("UTR-SUP-1");
+  await pay.getByRole("button", { name: "Record payment" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Payment recorded." })).toBeVisible();
+
+  await page.getByRole("button", { name: "Record payment" }).click();
+  pay = page.getByRole("dialog", { name: "Record payment" });
+  await pay.getByLabel("Amount").fill("5000");
+  await pay.getByLabel("Method").selectOption({ label: "Bank transfer" });
+  await pay.getByLabel("Reference").fill("UTR-WRONG");
+  await pay.getByRole("button", { name: "Record payment" }).click();
+  await expect(page.getByRole("dialog", { name: "Record payment" })).toHaveCount(0);
+
+  await page
+    .getByRole("table", { name: "Payments" })
+    .getByRole("row")
+    .filter({ hasText: "UTR-WRONG" })
+    .getByRole("button", { name: "Reverse" })
+    .click();
+  const reverse = page.getByRole("dialog", { name: "Reverse payment" });
+  await reverse.getByLabel("Reason").fill("Entered against the wrong bill");
+  await reverse.getByRole("button", { name: "Reverse payment" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Payment reversed." })).toBeVisible();
+
+  const stored = (await (await api(page, "GET", `/supplier-bills/${billId}`)).json()) as {
+    status: string;
+    amountMinor: string;
+    gstMinor: string;
+    itcEligible: boolean;
+    settledMinor: string;
+    outstandingMinor: string;
+    booking: { bookingId: string } | null;
+    payments: { reference: string; tdsMinor: string; reversal: unknown }[];
+  };
+  expect(stored).toMatchObject({
+    status: "PARTIALLY_PAID",
+    amountMinor: "2520000",
+    gstMinor: "120000",
+    itcEligible: true,
+    settledMinor: "1020000",
+    outstandingMinor: "1500000",
+    booking: { bookingId },
+  });
+  expect(stored.payments.map((p) => [p.reference, p.tdsMinor, p.reversal !== null])).toEqual([
+    ["UTR-SUP-1", "20000", false],
+    ["UTR-WRONG", "0", true],
+  ]);
+
+  await page.goto("/finance/supplier-bills");
+  await expect(page.getByRole("heading", { level: 1, name: "Supplier bills" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("table", { name: "Supplier bills" })
+      .getByRole("row")
+      .filter({ hasText: BILL_NO }),
+  ).toContainText("Partly paid");
+
+  expect((await api(sales.page as Page, "GET", "/supplier-bills")).status()).toBe(403);
 });
 
 test("8. the overdue advance raises a payment reminder for the owner, which closes once it is paid", async () => {
