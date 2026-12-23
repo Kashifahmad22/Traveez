@@ -14,11 +14,18 @@ describe("csvCell", () => {
   });
 
   it("neutralises spreadsheet formulas with a leading apostrophe", () => {
-    for (const s of ["=HYPERLINK(1)", "+91 98", "-5", "@SUM(A1)", "\tx", "\rx"]) {
+    for (const s of ["=HYPERLINK(1)", "+91 98", "-5+1", "-A1", "@SUM(A1)", "\tx", "\rx"]) {
       expect(csvCell(s).replace(/^"/, "").startsWith("'")).toBe(true);
     }
     expect(csvCell("=1+1")).toBe("'=1+1");
     expect(csvCell("=a,b")).toBe('"\'=a,b"');
+  });
+
+  it("leaves a plain negative number as a number (FIN-005 registers), guards anything more", () => {
+    expect(csvCell("-1000.00")).toBe("-1000.00");
+    expect(csvCell("-5")).toBe("-5");
+    for (const s of ["-1e3", "-5 ", "- 5", "-5.", "--5", "-.5", "+5"])
+      expect(csvCell(s).startsWith("'"), s).toBe(true);
   });
 
   it("guards E.164 phones too, so the leading + cannot start a formula", () => {
