@@ -292,7 +292,10 @@ describe("supplier confirmations: actions follow allowedTransitions", () => {
     await openServices(
       bookingServiceList([bookingService({ status: "CANCELLED", allowedTransitions: [] })]),
     );
-    expect(buttonNames(serviceGroup("Hotel stay, Goa beach resort"))).toEqual(["History (1)"]);
+    expect(buttonNames(serviceGroup("Hotel stay, Goa beach resort"))).toEqual([
+      "Record supplier bill",
+      "History (1)",
+    ]);
   });
 
   it("PENDING offers Mark requested and Cancel service", async () => {
@@ -304,6 +307,7 @@ describe("supplier confirmations: actions follow allowedTransitions", () => {
     expect(buttonNames(serviceGroup("Hotel stay, Goa beach resort"))).toEqual([
       "Mark requested",
       "Cancel service",
+      "Record supplier bill",
       "History (1)",
     ]);
   });
@@ -322,6 +326,7 @@ describe("supplier confirmations: actions follow allowedTransitions", () => {
       "Waitlist",
       "Mark failed",
       "Cancel service",
+      "Record supplier bill",
       "History (1)",
     ]);
   });
@@ -335,6 +340,7 @@ describe("supplier confirmations: actions follow allowedTransitions", () => {
     expect(buttonNames(serviceGroup("Hotel stay, Goa beach resort"))).toEqual([
       "Request again",
       "Cancel service",
+      "Record supplier bill",
       "History (1)",
     ]);
   });

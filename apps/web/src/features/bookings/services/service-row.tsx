@@ -18,6 +18,8 @@ const COLUMN_COUNT = 8;
 interface ServiceRowProps {
   service: BookingService;
   busy: boolean;
+  /** finance.create and sensitive.supplier_payments: shows "Record supplier bill". Cosmetic; the API decides. */
+  canRecordBill: boolean;
   onDialog: (dialog: ServiceDialog) => void;
   onMove: (service: BookingService, to: MoveTarget) => void;
 }
@@ -29,7 +31,7 @@ const DIALOG_MOVES: Partial<Record<MoveTarget, "confirm" | "failed" | "cancelled
 };
 
 /** One service: a data row, then a row with its moves, edit, and expandable history. */
-export function ServiceRow({ service, busy, onDialog, onMove }: ServiceRowProps) {
+export function ServiceRow({ service, busy, canRecordBill, onDialog, onMove }: ServiceRowProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = `service-history-${service.id}`;
   const dates = serviceDatesText(service.serviceStart, service.serviceEnd);
@@ -86,6 +88,16 @@ export function ServiceRow({ service, busy, onDialog, onMove }: ServiceRowProps)
                 onClick={() => onDialog({ kind: "edit", serviceId: service.id })}
               >
                 Edit details
+              </Button>
+            ) : null}
+            {canRecordBill ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onDialog({ kind: "bill", serviceId: service.id })}
+              >
+                Record supplier bill
               </Button>
             ) : null}
             <Button

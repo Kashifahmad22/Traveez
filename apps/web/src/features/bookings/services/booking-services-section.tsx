@@ -13,6 +13,8 @@ import { AddServiceDialog } from "./add-service-dialog";
 import { EditServiceDialog } from "./edit-service-dialog";
 import { ConfirmServiceDialog, ReasonMoveDialog } from "./move-dialogs";
 import { canListSupplierFamily, familyOfService } from "./permissions";
+import { NewBillDialog } from "@/features/supplier-bills/dialogs/new-bill-dialog";
+import { canCreateSupplierBill } from "@/features/supplier-bills/permissions";
 import { ServiceRow } from "./service-row";
 import { ServiceWriteAlert } from "./service-write-alert";
 import { SERVICES_REFUSED_MESSAGE } from "./messages";
@@ -26,7 +28,14 @@ import { useServiceWrite } from "./use-service-write";
  * renders nothing (the page's own not-found copy covers it). Moves, edits and adds follow the API's
  * allowedTransitions, canEdit and canAdd; nothing here computes a status or a total.
  */
-export function BookingServicesSection({ bookingId }: { bookingId: string }) {
+export function BookingServicesSection({
+  bookingId,
+  bookingNumber,
+}: {
+  bookingId: string;
+  /** The booking's number, shown in the New supplier bill dialog opened from a service. */
+  bookingNumber: string;
+}) {
   const query = useQuery({
     queryKey: bookingKeys.services(bookingId),
     queryFn: ({ signal }) => bookingServicesApi.list(bookingId, signal),
@@ -45,7 +54,9 @@ export function BookingServicesSection({ bookingId }: { bookingId: string }) {
       {query.isError && !refused ? (
         <ApiErrorView error={error} onRetry={() => void query.refetch()} />
       ) : null}
-      {query.data ? <ServicesBody bookingId={bookingId} list={query.data} /> : null}
+      {query.data ? (
+        <ServicesBody bookingId={bookingId} bookingNumber={bookingNumber} list={query.data} />
+      ) : null}
     </section>
   );
 }
@@ -59,7 +70,15 @@ function RefusedNote() {
   return <p className="text-sm text-muted-foreground">{SERVICES_REFUSED_MESSAGE}</p>;
 }
 
-function ServicesBody({ bookingId, list }: { bookingId: string; list: BookingServiceList }) {
+function ServicesBody({
+  bookingId,
+  bookingNumber,
+  list,
+}: {
+  bookingId: string;
+  bookingNumber: string;
+  list: BookingServiceList;
+}) {
   const user = useAuthenticatedUser();
   const [dialog, setDialog] = useState<ServiceDialog | null>(null);
   const [notice, setNotice] = useState<string | undefined>();
@@ -92,6 +111,7 @@ function ServicesBody({ bookingId, list }: { bookingId: string; list: BookingSer
   const active =
     dialog && "serviceId" in dialog ? services.find((s) => s.id === dialog.serviceId) : undefined;
   const activeFamily = active ? familyOfService(active) : undefined;
+  const canRecordBill = canCreateSupplierBill(user);
 
   return (
     <div className="space-y-4">
@@ -152,6 +172,7 @@ function ServicesBody({ bookingId, list }: { bookingId: string; list: BookingSer
                 key={service.id}
                 service={service}
                 busy={move.isPending}
+                canRecordBill={canRecordBill}
                 onDialog={open}
                 onMove={runMove}
               />
@@ -176,6 +197,9 @@ function ServicesBody({ bookingId, list }: { bookingId: string; list: BookingSer
           onClose={close}
           onDone={() => done("Service updated.")}
         />
+      ) : null}
+      {active && dialog?.kind === "bill" ? (
+        <NewBillDialog prefill={{ bookingId, bookingNumber, service: active }} onClose={close} />
       ) : null}
       {active && dialog?.kind === "confirm" ? (
         <ConfirmServiceDialog
