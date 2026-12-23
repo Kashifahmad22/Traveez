@@ -25,7 +25,8 @@
  * else 422 `supplier_category_mismatch`), and visible to the caller under that family's `<module>.view`
  * (hotels / transport / suppliers, record scope; otherwise also `supplier_not_available`). Views show
  * only the supplier's id, name and category, never contacts, rates or bank details; a supplier the caller
- * cannot see under that family's view key shows as `supplier: null`.
+ * cannot see under that family's view key shows as `supplier: null`, except to holders of
+ * `sensitive.supplier_payments` (payables staff bill that supplier, FIN-008).
  *
  * Access: every route needs the booking visible under bookings.view (scoped; EMPLOYEE_ACCESS §4) and the
  * route's operations key; a missing, foreign or out-of-scope booking or service → identical 404.
