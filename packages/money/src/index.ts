@@ -209,11 +209,9 @@ export function allocateAcross(total: bigint, rows: readonly (readonly bigint[])
   const rowSums = rows.map((r) => sum(r));
   if (total < 0n || total > sum(rowSums))
     throw new MoneyError("invalid_weights", "Total outside 0 and the sum of the parts");
-  const perRow = allocate(total, rowSums);
-  return rows.map((r, i) => {
-    const share = perRow[i] ?? 0n;
-    return share === 0n ? r.map(() => 0n) : allocate(share, r);
-  });
+  // A row whose parts are all zero gets a zero share; `allocate` then returns zeros for it.
+  const shares = allocate(total, rowSums);
+  return rows.map((r) => allocate(shares.shift() as bigint, r));
 }
 
 /** Groups an integer string the Indian way: 12,34,56,789. */
