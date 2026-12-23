@@ -9,13 +9,15 @@ import { isApiError } from "@/lib/api/errors";
 import { paymentsApi } from "./api/payments-api";
 import { ConfirmPaymentDialog } from "./confirm/confirm-payment-dialog";
 import { FailPaymentDialog } from "./confirm/fail-payment-dialog";
+import { CancellationDialog } from "./cancellation/cancellation-dialog";
+import { CancellationSection } from "./cancellation/cancellation-section";
 import { PaymentHistory, type PaymentAction } from "./payment-history";
 import { PaymentSummary } from "./payment-summary";
 import { paymentKeys } from "./query-keys";
 import { RecordPaymentDialog } from "./record/record-payment-dialog";
 import { RefundPaymentDialog } from "./refund/refund-payment-dialog";
 
-type OpenDialog = { kind: "record" } | PaymentAction | null;
+type OpenDialog = { kind: "record" } | { kind: "cancellation" } | PaymentAction | null;
 
 /**
  * The Payments section of a booking (FIN-001, D-079). The parent renders it only when the caller has finance.view
@@ -62,6 +64,7 @@ function RefusedNote() {
 
 function PaymentsBody({ bookingId, data }: { bookingId: string; data: BookingPayments }) {
   const [dialog, setDialog] = useState<OpenDialog>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const cancelled = data.bookingStatus === "CANCELLED";
   const canRecord = data.canRecord && !cancelled;
   const close = () => setDialog(null);
@@ -75,6 +78,24 @@ function PaymentsBody({ bookingId, data }: { bookingId: string; data: BookingPay
       ) : null}
 
       <PaymentSummary summary={data.summary} />
+
+      {cancelled ? (
+        <div className="space-y-3">
+          <CancellationSection
+            cancellation={data.cancellation}
+            canSettle={data.canSettleCancellation}
+            onRecord={() => {
+              setNotice(null);
+              setDialog({ kind: "cancellation" });
+            }}
+          />
+          {notice ? (
+            <p role="status" className="text-sm text-foreground">
+              {notice}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {canRecord ? (
         <div>
@@ -104,8 +125,24 @@ function PaymentsBody({ bookingId, data }: { bookingId: string; data: BookingPay
       {dialog?.kind === "fail" ? (
         <FailPaymentDialog bookingId={bookingId} payment={dialog.payment} onClose={close} />
       ) : null}
+      {dialog?.kind === "cancellation" ? (
+        <CancellationDialog
+          bookingId={bookingId}
+          cancellation={data.cancellation}
+          onClose={close}
+          onSaved={() => {
+            setDialog(null);
+            setNotice("Cancellation charge saved.");
+          }}
+        />
+      ) : null}
       {dialog?.kind === "return" ? (
-        <RefundPaymentDialog bookingId={bookingId} payment={dialog.payment} onClose={close} />
+        <RefundPaymentDialog
+          bookingId={bookingId}
+          payment={dialog.payment}
+          cancellation={data.cancellation}
+          onClose={close}
+        />
       ) : null}
     </div>
   );

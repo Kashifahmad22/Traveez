@@ -1,11 +1,13 @@
 import {
   PAYMENT_METHODS,
   parseMinor,
+  type CancellationSettlement,
+  type Payment,
   type PaymentMethod,
   type PaymentReturnRequest,
 } from "@ghar/contracts";
 import { z } from "zod";
-import { parseRupeesToPaise } from "@/features/quotations/money";
+import { minorToInputText, parseRupeesToPaise } from "@/features/quotations/money";
 import { isValidCalendarDate } from "../dates";
 import { formatPaiseInr } from "../money";
 
@@ -28,6 +30,22 @@ export type ReturnBody = DistributiveOmit<PaymentReturnRequest, "idempotencyKey"
 
 export function emptyRefundValues(today: string): RefundFormValues {
   return { kind: "REFUND", amount: "", method: "", returnedOn: today, reference: "", reason: "" };
+}
+
+/**
+ * Amount to prefill for a REFUND when a cancellation settlement says money is due back: the smaller of the
+ * server's refund due and the server's refundable amount on this payment (a BigInt comparison, no other arithmetic).
+ * Empty when nothing is due back, so the form behaves as before.
+ */
+export function refundPrefillAmount(
+  payment: Pick<Payment, "refundablePaise">,
+  cancellation: Pick<CancellationSettlement, "refundDuePaise"> | null | undefined,
+): string {
+  if (!cancellation) return "";
+  const due = parseMinor(cancellation.refundDuePaise);
+  const refundable = parseMinor(payment.refundablePaise);
+  if (due <= 0n || refundable <= 0n) return "";
+  return minorToInputText((due < refundable ? due : refundable).toString(), 2);
 }
 
 /**

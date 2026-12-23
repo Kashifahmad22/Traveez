@@ -1,4 +1,5 @@
 import type {
+  CancellationSettlementStatus,
   CollectionStatus,
   PaymentMethod,
   PaymentReturnKind,
@@ -44,4 +45,16 @@ export const COLLECTION_STATUS_TONES: Record<CollectionStatus, BadgeTone> = {
 export const RETURN_KIND_LABELS: Record<PaymentReturnKind, string> = {
   REFUND: "Refund",
   REVERSAL: "Reversal",
+};
+
+export const CANCELLATION_STATUS_LABELS: Record<CancellationSettlementStatus, string> = {
+  REFUND_DUE: "Refund due",
+  CHARGE_DUE: "Charge due",
+  SETTLED: "Settled",
+};
+
+export const CANCELLATION_STATUS_TONES: Record<CancellationSettlementStatus, BadgeTone> = {
+  REFUND_DUE: "info",
+  CHARGE_DUE: "warning",
+  SETTLED: "success",
 };

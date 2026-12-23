@@ -1,7 +1,9 @@
 import {
   bookingPaymentsSchema,
+  cancellationSettlementSchema,
   paymentSchema,
   type BookingPayments,
+  type CancellationSettlement,
   type CollectionSummary,
   type Payment,
   type PaymentReturn,
@@ -147,6 +149,30 @@ export function bookingPayments(overrides: Partial<BookingPayments> = {}): Booki
     payments: [receivedPayment(), refundedPayment(), pendingPayment(), failedPayment()],
     canRecord: true,
     canReturn: true,
+    cancellation: null,
+    canSettleCancellation: false,
+    ...overrides,
+  });
+}
+
+/**
+ * A cancellation settlement (FIN-006). Defaults: revision 1, a ₹2,000.00 charge on the ₹5,000.00 net received in
+ * cancelledBookingPayments, so ₹3,000.00 is refund due and nothing is owed (REFUND_DUE). The figures are the server's;
+ * the UI does not check them.
+ */
+export function cancellationSettlement(
+  overrides: Partial<CancellationSettlement> = {},
+): CancellationSettlement {
+  return cancellationSettlementSchema.parse({
+    revision: 1,
+    chargePaise: "200000",
+    retainedPaise: "200000",
+    refundDuePaise: "300000",
+    chargeDuePaise: "0",
+    status: "REFUND_DUE",
+    reason: "Customer cancelled before travel",
+    setBy: CONFIRMED_BY,
+    setAt: "2026-12-10T05:30:00.000Z",
     ...overrides,
   });
 }
