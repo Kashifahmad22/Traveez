@@ -238,7 +238,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | FIN-006-FE | Cancellation settlement card and dialog on a cancelled booking's payments; refund dialog prefilled with the refund due | FE → O review | FIN-006-C | `apps/web/src/features/payments/**` | MSW tests; E2E: cancel, set the charge, refund the rest, settled |
 
 ### BOOK-003 — Phase 5 acceptance (T12, T13, AC-15, AC-22)
-**Status:** in progress (branch `feature/book-003-phase5-acceptance`, stacked on FIN-006 #52; D-095). Contracts 0.28.0. Phase 5 also needs the CA's sign-off (`productionInvoicingEnabled`), which is the owner's step.
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/book-003-phase5-acceptance`, stacked on FIN-006 #52; D-095). Contracts 0.28.0. Local results 24 Dec 2026: `pnpm check` passed; PostgreSQL suites 1138 passed; real-backend E2E 75 passed; M59–M63, M136, M137, M142 killed. T12, T13, AC-15 and AC-22 pass on real records (evidence in EMPLOYEE_ACCESS §11); BOOK-003-A was done as tagged tests plus mutants rather than a separate spec. Phase 5 also needs the CA's sign-off (`productionInvoicingEnabled`), which is the owner's step.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
