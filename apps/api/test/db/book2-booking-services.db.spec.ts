@@ -3,7 +3,8 @@
  * creates the services in line order without SERVICE_FEE, with creation events; the lifecycle (every
  * invalid move, required confirmation reference and reason, FAILED → REQUESTED retry, WAITLISTED path,
  * CANCELLED as the end); manual services; supplier rules (family mismatch, archived, foreign, missing and
- * out-of-scope suppliers → 422 supplier_not_available, supplier view hidden without the family key);
+ * out-of-scope suppliers → 422 supplier_not_available, supplier view hidden without the family key or the
+ * sensitive.supplier_payments key (FIN-008 accounts view));
  * closed bookings (booking_closed on every write) and cancelled services (service_cancelled); record scope
  * and organisation isolation (404 for every route); operations keys (allowedTransitions, canEdit, canAdd);
  * optimistic concurrency; the forbidden-key scan; audit rows; the append-only history and the service
@@ -609,6 +610,18 @@ describe("manual services", () => {
   });
 });
 
+/** An accounts-style caller: operations.view and bookings.view at scope all, no hotels.view. */
+async function accountsCaller(email: string, sensitive: boolean): Promise<Browser> {
+  await createEmployee(ctx.prisma, ctx.orgA, {
+    email,
+    name: email.split("@")[0] ?? email,
+    departmentCode: "ACCOUNTS",
+    grants: [g("operations", "view", "all"), g("bookings", "view", "all"), ...seesEnquiries],
+    sensitive: (sensitive ? ["sensitive.supplier_payments"] : []) as never,
+  });
+  return login(ctx.app, email);
+}
+
 describe("supplier rules", () => {
   let hotelService = "";
   let transportService = "";
@@ -781,6 +794,18 @@ describe("closed bookings and access", () => {
       status: "REQUESTED",
     });
     expect(codeOf(move.body)).toBe("booking_closed");
+  });
+
+  it("accounts with sensitive.supplier_payments see the service supplier without hotels.view; without the key it stays null", async () => {
+    const accounts = await accountsCaller("acct-supplier-view@ghar.test", true);
+    const plain = await accountsCaller("acct-supplier-plain@ghar.test", false);
+    const seen = await serviceAt(accounts, BK_SUP, 1);
+    expect(seen.supplier).toEqual({
+      supplierId: hotelSupplierId,
+      name: "Svc Palm supplier",
+      category: "HOTEL",
+    });
+    expect((await serviceAt(plain, BK_SUP, 1)).supplier).toBeNull();
   });
 
   it("operations.view alone reads with no actions and every write is 403 naming the key", async () => {
