@@ -91,8 +91,8 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 ### Analytics — Phase 6
 - `GET /dashboard/summary`: moved to Phase 1 (BE-006, see below); Phase 6 adds sections to the same response
 - `GET /employees/{id}/performance?from=&to=` and `GET /reports/employee-performance?from=&to=` [reports.view, employee scope] — ANL-001, contracts 0.30.0, `packages/contracts/src/reports.ts` (D-097)
-- `GET /reports/department?departmentId=` [reports.view department/all]
-- `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
+- `GET /reports/business-summary?from=&to=` [reports.view department/all] — ANL-002, contracts 0.31.0, `packages/contracts/src/business-summary.ts` (D-098): per-department funnel counts; booked, collected and receivable with `sensitive.financial_reports`. Replaces the planned `/reports/department`, `/reports/revenue` and `/reports/conversion`.
+- `GET /reports/profitability` [reports.view + sensitive.margins / sensitive.profit] — ANL-003
 
 ## Customer 360 timeline (CRM-2-C contract 0.8.0, D-068; endpoint CRM-2-BE, D-069)
 Schemas and policy in `packages/contracts/src/timeline.ts` (merged, PR #19). Implemented in `apps/api/src/activity/` by CRM-2-BE. CRM-2-FE (rendering) is not built yet.
