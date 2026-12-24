@@ -1562,3 +1562,114 @@ function inr(paise: bigint): string {
 function rupeesTwo(paise: bigint): string {
   return `${paise / 100n}.${(paise % 100n).toString().padStart(2, "0")}`;
 }
+
+test("12. the owner reviews team performance; an own-scope employee sees only themselves (AC-16)", async () => {
+  type Row = {
+    employee: { employeeId: string; name: string };
+    enquiries: { created: number; open: number; won: number; lost: number };
+    conversionBps: number | null;
+    followUps: { completed: number; overdueOpen: number };
+    quotations: { created: number; converted: number };
+    bookings: { created: number; cancelled: number };
+    revenuePaise?: string;
+  };
+  const percent = (bps: number | null) =>
+    bps === null ? "—" : `${Math.trunc(bps / 100)}.${String(bps % 100).padStart(2, "0")}%`;
+  const cellsOf = (r: Row) => [
+    r.employee.name,
+    String(r.enquiries.created),
+    String(r.enquiries.won),
+    String(r.enquiries.lost),
+    String(r.enquiries.open),
+    percent(r.conversionBps),
+    String(r.followUps.completed),
+    String(r.followUps.overdueOpen),
+    String(r.quotations.created),
+    String(r.quotations.converted),
+    String(r.bookings.created),
+    String(r.bookings.cancelled),
+  ];
+
+  // The owner: everyone, with revenue. The page's default period (month to date) includes today's records.
+  await ownerPage.goto("/reports/performance");
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: "Team performance" }),
+  ).toBeVisible();
+  const from = await ownerPage.getByLabel("From").inputValue();
+  const to = await ownerPage.getByLabel("To").inputValue();
+  const list = await api(ownerPage, "GET", `/reports/employee-performance?from=${from}&to=${to}`);
+  expect(list.status()).toBe(200);
+  const items = ((await list.json()) as { items: Row[] }).items;
+  // Step 9 handed the sales employee's CRM work over, and figures follow the current owner (D-097),
+  // so check whichever row now carries this run's enquiries and bookings.
+  expect(items.some((r) => r.employee.employeeId === sales.employeeId)).toBe(true);
+  const salesRow = items.find((r) => r.enquiries.created >= 1 && r.bookings.created >= 1);
+  if (!salesRow) throw new Error(`no row with enquiries and bookings: ${JSON.stringify(items)}`);
+  expect(typeof salesRow.revenuePaise).toBe("string");
+
+  const table = ownerPage.getByRole("table", { name: "Employee performance" });
+  await expect(table.getByRole("columnheader", { name: "Revenue" })).toBeVisible();
+  const uiRow = table.getByRole("row").filter({ hasText: salesRow.employee.name });
+  await expect(uiRow.getByRole("cell")).toHaveText([
+    ...cellsOf(salesRow),
+    inr(BigInt(salesRow.revenuePaise ?? "0")),
+  ]);
+  await expect(table.getByRole("row")).toHaveCount(items.length + 1);
+
+  // The detail page for the sales employee, from the link.
+  await uiRow.getByRole("link", { name: salesRow.employee.name }).click();
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: salesRow.employee.name }),
+  ).toBeVisible();
+  await expect(ownerPage.getByText("Employee performance").first()).toBeVisible();
+
+  // Another employee with reports.view at own scope (no financial key): one row, no money, 404 for a colleague.
+  await grant(ownerPage, other.employeeId as string, [
+    { module: "enquiries", action: "view", scope: "own" },
+    { module: "quotations", action: "view", scope: "own" },
+    { module: "reports", action: "view", scope: "own" },
+  ]);
+  const page = other.page as Page;
+  await page.goto("/reports/performance");
+  await expect(page.getByRole("heading", { level: 1, name: "Team performance" })).toBeVisible();
+  const own = page.getByRole("table", { name: "Employee performance" });
+  await expect(own.getByRole("row")).toHaveCount(2);
+  await expect(own.getByRole("row").nth(1)).toContainText(other.name);
+  await expect(own.getByRole("columnheader", { name: "Revenue" })).toHaveCount(0);
+
+  const mine = await api(
+    page,
+    "GET",
+    `/employees/${other.employeeId}/performance?from=${from}&to=${to}`,
+  );
+  expect(mine.status()).toBe(200);
+  expect(keysOf(await mine.json()).filter((k) => /paise|revenue/i.test(k))).toEqual([]);
+  const colleague = await api(
+    page,
+    "GET",
+    `/employees/${sales.employeeId}/performance?from=${from}&to=${to}`,
+  );
+  const missing = await api(
+    page,
+    "GET",
+    `/employees/00000000-0000-4000-8000-000000000000/performance?from=${from}&to=${to}`,
+  );
+  expect(colleague.status()).toBe(404);
+  expect(missing.status()).toBe(404);
+  // Identical apart from the per-request correlation id.
+  const body = async (r: typeof colleague) => {
+    const rest = { ...((await r.json()) as Record<string, unknown>) };
+    delete rest.correlationId;
+    return rest;
+  };
+  expect(await body(colleague)).toEqual(await body(missing));
+  await page.goto(`/reports/performance/${sales.employeeId}?from=${from}&to=${to}`);
+  await expect(page.getByText("Not found or no access.")).toBeVisible();
+
+  // Without reports.view: refused.
+  expect(
+    (
+      await api(sales.page as Page, "GET", `/reports/employee-performance?from=${from}&to=${to}`)
+    ).status(),
+  ).toBe(403);
+});
