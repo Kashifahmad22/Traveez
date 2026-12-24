@@ -311,6 +311,10 @@ export const ROUTES: readonly RouteSpec[] = [
   route("GET", "/reports/employee-performance", P("reports.view"), {
     query: () => "?from=2026-11-01&to=2026-11-30",
   }),
+  // ANL-002-BE (D-098): business summary by department; own/assigned scope is refused (403 naming reports.view).
+  route("GET", "/reports/business-summary", P("reports.view"), {
+    query: () => "?from=2026-11-01&to=2026-11-30",
+  }),
   route("POST", "/employees/:id/deactivate", P("employees.edit"), {
     idKind: "employee",
     body: () => ({ reason }),

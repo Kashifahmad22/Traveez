@@ -749,6 +749,24 @@ add 'M147 performance period end at 00:00 UTC instead of 00:00 IST (a 00:10 IST 
   '    end: istDayStart(istNextDate(to)),' \
   '    end: new Date(`${istNextDate(to)}T00:00:00Z`),'
 
+
+# ANL-002-BE (business summary, D-098: M148-M150). M148: the department reach is ignored (a department manager sees every
+# department and the no-department row). M149: the money keys are returned without sensitive.financial_reports (the key is
+# present for everyone). M150: TCS added into collected (the receipt amount plus its TCS). Killed by the ANL-002 DB spec
+# (test/db/anl2-business-summary.db.spec.ts) and the pure unit spec (test/reports-business-summary.spec.ts).
+add 'M148 business summary department reach ignored (a department manager sees every department and the no-department row)' \
+  src/reports/business-summary.service.ts \
+  '  if (s === "department") return { kind: "department", departmentIds: [...p.departmentIds] };' \
+  '  if (s === "department") return { kind: "all" };'
+add 'M149 business summary money keys returned without sensitive.financial_reports (the financial keys are present for every audience)' \
+  src/reports/business-summary-figures.ts \
+  '    ...(input.includeMoney' \
+  '    ...(true || input.includeMoney'
+add 'M150 business summary collected adds the TCS of each receipt (TCS is revenue-neutral cash, D-096: excluded)' \
+  src/reports/business-summary.service.ts \
+  'p."amountPaise" AS v' \
+  'p."amountPaise" + COALESCE(p."tcsPaise", 0) AS v'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -773,8 +791,8 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts test/db/fin6-cancellation.db.spec.ts test/db/fin7-tcs.db.spec.ts test/db/book3-payment-status.db.spec.ts test/db/anl1-performance.db.spec.ts
-    pnpm -s exec vitest run --bail=1 test/invoice-rules.spec.ts test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts test/finance-exports.spec.ts test/payments-tcs.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts test/db/fin6-cancellation.db.spec.ts test/db/fin7-tcs.db.spec.ts test/db/book3-payment-status.db.spec.ts test/db/anl1-performance.db.spec.ts test/db/anl2-business-summary.db.spec.ts
+    pnpm -s exec vitest run --bail=1 test/invoice-rules.spec.ts test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts test/finance-exports.spec.ts test/payments-tcs.spec.ts test/reports-business-summary.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
   restore
