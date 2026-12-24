@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type BookingDetail, type BookingStatus } from "@ghar/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -11,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { bookingsApi } from "../api/bookings-api";
 import { BOOKING_STATUS_LABELS, STATUS_ACTION_LABELS } from "../labels";
 import { BookingMutationAlert } from "./booking-mutation-alert";
-import { useBookingWrite } from "./use-booking-write";
+import { invalidateBookingMoneyViews, useBookingWrite } from "./use-booking-write";
 
 interface MoveVars {
   to: BookingStatus;
@@ -55,6 +56,7 @@ export function StatusPanel({ booking }: { booking: BookingDetail }) {
 }
 
 function useMove(booking: BookingDetail, onDone: () => void) {
+  const queryClient = useQueryClient();
   return useBookingWrite(
     booking.id,
     (vars: MoveVars) =>
@@ -63,7 +65,10 @@ function useMove(booking: BookingDetail, onDone: () => void) {
         to: vars.to,
         ...(vars.reason === undefined ? {} : { reason: vars.reason }),
       }),
-    onDone,
+    () => {
+      invalidateBookingMoneyViews(queryClient, booking.id);
+      onDone();
+    },
   );
 }
 

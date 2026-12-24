@@ -21,6 +21,7 @@ import { BOOKINGS_PATH } from "../paths";
 import { bookingKeys } from "../query-keys";
 import { AcceptedQuotationView } from "./accepted-quotation-view";
 import { AcceptanceFacts, TripFacts } from "./booking-facts";
+import { PaymentStatusBadges } from "../payment-status-badges";
 import { HistoryList } from "./history-list";
 import { OperationalDetails } from "./operational-form";
 import { canSeeServices } from "../services/permissions";
@@ -81,6 +82,7 @@ function BookingView({ booking }: { booking: BookingDetail }) {
           <Badge tone={BOOKING_STATUS_TONES[booking.status]}>
             {BOOKING_STATUS_LABELS[booking.status]}
           </Badge>
+          <PaymentStatusBadges paymentStatus={booking.paymentStatus} />
         </div>
         <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
           <div>

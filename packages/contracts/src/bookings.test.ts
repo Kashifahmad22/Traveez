@@ -225,6 +225,7 @@ describe("booking audiences (D-078 review: commercial fields are deny-by-default
       travelStart: null,
       travelEnd: null,
       travellers: { adults: 2, children: 0, infants: 0 },
+      paymentStatus: { status: "UNPAID", overdue: false },
       createdAt: "2026-12-09T10:00:00.000Z",
       updatedAt: "2026-12-09T10:00:00.000Z",
     };

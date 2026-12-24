@@ -126,7 +126,10 @@ describe("payments section: figures are the server's", () => {
     );
     expect(summaryValue("Net received")).toBe("₹1,234.00");
     expect(summaryValue("Outstanding balance")).toBe("₹0.01");
-    expect(screen.getByText("Unpaid")).toBeInTheDocument();
+    // The collection status shown in the payments summary (the booking header also has a badge, BOOK-003).
+    expect(
+      screen.getByRole("heading", { name: "Payments" }).closest("section")?.textContent ?? "",
+    ).toContain("Unpaid");
   });
 
   it("shows pending only when the server reports an amount, labelled not yet counted", async () => {

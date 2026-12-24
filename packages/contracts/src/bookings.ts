@@ -42,6 +42,7 @@
  * append-only.
  */
 import { z } from "zod";
+import { bookingPaymentStatusSchema } from "./payment-status.js";
 import {
   BOOKING_STATUSES,
   type BookingStatus,
@@ -196,6 +197,8 @@ const summaryFields = {
   travelStart: calendarDateSchema.nullable(),
   travelEnd: calendarDateSchema.nullable(),
   travellers: bookingTravellersSchema,
+  /** AC-15 (D-095): collection status and overdue flag only; no amounts (payment-status.ts). */
+  paymentStatus: bookingPaymentStatusSchema,
   createdAt: instantSchema,
   updatedAt: instantSchema,
 };

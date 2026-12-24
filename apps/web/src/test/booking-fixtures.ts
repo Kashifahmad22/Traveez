@@ -36,6 +36,7 @@ export function bookingSummary(overrides: Partial<CommercialSummary> = {}): Comm
     travelEnd: "2026-12-23",
     travellers: { adults: 2, children: 1, infants: 0 },
     totalPaise: ACCEPTED_TOTAL_PAISE,
+    paymentStatus: { status: "UNPAID", overdue: false },
     createdAt: BOOKING_TEST_TIME,
     updatedAt: BOOKING_TEST_TIME,
     ...overrides,

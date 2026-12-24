@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import {
   BOOKING_SERVICE_FORBIDDEN_KEY,
-  PAYMENT_VIEW_KEY,
+  paymentLeakKeys,
   QUOTATION_SALES_FORBIDDEN_KEY,
   QUOTATION_WHATSAPP_ATTACH_NOTICE,
 } from "@ghar/contracts";
@@ -742,10 +742,19 @@ test("6. accounts records an advance and a cheque, confirms it, downloads a rece
   const salesBooking = (await (
     await api(salesPage, "GET", `/bookings/${bookingId}`)
   ).json()) as unknown;
-  expect(keysOf(salesBooking).filter((k) => PAYMENT_VIEW_KEY.test(k))).toEqual([]);
+  // AC-15 (D-095): the booking view carries the payment status only, and no other payment key.
+  expect(paymentLeakKeys(salesBooking)).toEqual([]);
+  expect((salesBooking as { paymentStatus: unknown }).paymentStatus).toEqual({
+    status: "PARTIALLY_PAID",
+    overdue: false,
+  });
   await salesPage.goto(`/trips/bookings/${bookingId}`);
   await expect(salesPage.getByRole("heading", { level: 1, name: /^Booking B-/ })).toBeVisible();
   await expect(salesPage.getByRole("region", { name: "Payments" })).toHaveCount(0);
+  await expect(
+    salesPage.getByRole("img", { name: "Payment status: Partially paid" }),
+  ).toBeVisible();
+  await expect(salesPage.getByText(/Receipt|R-\d{4}-\d{4}/)).toHaveCount(0);
 });
 
 /** A calendar date in Asia/Kolkata, `days` from today. */

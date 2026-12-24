@@ -13,6 +13,9 @@ export const INSTALMENT_STATE_TONES: Record<InstalmentState, BadgeTone> = {
   PAID: "success",
 };
 
+/** Status cell of every instalment on a CANCELLED booking (label only; the server's figures are unchanged). */
+export const CANCELLED_INSTALMENT_LABEL = "Not due (cancelled)";
+
 export const DUE_FILTER_LABELS = {
   overdue: "Overdue",
   upcoming: "Upcoming",

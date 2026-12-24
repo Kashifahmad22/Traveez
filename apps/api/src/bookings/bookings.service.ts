@@ -27,6 +27,7 @@ import { FUTURE_SKEW_MS, type CrmMeta } from "../crm/crm-common";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import { EnquiryAccessService } from "../enquiries/enquiry-access.service";
 import { kolkataToday, kolkataYear, lockQuotation } from "../quotations/quotation-lock";
+import { loadBookingPaymentStatuses, statusOf } from "../payments/payment-status";
 import { QuotationAccessService } from "../quotations/quotation-access.service";
 import {
   customerViewOf,
@@ -94,18 +95,28 @@ export class BookingsService {
         },
       ],
     };
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.booking.count({ where }),
-      this.prisma.booking.findMany({
+    // One snapshot: the page, its count and its payment statuses (batch queries, no N+1; AC-15).
+    const { total, rows, statuses } = await this.prisma.$transaction(async (tx) => {
+      const count = await tx.booking.count({ where });
+      const page = await tx.booking.findMany({
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
         include: { quotation: { select: QUOTATION_SCOPE_SELECT } },
-      }),
-    ]);
+      });
+      const paid = await loadBookingPaymentStatuses(
+        tx,
+        p.organizationId,
+        page,
+        kolkataToday(new Date()),
+      );
+      return { total: count, rows: page, statuses: paid };
+    });
     return {
-      items: rows.map((r) => summaryOf(r, this.audienceOf(p, r.quotation))),
+      items: rows.map((r) =>
+        summaryOf(r, this.audienceOf(p, r.quotation), statusOf(statuses, r.id)),
+      ),
       page: q.page,
       pageSize: q.pageSize,
       total,
@@ -478,10 +489,17 @@ export class BookingsService {
       row.enquiry.archivedAt === null &&
       row.customer.archivedAt === null;
     const allowedTransitions = editable ? [...BOOKING_TRANSITIONS[row.status]] : [];
+    const statuses = await loadBookingPaymentStatuses(
+      this.prisma,
+      p.organizationId,
+      [row],
+      kolkataToday(new Date()),
+    );
     return detailOf(row, {
       allowedTransitions,
       canEdit: editable && !CLOSED.includes(row.status),
       audience: this.audienceOf(p, row.quotation),
+      paymentStatus: statusOf(statuses, row.id),
     });
   }
 

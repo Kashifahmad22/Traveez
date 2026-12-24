@@ -122,3 +122,66 @@ describe("bookings list", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });
+
+describe("bookings list: payment status (AC-15, D-095)", () => {
+  const STATUS_CASES = [
+    { status: "UNPAID", label: "Unpaid" },
+    { status: "PARTIALLY_PAID", label: "Partially paid" },
+    { status: "PAID", label: "Paid" },
+    { status: "REFUNDED", label: "Refunded" },
+  ] as const;
+
+  it("has a Payment column header", async () => {
+    serveList({ items: [bookingSummary()], page: 1, pageSize: 25, total: 1 });
+    renderApp(BOOKINGS_PATH);
+    await screen.findByRole("table");
+    expect(screen.getByRole("columnheader", { name: "Payment" })).toBeInTheDocument();
+  });
+
+  it.each(STATUS_CASES)(
+    "shows a $label badge named for screen readers",
+    async ({ status, label }) => {
+      serveList({
+        items: [bookingSummary({ paymentStatus: { status, overdue: false } })],
+        page: 1,
+        pageSize: 25,
+        total: 1,
+      });
+      renderApp(BOOKINGS_PATH);
+      const row = at(rowsOf(await screen.findByRole("table")), 0);
+      expect(within(row).getByRole("img", { name: `Payment status: ${label}` })).toHaveTextContent(
+        label,
+      );
+      expect(within(row).queryByRole("img", { name: "Payment overdue" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("adds an Overdue badge when an instalment is overdue", async () => {
+    serveList({
+      items: [bookingSummary({ paymentStatus: { status: "PARTIALLY_PAID", overdue: true } })],
+      page: 1,
+      pageSize: 25,
+      total: 1,
+    });
+    renderApp(BOOKINGS_PATH);
+    const row = at(rowsOf(await screen.findByRole("table")), 0);
+    expect(within(row).getByRole("img", { name: "Payment overdue" })).toHaveTextContent("Overdue");
+    expect(
+      within(row).getByRole("img", { name: "Payment status: Partially paid" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the payment badge for an operational row too, with no amount", async () => {
+    const operational = Object.fromEntries(
+      Object.entries({
+        ...bookingSummary({ paymentStatus: { status: "PAID", overdue: false } }),
+        audience: "OPERATIONAL",
+      }).filter(([k]) => k !== "totalPaise"),
+    ) as unknown as Parameters<typeof serveList>[0]["items"][number];
+    serveList({ items: [operational], page: 1, pageSize: 25, total: 1 });
+    renderApp(BOOKINGS_PATH);
+    const row = at(rowsOf(await screen.findByRole("table")), 0);
+    expect(within(row).getByRole("img", { name: "Payment status: Paid" })).toBeInTheDocument();
+    expect(row.textContent ?? "").not.toMatch(/₹/);
+  });
+});

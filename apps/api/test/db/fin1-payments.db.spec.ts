@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PAYMENT_VIEW_KEY } from "@ghar/contracts";
+import { paymentLeakKeys } from "@ghar/contracts";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_TEMPLATES } from "../../src/db/seed-data";
@@ -25,7 +25,6 @@ import {
   freshBooking,
   hotelRecord,
   kolkataDate,
-  keysOf,
   salesGrants,
   vehicleRecord,
 } from "./support/fin1";
@@ -980,7 +979,10 @@ describe("access: sensitive key, record scope, organisation, templates", () => {
 
   it("the booking view of such a user has no payment key at all", async () => {
     const res = await noSens.get(`${B}/${first()}`);
-    expect(keysOf(res.body).filter((k) => PAYMENT_VIEW_KEY.test(k))).toEqual([]);
+    expect(paymentLeakKeys(res.body)).toEqual([]);
+    // AC-15 (D-095): the status alone is shown, without the sensitive key.
+    const view = (await listOf(acc, first())).body.summary as { status: string };
+    expect(res.body.paymentStatus).toEqual({ status: view.status, overdue: expect.any(Boolean) });
   });
 
   it("read-only finance sees the ledger with canRecord and canReturn false; cannot record or refund (403)", async () => {
@@ -1041,21 +1043,15 @@ describe("access: sensitive key, record scope, organisation, templates", () => {
   it("the booking list and detail of sales, operations and hotel users carry no payment key", async () => {
     for (const who of [salesExec, ops, hotelMgr, transport, f.sales]) {
       const list = await who.get(B);
-      expect(
-        keysOf(list.body).filter((k) => PAYMENT_VIEW_KEY.test(k)),
-        "list",
-      ).toEqual([]);
+      expect(paymentLeakKeys(list.body), "list").toEqual([]);
       const detail = await who.get(`${B}/${first()}`);
       if (detail.status === 200) {
-        expect(
-          keysOf(detail.body).filter((k) => PAYMENT_VIEW_KEY.test(k)),
-          "detail",
-        ).toEqual([]);
+        expect(paymentLeakKeys(detail.body), "detail").toEqual([]);
       }
     }
     const customer = await f.sales.get(`${API}/customers/${bkOf("main").customerId}`);
     expect(customer.status).toBe(200);
-    expect(keysOf(customer.body).filter((k) => PAYMENT_VIEW_KEY.test(k))).toEqual([]);
+    expect(paymentLeakKeys(customer.body)).toEqual([]);
   });
 
   it("payments and returns are linked to the right booking and customer", async () => {

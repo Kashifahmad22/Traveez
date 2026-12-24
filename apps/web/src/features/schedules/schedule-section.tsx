@@ -90,7 +90,7 @@ function ScheduleBody({ bookingId, schedule }: { bookingId: string; schedule: Bo
           <p className="text-xs text-muted-foreground">
             Figures as of today, {formatCalendarDate(schedule.today)} (IST).
           </p>
-          <ScheduleTable current={current} />
+          <ScheduleTable current={current} cancelled={cancelled} />
         </>
       ) : (
         <div className="space-y-3 rounded-md border border-dashed border-border p-4">
