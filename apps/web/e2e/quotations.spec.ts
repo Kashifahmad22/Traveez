@@ -1673,3 +1673,85 @@ test("12. the owner reviews team performance; an own-scope employee sees only th
     ).status(),
   ).toBe(403);
 });
+
+test("13. the owner reads the business summary by department; own scope is refused", async () => {
+  type Row = {
+    department: { departmentId: string; name: string } | null;
+    enquiriesCreated: number;
+    enquiriesWon: number;
+    conversionBps: number | null;
+    quotationsCreated: number;
+    bookingsCreated: number;
+    bookingsCancelled: number;
+    bookedPaise?: string;
+    collectedPaise?: string;
+    receivablePaise?: string;
+  };
+  const percent = (bps: number | null) =>
+    bps === null ? "—" : `${Math.trunc(bps / 100)}.${String(bps % 100).padStart(2, "0")}%`;
+  const signed = (paise: string) => {
+    const v = BigInt(paise);
+    return v < 0n ? `-${inr(-v)}` : inr(v);
+  };
+  const cellsOf = (r: Row, label: string) => [
+    label,
+    String(r.enquiriesCreated),
+    String(r.enquiriesWon),
+    percent(r.conversionBps),
+    String(r.quotationsCreated),
+    String(r.bookingsCreated),
+    String(r.bookingsCancelled),
+    inr(BigInt(r.bookedPaise ?? "0")),
+    signed(r.collectedPaise ?? "0"),
+    inr(BigInt(r.receivablePaise ?? "0")),
+  ];
+
+  // The owner (all scope, financial key): every department plus the no-department row, with money.
+  await ownerPage.goto("/reports/business");
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: "Business summary" }),
+  ).toBeVisible();
+  const from = await ownerPage.getByLabel("From", { exact: true }).inputValue();
+  const to = await ownerPage.getByLabel("To", { exact: true }).inputValue();
+  const res = await api(ownerPage, "GET", `/reports/business-summary?from=${from}&to=${to}`);
+  expect(res.status()).toBe(200);
+  const summary = (await res.json()) as { rows: Row[]; total: Row };
+  // This run's records sit in the staff's department, created today: the period counts them.
+  expect(summary.total.enquiriesCreated).toBeGreaterThanOrEqual(1);
+  expect(summary.total.bookingsCreated).toBeGreaterThanOrEqual(1);
+  expect(typeof summary.total.bookedPaise).toBe("string");
+  expect(BigInt(summary.total.collectedPaise ?? "0")).toBeGreaterThan(0n);
+
+  const table = ownerPage.getByRole("table", { name: "Business summary by department" });
+  for (const name of ["Booked", "Collected", "Receivable"])
+    await expect(table.getByRole("columnheader", { name })).toBeVisible();
+  // Department rows: the name is the first cell; the total row has a "Total" row header.
+  for (const r of summary.rows) {
+    const label = r.department?.name ?? "No department";
+    await expect(
+      table
+        .getByRole("row")
+        .filter({ has: ownerPage.getByRole("cell", { name: label, exact: true }) })
+        .getByRole("cell"),
+    ).toHaveText(cellsOf(r, label));
+  }
+  await expect(table.getByRole("row", { name: "Total" }).getByRole("cell")).toHaveText(
+    cellsOf(summary.total, "Total").slice(1),
+  );
+
+  // An own-scope reports.view holder (step 12): no nav entry, the page is refused, and the API answers 403.
+  const page = other.page as Page;
+  await page.goto("/reports/performance");
+  await expect(page.getByRole("link", { name: "Business summary" })).toHaveCount(0);
+  await page.goto("/reports/business");
+  await expect(page.getByText("You do not have permission for this action.")).toBeVisible();
+  expect((await api(page, "GET", `/reports/business-summary?from=${from}&to=${to}`)).status()).toBe(
+    403,
+  );
+  // No reports.view at all: 403.
+  expect(
+    (
+      await api(accounts.page as Page, "GET", `/reports/business-summary?from=${from}&to=${to}`)
+    ).status(),
+  ).toBe(403);
+});
