@@ -269,7 +269,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | Later | Profitability (ANL-003), FX gain/loss, automations | — | — | — | Detailed in turn |
 
 ### ANL-002 — Business summary (owner's monthly review)
-**Status:** in progress (branch `feature/anl-002-business-summary`, stacked on ANL-001 #55; D-098). Contracts 0.31.0.
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/anl-002-business-summary`, stacked on ANL-001 #55; D-098). Contracts 0.31.0. Local results 24 Dec 2026 on `5de5317`: `pnpm check` passed; PostgreSQL suites 1205 passed; real-backend E2E 78 passed; mutants M59–M63, M136, M137, M142–M150 killed (16/16).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
