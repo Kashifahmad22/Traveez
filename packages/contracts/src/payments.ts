@@ -60,6 +60,7 @@ import type { CrmRoute } from "./crm.js";
 import { cancellationSettlementSchema } from "./cancellations.js";
 import { employeeRefSchema } from "./customers.js";
 import { nonNegativePaiseSchema } from "./money.js";
+import { bookingTcsSummarySchema, paymentTcsSchema } from "./tcs.js";
 
 export const PAYMENT_METHODS = ["CASH", "BANK_TRANSFER", "UPI", "CARD", "CHEQUE", "OTHER"] as const;
 export const paymentMethodSchema = z.enum(PAYMENT_METHODS);
@@ -189,6 +190,8 @@ export const paymentSchema = z.strictObject({
   /** amount − Σ returns for RECEIVED payments; "0" otherwise. Server-computed. */
   refundablePaise: nonNegativePaiseSchema,
   returns: z.array(paymentReturnSchema),
+  /** FIN-007 (D-096): RECEIVED payments of a TCS booking; null otherwise. Frozen when received. */
+  tcs: paymentTcsSchema.nullable(),
 });
 export type Payment = z.infer<typeof paymentSchema>;
 
@@ -201,6 +204,8 @@ export const collectionSummarySchema = z.strictObject({
   netReceivedPaise: nonNegativePaiseSchema,
   outstandingPaise: nonNegativePaiseSchema,
   status: collectionStatusSchema,
+  /** FIN-007 (D-096): TCS collected in addition to the amounts above; null for a booking without TCS. */
+  tcs: bookingTcsSummarySchema.nullable(),
 });
 export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 
@@ -236,6 +241,8 @@ export const receiptSnapshotSchema = z.strictObject({
   receivedOn: calendarDateSchema,
   reference: z.string().nullable(),
   recordedByName: z.string(),
+  /** FIN-007 (D-096): present for a TCS booking; absent on receipts issued before FIN-007 or without TCS. */
+  tcs: paymentTcsSchema.optional(),
 });
 export type ReceiptSnapshot = z.infer<typeof receiptSnapshotSchema>;
 

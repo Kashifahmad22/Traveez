@@ -140,6 +140,7 @@ describe("views", () => {
           recordedAt: "2026-12-05T10:00:00.000Z",
         },
       ],
+      tcs: null,
     });
     expect(p.returns).toHaveLength(1);
   });
