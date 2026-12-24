@@ -24,6 +24,7 @@ import { ItinerariesModule } from "./itineraries/itineraries.module";
 import { ItineraryTemplatesModule } from "./itinerary-templates/itinerary-templates.module";
 import { AuditLogsModule } from "./audit-logs/audit-logs.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
+import { ReportsModule } from "./reports/reports.module";
 import { PricingModule } from "./pricing/pricing.module";
 import { PricingDataModule } from "./pricing-data/pricing-data.module";
 import { QuotationsModule } from "./quotations/quotations.module";
@@ -84,6 +85,7 @@ export class AppModule {
         DepartmentsModule,
         AuditLogsModule,
         DashboardModule,
+        ReportsModule,
         PricingDataModule,
         PricingModule,
         QuotationsModule,

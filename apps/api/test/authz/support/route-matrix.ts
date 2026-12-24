@@ -303,6 +303,14 @@ export const ROUTES: readonly RouteSpec[] = [
     body: () => ({ designation: "Changed by matrix", reason }),
   }),
   route("GET", "/employees/:id/activation", P("employees.view"), { idKind: "employee" }),
+  // ANL-001-BE (D-097, AC-16): employee performance, record scope by the employee scope rule.
+  route("GET", "/employees/:id/performance", P("reports.view"), {
+    idKind: "employee",
+    query: () => "?from=2026-11-01&to=2026-11-30",
+  }),
+  route("GET", "/reports/employee-performance", P("reports.view"), {
+    query: () => "?from=2026-11-01&to=2026-11-30",
+  }),
   route("POST", "/employees/:id/deactivate", P("employees.edit"), {
     idKind: "employee",
     body: () => ({ reason }),

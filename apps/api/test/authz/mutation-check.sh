@@ -727,6 +727,28 @@ add 'M143 TCS rule picked by today'"'"'s date instead of the receipt date (a 31 
   '    rule = await tcsRuleOn(db, organizationId, dayOf(receivedOn));' \
   '    rule = await tcsRuleOn(db, organizationId, new Date());'
 
+# ANL-001-BE (employee performance, D-097: M144-M147). M144: the employee scope check is skipped on the single route
+# (a colleague's performance is served, AC-16). M145: revenue returned without sensitive.financial_reports (the key is
+# present for everyone). M146: the list is organisation-wide instead of the caller's reports.view scope. M147: the period
+# end is taken at 00:00 UTC instead of 00:00 IST (a 00:10 IST enquiry of the day after `to` counts). Killed by the
+# ANL-001 DB spec (test/db/anl1-performance.db.spec.ts) and the Phase 6 authz spec (test/authz/phase6.authz.spec.ts).
+add 'M144 employee scope check skipped on the performance single route (a colleague performance is served, AC-16)' \
+  src/reports/performance.service.ts \
+  '    if (!e || !canAccessEmployee(p, REPORT_KEY, e)) throw new NotFoundException();' \
+  '    if (!e) throw new NotFoundException();'
+add 'M145 revenuePaise returned without sensitive.financial_reports (the financial key is present for every audience)' \
+  src/reports/performance-figures.ts \
+  '    ...(input.includeRevenue ? { revenuePaise: c.revenuePaise.toString() } : {}),' \
+  '    ...({ revenuePaise: c.revenuePaise.toString() }),'
+add 'M146 performance list organisation-wide instead of the caller reports.view scope' \
+  src/reports/performance.service.ts \
+  '      where: employeeScopeWhere(p, REPORT_KEY) as Prisma.EmployeeWhereInput,' \
+  '      where: { organizationId: p.organizationId },'
+add 'M147 performance period end at 00:00 UTC instead of 00:00 IST (a 00:10 IST enquiry of the day after `to` counts)' \
+  src/reports/performance-window.ts \
+  '    end: istDayStart(istNextDate(to)),' \
+  '    end: new Date(`${istNextDate(to)}T00:00:00Z`),'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -751,7 +773,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts test/db/fin6-cancellation.db.spec.ts test/db/fin7-tcs.db.spec.ts test/db/book3-payment-status.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts test/db/fin6-cancellation.db.spec.ts test/db/fin7-tcs.db.spec.ts test/db/book3-payment-status.db.spec.ts test/db/anl1-performance.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/invoice-rules.spec.ts test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts test/finance-exports.spec.ts test/payments-tcs.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
