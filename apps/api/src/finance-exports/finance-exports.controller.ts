@@ -75,6 +75,18 @@ export class FinanceExportsController {
     return csvAttachment(res, "purchase-register", q, out);
   }
 
+  @Get("tcs-register")
+  @Requires("finance.export")
+  async tcs(
+    @Auth() a: RequestAuth,
+    @Query(ZodPipe(financeExportQuerySchema)) q: FinanceExportQuery,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const out = await this.svc.tcsRegister(a.principal, q, requestMeta(req));
+    return csvAttachment(res, "tcs-register", q, out);
+  }
+
   @Get("supplier-payments-register")
   @Requires("finance.export")
   async supplierPayments(

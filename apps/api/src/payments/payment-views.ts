@@ -17,6 +17,7 @@ import {
 } from "@ghar/contracts";
 import type { Prisma } from "../generated/prisma/client";
 import { collectionOf, refundableOf } from "./collection";
+import { type TcsLedgerRow, tcsOfColumns, tcsSummaryOf, tcsView } from "./tcs";
 
 /** Payments oldest first (recordedAt, id); their returns oldest first. */
 export const PAYMENT_INCLUDE = {
@@ -36,8 +37,9 @@ const day = (d: Date | null): string | null => (d === null ? null : d.toISOStrin
 const ref = (e: { id: string; name: string } | null) =>
   e === null ? null : { employeeId: e.id, name: e.name };
 
-/** The payment as the contract shows it (strict; server-computed refundable remainder). */
+/** The payment as the contract shows it (strict; server-computed refundable remainder and frozen TCS). */
 export function paymentOf(row: PaymentRow): Payment {
+  const tcs = tcsOfColumns(row);
   const refundable = refundableOf({
     status: row.status as PaymentStatus,
     amountPaise: row.amountPaise,
@@ -66,6 +68,7 @@ export function paymentOf(row: PaymentRow): Payment {
     failedAt: row.failedAt === null ? null : iso(row.failedAt),
     failureReason: row.failureReason,
     refundablePaise: refundable.toString(),
+    tcs: tcs === null ? null : tcsView(tcs),
     returns: row.returns.map((r) => ({
       id: r.id,
       kind: r.kind,
@@ -117,8 +120,14 @@ export function bookingPaymentsOf(
   rows: readonly PaymentRow[],
   rights: { canRecord: boolean; canReturn: boolean; canSettleCancellation: boolean },
   settlement: SettlementRow | null,
+  tcsApplicable: boolean,
 ): BookingPayments {
-  const summary = collectionOf(
+  const ledgerTcs: TcsLedgerRow[] = rows.map((r) => ({
+    status: r.status as PaymentStatus,
+    tcs: tcsOfColumns(r),
+    reversed: r.returns.some((x) => x.kind === "REVERSAL"),
+  }));
+  const collection = collectionOf(
     booking.totalPaise,
     booking.status,
     rows.map((r) => ({
@@ -130,6 +139,7 @@ export function bookingPaymentsOf(
       })),
     })),
   );
+  const summary = { ...collection, tcs: tcsSummaryOf(ledgerTcs, tcsApplicable) };
   return bookingPaymentsSchema.parse({
     bookingId: booking.id,
     bookingNumber: booking.number,

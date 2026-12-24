@@ -717,6 +717,14 @@ add 'M142 booking views copy the net received amount into paymentStatus (the pay
   '  return { status: summary.status, overdue };' \
   '  return { status: summary.status, overdue, netReceivedPaise: summary.netReceivedPaise };'
 
+# FIN-007-BE (TCS on overseas-package receipts, D-096: M143). The TCS rule is looked up by the receipt date
+# (receivedOn), never by today's date: a receipt dated 31 Mar 2026 takes the 5% rule that ended that day, not the 2% rule
+# of 1 Apr. Killed by the FIN-007 DB spec (T6: the 31 Mar receipts and the preview).
+add 'M143 TCS rule picked by today'"'"'s date instead of the receipt date (a 31 Mar receipt takes the 1 Apr rule)' \
+  src/payments/tcs-lookup.ts \
+  '    rule = await tcsRuleOn(db, organizationId, dayOf(receivedOn));' \
+  '    rule = await tcsRuleOn(db, organizationId, new Date());'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -741,8 +749,8 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts test/db/fin6-cancellation.db.spec.ts test/db/book3-payment-status.db.spec.ts
-    pnpm -s exec vitest run --bail=1 test/invoice-rules.spec.ts test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts test/finance-exports.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts test/db/fin6-cancellation.db.spec.ts test/db/fin7-tcs.db.spec.ts test/db/book3-payment-status.db.spec.ts
+    pnpm -s exec vitest run --bail=1 test/invoice-rules.spec.ts test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts test/finance-exports.spec.ts test/payments-tcs.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?
   restore

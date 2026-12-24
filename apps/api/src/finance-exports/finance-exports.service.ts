@@ -34,11 +34,13 @@ import {
   type ReceiptEntry,
   type SalesDocument,
   type SupplierPaymentEntry,
+  type TcsEntry,
   purchaseRow,
   receiptRow,
   registerCsv,
   salesRow,
   supplierPaymentRow,
+  tcsRow,
 } from "./finance-export-rows";
 
 /** A finished register: the CSV text and the number of data rows (the audit row count). */
@@ -116,6 +118,20 @@ const RETURN_RECEIPT_SELECT = {
   returnedOn: true,
   recordedAt: true,
   payment: { select: { receiptNumber: true, method: true, reference: true } },
+  booking: { select: { number: true, customer: { select: { displayName: true } } } },
+} as const;
+
+/** A TCS-bearing payment (FIN-007): its frozen TCS columns and the booking and customer names. */
+const TCS_PAYMENT_SELECT = {
+  id: true,
+  receiptNumber: true,
+  receivedOn: true,
+  tcsStatus: true,
+  tcsRuleCode: true,
+  tcsRateBps: true,
+  tcsBasePaise: true,
+  tcsPaise: true,
+  tcsEstimate: true,
   booking: { select: { number: true, customer: { select: { displayName: true } } } },
 } as const;
 
@@ -319,6 +335,78 @@ export class FinanceExportsService {
     ];
     const rows: KeyedRow[] = withinExportLimit(entries).map(receiptRow);
     return this.finish(p, meta, "receipts-register", q, rows);
+  }
+
+  /**
+   * TCS register (FIN-007, D-096): RECEIVED payments of TCS bookings received in range (TCS, or TCS_RULE_MISSING
+   * with no rate or amount), and their reversals recorded in range as negative rows. Booking scope as receipts.
+   */
+  async tcsRegister(
+    p: Principal,
+    q: FinanceExportQuery,
+    meta: CrmMeta,
+  ): Promise<FinanceExportResult> {
+    assertSensitive(p, "tcs-register");
+    const receiptScope = {
+      AND: [
+        await this.access.listWhere(p, "finance.view"),
+        await this.access.listWhere(p, "finance.export"),
+      ],
+    };
+    const payments = await this.prisma.customerPayment.findMany({
+      where: {
+        organizationId: p.organizationId,
+        status: "RECEIVED",
+        tcsStatus: { not: null },
+        receivedOn: dateRange(q),
+        booking: { is: receiptScope },
+      },
+      select: TCS_PAYMENT_SELECT,
+      orderBy: [{ receivedOn: "asc" }, { id: "asc" }],
+      take: EXPORT_MAX_ROWS + 1,
+    });
+    const reversals = await this.prisma.customerPaymentReturn.findMany({
+      where: {
+        organizationId: p.organizationId,
+        kind: "REVERSAL",
+        recordedAt: istInstantRange(q),
+        payment: { is: { tcsStatus: { not: null } } },
+        booking: { is: receiptScope },
+      },
+      select: { id: true, recordedAt: true, payment: { select: TCS_PAYMENT_SELECT } },
+      orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
+      take: EXPORT_MAX_ROWS + 1,
+    });
+    const entryOf = (
+      pay: (typeof payments)[number],
+      base: { id: string; recordType: TcsEntry["recordType"]; date: string },
+    ): TcsEntry => ({
+      recordType: base.recordType,
+      id: base.id,
+      receiptNumber: pay.receiptNumber ?? "",
+      date: base.date,
+      bookingNumber: pay.booking.number,
+      customerName: pay.booking.customer.displayName,
+      basePaise: pay.tcsBasePaise ?? 0n,
+      rateBps: pay.tcsRateBps,
+      tcsPaise: pay.tcsPaise,
+      ruleCode: pay.tcsRuleCode,
+      estimate: pay.tcsEstimate,
+    });
+    const entries: TcsEntry[] = [
+      ...payments.map((r) =>
+        entryOf(r, {
+          id: r.id,
+          recordType: r.tcsStatus === "COLLECTED" ? "TCS" : "TCS_RULE_MISSING",
+          date: r.receivedOn === null ? "" : dayOf(r.receivedOn),
+        }),
+      ),
+      ...reversals.map((r) =>
+        entryOf(r.payment, { id: r.id, recordType: "REVERSAL", date: istDateOf(r.recordedAt) }),
+      ),
+    ];
+    const rows: KeyedRow[] = withinExportLimit(entries).map(tcsRow);
+    return this.finish(p, meta, "tcs-register", q, rows);
   }
 
   /** Purchases: supplier bills of the range (cancelled included), settled and outstanding as of the export. */

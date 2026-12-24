@@ -134,6 +134,50 @@ export function receiptRow(r: ReceiptEntry): KeyedRow {
   };
 }
 
+export type TcsRecordType = "TCS" | "TCS_RULE_MISSING" | "REVERSAL";
+
+/** One TCS register entry: a RECEIVED payment of a TCS booking, or the reversal of one (amounts unsigned here). */
+export interface TcsEntry {
+  recordType: TcsRecordType;
+  id: string;
+  receiptNumber: string;
+  date: string;
+  bookingNumber: string;
+  customerName: string;
+  basePaise: bigint;
+  rateBps: number | null;
+  tcsPaise: bigint | null;
+  ruleCode: string | null;
+  estimate: boolean | null;
+}
+
+/** "2.00" from basis points (integer arithmetic only); the register's rate is a plain decimal. */
+export function rateDecimalText(bps: number): string {
+  return `${Math.trunc(bps / 100)}.${String(bps % 100).padStart(2, "0")}`;
+}
+
+/** A TCS row: a reversal is negative (base and TCS); a rule-missing receipt has no rate, TCS or estimate. */
+export function tcsRow(t: TcsEntry): KeyedRow {
+  const sign: bigint = t.recordType === "REVERSAL" ? -1n : 1n;
+  return {
+    date: t.date,
+    number: t.receiptNumber,
+    id: t.id,
+    cells: [
+      t.recordType,
+      t.receiptNumber,
+      t.date,
+      t.bookingNumber,
+      t.customerName,
+      paiseToRupeesText(t.basePaise * sign),
+      t.rateBps === null ? "" : rateDecimalText(t.rateBps),
+      t.tcsPaise === null ? "" : paiseToRupeesText(t.tcsPaise * sign),
+      t.ruleCode ?? "",
+      t.estimate === null ? "" : String(t.estimate),
+    ],
+  };
+}
+
 export interface PurchaseBillEntry {
   id: string;
   supplierName: string;

@@ -19,7 +19,10 @@ import {
   type ReceiptSnapshot,
   type RecordPaymentRequest,
   type SetCancellationSettlementRequest,
+  type TcsPreview,
+  type TcsPreviewQuery,
   receiptSnapshotSchema,
+  tcsPreviewSchema,
 } from "@ghar/contracts";
 import { AuditService } from "../audit/audit.service";
 import { hasSensitive, type Principal } from "../access/access-core";
@@ -34,6 +37,8 @@ import { QuotationPdfRenderer } from "../quotations/quotation-pdf-renderer";
 import { kolkataToday, kolkataYear } from "../quotations/quotation-lock";
 import { toJsonInput } from "../quotations/quotation-json";
 import { collectionOf, recordableOf, refundableOf, type LedgerPayment } from "./collection";
+import { type FrozenTcs, tcsColumnsOf, tcsView } from "./tcs";
+import { bookingCollectsTcs, receiptTcs } from "./tcs-lookup";
 import {
   allocateReceiptSeq,
   isPaymentKeyViolation,
@@ -65,6 +70,7 @@ const BOOKING_SCOPE_SELECT = {
   createdById: true,
   departmentId: true,
   customerId: true,
+  quotationVersionId: true,
   number: true,
   status: true,
   totalPaise: true,
@@ -76,6 +82,14 @@ const SENSITIVE = "sensitive.customer_payments" as const;
 
 /** Calendar date (YYYY-MM-DD) as the UTC midnight Date a DATE column stores. */
 const dateOf = (iso: string): Date => new Date(`${iso}T00:00:00.000Z`);
+
+/** Audit metadata of a frozen TCS: codes only (no amounts). Empty for a payment without TCS. */
+function tcsAudit(tcs: FrozenTcs | null): { tcsStatus?: string; tcsRuleCode?: string | null } {
+  if (tcs === null) return {};
+  return tcs.status === "COLLECTED"
+    ? { tcsStatus: tcs.status, tcsRuleCode: tcs.ruleCode }
+    : { tcsStatus: tcs.status, tcsRuleCode: null };
+}
 
 function assertSensitive(p: Principal): void {
   if (!hasSensitive(p, SENSITIVE)) throw new PermissionDeniedException(SENSITIVE);
@@ -105,6 +119,8 @@ async function issueReceipt(
     recordedById: string;
     receivedOn: string;
     now: Date;
+    /** FIN-007: the frozen TCS of a TCS booking; null (no tcs in the snapshot) otherwise. */
+    tcs: FrozenTcs | null;
   },
 ): Promise<{ receiptNumber: string; snapshot: ReceiptSnapshot }> {
   const org = p.organizationId;
@@ -133,6 +149,7 @@ async function issueReceipt(
     receivedOn: f.receivedOn,
     reference: f.reference,
     recordedByName: recorder.name,
+    ...(f.tcs === null ? {} : { tcs: tcsView(f.tcs) }),
   });
   return { receiptNumber, snapshot };
 }
@@ -160,7 +177,13 @@ export class PaymentsService {
         settlement: await this.latestSettlement(tx, p.organizationId, b.id),
       };
     });
-    return bookingPaymentsOf(b, rows, await this.rights(p, b), settlement);
+    return bookingPaymentsOf(
+      b,
+      rows,
+      await this.rights(p, b),
+      settlement,
+      await bookingCollectsTcs(this.prisma, p.organizationId, b.quotationVersionId),
+    );
   }
 
   /**
@@ -227,7 +250,34 @@ export class PaymentsService {
       rows: await this.ledger(tx, org, b.id),
       settlement: await this.latestSettlement(tx, org, b.id),
     }));
-    return bookingPaymentsOf(b, rows, await this.rights(p, b), settlement);
+    return bookingPaymentsOf(
+      b,
+      rows,
+      await this.rights(p, b),
+      settlement,
+      await bookingCollectsTcs(this.prisma, org, b.quotationVersionId),
+    );
+  }
+
+  /**
+   * The TCS a receipt of `amountPaise` on `receivedOn` would carry (FIN-007, D-096). The same figures the record or
+   * confirm freezes (one computation in ./tcs-lookup); nothing is stored and no audit row is written (a preview of
+   * a rule, not a ledger read). Same guards as the other payment routes: finance.create, sensitive key, record scope.
+   */
+  async tcsPreview(p: Principal, bookingId: string, q: TcsPreviewQuery): Promise<TcsPreview> {
+    assertSensitive(p);
+    const b = await this.bookingFor(p, "finance.create", bookingId);
+    const r = await receiptTcs(
+      this.prisma,
+      p.organizationId,
+      b.quotationVersionId,
+      BigInt(q.amountPaise),
+      q.receivedOn,
+    );
+    return tcsPreviewSchema.parse({
+      applicable: r.applicable,
+      tcs: r.frozen === null ? null : tcsView(r.frozen),
+    });
   }
 
   private async auditRead(
@@ -320,6 +370,14 @@ export class PaymentsService {
       if (body.receivedOn > kolkataToday(now)) {
         throw paymentRule("date_in_future", "The received date cannot be in the future");
       }
+      // FIN-007: the TCS is frozen on confirmation, by the rule on the confirmed receivedOn (not the paid date).
+      const { frozen: tcs } = await receiptTcs(
+        tx,
+        org,
+        b.quotationVersionId,
+        pay.amountPaise,
+        body.receivedOn,
+      );
       const receipt = await issueReceipt(tx, p, b.id, {
         amount: pay.amountPaise,
         method: pay.method,
@@ -327,6 +385,7 @@ export class PaymentsService {
         recordedById: pay.recordedById,
         receivedOn: body.receivedOn,
         now,
+        tcs,
       });
       const res = await tx.customerPayment.updateMany({
         where: { id: paymentId, organizationId: org, status: "PENDING" },
@@ -337,6 +396,7 @@ export class PaymentsService {
           receiptSnapshot: toJsonInput(receipt.snapshot),
           confirmedById: p.employeeId,
           confirmedAt: now,
+          ...tcsColumnsOf(tcs),
         },
       });
       if (res.count !== 1) {
@@ -350,7 +410,11 @@ export class PaymentsService {
         action: "PAYMENT_CONFIRMED",
         entityType: "CustomerPayment",
         entityId: paymentId,
-        after: { bookingId: b.id, status: "RECEIVED" } as Prisma.InputJsonObject,
+        after: {
+          bookingId: b.id,
+          status: "RECEIVED",
+          ...tcsAudit(tcs),
+        } as Prisma.InputJsonObject,
       });
       await this.reminders.syncBooking(tx, org, b.id, kolkataToday(now));
     });
@@ -454,6 +518,10 @@ export class PaymentsService {
     }
 
     const received = body.status === "RECEIVED";
+    // FIN-007: a received payment of a TCS booking freezes its TCS now (the rule on paidOn, the received date).
+    const tcs = received
+      ? (await receiptTcs(tx, org, b.quotationVersionId, amount, body.paidOn)).frozen
+      : null;
     const receipt = received
       ? await issueReceipt(tx, p, b.id, {
           amount,
@@ -462,6 +530,7 @@ export class PaymentsService {
           recordedById: p.employeeId,
           receivedOn: body.paidOn,
           now,
+          tcs,
         })
       : null;
     const row = await tx.customerPayment.create({
@@ -487,6 +556,7 @@ export class PaymentsService {
               receiptSnapshot: toJsonInput(receipt.snapshot),
             }
           : {}),
+        ...tcsColumnsOf(tcs),
       },
       select: { id: true },
     });
@@ -502,6 +572,7 @@ export class PaymentsService {
         bookingId: b.id,
         status: body.status,
         method: body.method,
+        ...tcsAudit(tcs),
       } as Prisma.InputJsonObject,
     });
     await this.reminders.syncBooking(tx, org, b.id, kolkataToday(now));

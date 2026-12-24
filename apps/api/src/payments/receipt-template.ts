@@ -6,7 +6,7 @@
  */
 import type { PaymentMethod, ReceiptSnapshot } from "@ghar/contracts";
 import { escapeHtml } from "../quotations/quotation-pdf-template";
-import { formatIsoDate, formatPaise } from "../quotations/quotation-pdf-format";
+import { formatBps, formatIsoDate, formatPaise } from "../quotations/quotation-pdf-format";
 import { kolkataToday } from "../quotations/quotation-lock";
 
 const METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -26,6 +26,35 @@ function line(label: string, value: string | null): string {
   return `<tr><th>${t(label)}</th><td>${t(value)}</td></tr>`;
 }
 
+/**
+ * The amount rows and TCS notices of a receipt. A receipt without a snapshot TCS (before FIN-007, or a non-TCS
+ * booking) keeps the plain "Amount received" row. A TCS receipt shows the package amount, the TCS collected at
+ * its rate and the total received (amount + TCS), or, when no rule applied on the date, the amount and a notice.
+ */
+function amountRowsOf(s: ReceiptSnapshot): { rows: string; notices: string } {
+  const amountRow = (label: string, value: string, cls?: string) =>
+    `<tr><th>${t(label)}</th><td${cls === undefined ? "" : ` class="${cls}"`}>${t(formatPaise(value))}</td></tr>`;
+  if (s.tcs === undefined) {
+    return { rows: amountRow("Amount received (INR)", s.amountPaise, "amount"), notices: "" };
+  }
+  if (s.tcs.status === "RULE_NOT_CONFIGURED") {
+    return {
+      rows: amountRow("Package amount", s.amountPaise),
+      notices: `<p class="notice">TCS: rule not configured for this date</p>`,
+    };
+  }
+  const total = (BigInt(s.amountPaise) + BigInt(s.tcs.tcsPaise)).toString();
+  return {
+    rows:
+      amountRow("Package amount", s.amountPaise) +
+      amountRow(`TCS collected (${formatBps(s.tcs.rateBps)})`, s.tcs.tcsPaise) +
+      amountRow("Total received", total, "amount"),
+    notices: s.tcs.estimate
+      ? `<p class="notice">TCS rate provisional, pending CA confirmation.</p>`
+      : "",
+  };
+}
+
 /** The complete, self-contained HTML document of one receipt (A4 print, no script, no external URL). */
 export function receiptHtml(s: ReceiptSnapshot): string {
   const o = s.organization;
@@ -34,6 +63,7 @@ export function receiptHtml(s: ReceiptSnapshot): string {
       ? `<div class="legal">${t(o.legalName)}</div>`
       : "";
   const issued = formatIsoDate(kolkataToday(new Date(s.issuedAt)));
+  const amounts = amountRowsOf(s);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Payment receipt ${t(s.receiptNumber)}</title>
 <style>
@@ -53,13 +83,14 @@ table.details th { width: 32%; color: #52606d; font-weight: normal; }
 <header class="brand"><div class="trade">${t(o.tradeName ?? o.legalName)}</div>${legal}</header>
 <h1>Payment receipt</h1>
 <p class="notice">This is a payment receipt, not a tax invoice.</p>
+${amounts.notices}
 <table class="details"><tbody>
 ${line("Receipt number", s.receiptNumber)}
 ${line("Issued on", issued)}
 ${line("Received on", formatIsoDate(s.receivedOn))}
 ${line("Booking", s.bookingNumber)}
 ${line("Received from", s.customerName)}
-<tr><th>Amount received (INR)</th><td class="amount">${t(formatPaise(s.amountPaise))}</td></tr>
+${amounts.rows}
 ${line("Payment method", METHOD_LABELS[s.method])}
 ${line("Reference", s.reference)}
 ${line("Recorded by", s.recordedByName)}
