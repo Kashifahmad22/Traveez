@@ -259,7 +259,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 ## Phase 6 — Analytics (detailed 24 Dec 2026)
 
 ### ANL-001 — Employee performance (AC-16)
-**Status:** in progress (branch `feature/anl-001-employee-performance`, stacked on FIN-007 #54; D-097). Contracts 0.30.0.
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/anl-001-employee-performance`, stacked on FIN-007 #54; D-097). Contracts 0.30.0. Local results 24 Dec 2026 on `efcca7e`: `pnpm check` passed; PostgreSQL suites 1185 passed; real-backend E2E 77 passed; mutants M59–M63, M136, M137, M142–M147 killed. AC-16 passes (`phase6.authz.spec.ts`); no access case is deferred.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
