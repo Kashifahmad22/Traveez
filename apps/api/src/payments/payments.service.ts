@@ -18,11 +18,12 @@ import {
   type PermissionKey,
   type ReceiptSnapshot,
   type RecordPaymentRequest,
+  type SetCancellationSettlementRequest,
   receiptSnapshotSchema,
 } from "@ghar/contracts";
 import { AuditService } from "../audit/audit.service";
 import { hasSensitive, type Principal } from "../access/access-core";
-import { PermissionDeniedException } from "../access/exceptions";
+import { PermissionDeniedException, VersionConflictException } from "../access/exceptions";
 import { type CrmMeta } from "../crm/crm-common";
 import { PrismaService, type Tx } from "../db/prisma.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -32,7 +33,7 @@ import { ReminderSyncService } from "../reminders/reminder-sync.service";
 import { QuotationPdfRenderer } from "../quotations/quotation-pdf-renderer";
 import { kolkataToday, kolkataYear } from "../quotations/quotation-lock";
 import { toJsonInput } from "../quotations/quotation-json";
-import { recordableOf, refundableOf, type LedgerPayment } from "./collection";
+import { collectionOf, recordableOf, refundableOf, type LedgerPayment } from "./collection";
 import {
   allocateReceiptSeq,
   isPaymentKeyViolation,
@@ -43,6 +44,7 @@ import {
 import {
   PAYMENT_INCLUDE,
   type PaymentRow,
+  type SettlementRow,
   bookingPaymentsOf,
   paymentOf,
   samePaymentRequest,
@@ -151,11 +153,81 @@ export class PaymentsService {
   async listForBooking(p: Principal, bookingId: string, meta: CrmMeta): Promise<BookingPayments> {
     assertSensitive(p);
     const b = await this.bookingFor(p, "finance.view", bookingId);
-    const rows = await this.prisma.$transaction(async (tx) => {
+    const { rows, settlement } = await this.prisma.$transaction(async (tx) => {
       await this.auditRead(tx, p, meta, "PAYMENTS_VIEWED", "Booking", b.id);
-      return this.ledger(tx, p.organizationId, b.id);
+      return {
+        rows: await this.ledger(tx, p.organizationId, b.id),
+        settlement: await this.latestSettlement(tx, p.organizationId, b.id),
+      };
     });
-    return bookingPaymentsOf(b, rows, await this.rights(p, b));
+    return bookingPaymentsOf(b, rows, await this.rights(p, b), settlement);
+  }
+
+  /**
+   * Records the cancellation charge of a CANCELLED booking as the next revision (FIN-006, D-094). Under the
+   * booking row lock: CANCELLED (422), charge at most the total (422), expectedRevision equal to the latest
+   * revision, 0 when none (409). Audited with the revision, charge and reason. Returns the payments view.
+   */
+  async settleCancellation(
+    p: Principal,
+    bookingId: string,
+    body: SetCancellationSettlementRequest,
+    meta: CrmMeta,
+  ): Promise<BookingPayments> {
+    if (!hasSensitive(p, SENSITIVE)) throw new PermissionDeniedException(SENSITIVE);
+    const b = await this.bookingFor(p, "finance.approve", bookingId);
+    const org = p.organizationId;
+    const charge = BigInt(body.chargePaise);
+    await this.prisma.$transaction(async (tx) => {
+      const lock = await lockBooking(tx, org, b.id);
+      if (lock.status !== "CANCELLED") {
+        throw paymentRule(
+          "booking_not_cancelled",
+          "Only a cancelled booking has a cancellation charge",
+        );
+      }
+      if (charge > b.totalPaise) {
+        throw paymentRule(
+          "charge_exceeds_total",
+          "The cancellation charge exceeds the booking total",
+        );
+      }
+      const latest = await this.latestSettlement(tx, org, b.id);
+      const currentRevision = latest?.revision ?? 0;
+      if (body.expectedRevision !== currentRevision) {
+        throw new VersionConflictException(String(currentRevision));
+      }
+      const revision = currentRevision + 1;
+      await tx.cancellationSettlement.create({
+        data: {
+          organizationId: org,
+          bookingId: b.id,
+          revision,
+          chargePaise: charge,
+          reason: body.reason,
+          setById: p.employeeId,
+        },
+      });
+      await this.audit.record(tx, {
+        organizationId: org,
+        actorUserId: p.userId,
+        actorIp: meta.ip,
+        requestId: meta.requestId,
+        action: "BOOKING_CANCELLATION_SETTLED",
+        entityType: "Booking",
+        entityId: b.id,
+        after: {
+          revision,
+          chargePaise: charge.toString(),
+          reason: body.reason,
+        } as Prisma.InputJsonObject,
+      });
+    });
+    const { rows, settlement } = await this.prisma.$transaction(async (tx) => ({
+      rows: await this.ledger(tx, org, b.id),
+      settlement: await this.latestSettlement(tx, org, b.id),
+    }));
+    return bookingPaymentsOf(b, rows, await this.rights(p, b), settlement);
   }
 
   private async auditRead(
@@ -339,7 +411,7 @@ export class PaymentsService {
   ): Promise<{ payment: Payment; created: boolean }> {
     const b = await this.paymentScope(p, "finance.approve", paymentId);
     const out = await this.prisma
-      .$transaction((tx) => this.returnInTx(tx, p, b.id, paymentId, body, meta))
+      .$transaction((tx) => this.returnInTx(tx, p, b, paymentId, body, meta))
       .catch(async (e: unknown) => {
         if (!isPaymentKeyViolation(e)) throw e;
         return this.replayReturn(p, paymentId, body);
@@ -454,14 +526,15 @@ export class PaymentsService {
   private async returnInTx(
     tx: Tx,
     p: Principal,
-    bookingId: string,
+    b: ScopedBooking,
     paymentId: string,
     body: PaymentReturnRequest,
     meta: CrmMeta,
   ): Promise<{ id: string; created: boolean }> {
     const org = p.organizationId;
     const now = new Date();
-    await lockBooking(tx, org, bookingId);
+    const bookingId = b.id;
+    const lock = await lockBooking(tx, org, bookingId);
     await lockPayment(tx, org, paymentId);
     const pay = await tx.customerPayment.findFirstOrThrow({
       where: { id: paymentId, organizationId: org },
@@ -490,6 +563,20 @@ export class PaymentsService {
       });
       if (BigInt(body.amountPaise) > refundable) {
         throw paymentRule("exceeds_refundable", "The refund exceeds what is refundable");
+      }
+      // FIN-006 (D-094): once a cancellation charge is set, a refund may not take net received below it.
+      const settlement = await this.latestSettlement(tx, org, bookingId);
+      if (settlement) {
+        const rowsNow = await this.ledger(tx, org, bookingId);
+        const net = BigInt(
+          collectionOf(b.totalPaise, lock.status, ledgerOf(rowsNow)).netReceivedPaise,
+        );
+        if (net - BigInt(body.amountPaise) < settlement.chargePaise) {
+          throw paymentRule(
+            "exceeds_refund_due",
+            "The refund would take the money kept below the cancellation charge",
+          );
+        }
       }
     } else if (pay.returns.length > 0) {
       throw paymentRule("reversal_after_refund", "A payment with a return cannot be reversed");
@@ -575,11 +662,32 @@ export class PaymentsService {
   private async rights(
     p: Principal,
     b: ScopedBooking,
-  ): Promise<{ canRecord: boolean; canReturn: boolean }> {
+  ): Promise<{ canRecord: boolean; canReturn: boolean; canSettleCancellation: boolean }> {
+    const canReturn = await this.access.canAccess(p, "finance.approve", b);
     return {
       canRecord: await this.access.canAccess(p, "finance.create", b),
-      canReturn: await this.access.canAccess(p, "finance.approve", b),
+      canReturn,
+      canSettleCancellation: canReturn && b.status === "CANCELLED",
     };
+  }
+
+  /** The latest cancellation settlement revision of a booking, or null (FIN-006). */
+  private async latestSettlement(
+    db: Pick<Tx, "cancellationSettlement">,
+    organizationId: string,
+    bookingId: string,
+  ): Promise<SettlementRow | null> {
+    return db.cancellationSettlement.findFirst({
+      where: { organizationId, bookingId },
+      orderBy: { revision: "desc" },
+      select: {
+        revision: true,
+        chargePaise: true,
+        reason: true,
+        setAt: true,
+        setBy: { select: { id: true, name: true } },
+      },
+    });
   }
 
   private async ledger(db: Pick<Tx, "customerPayment">, organizationId: string, bookingId: string) {

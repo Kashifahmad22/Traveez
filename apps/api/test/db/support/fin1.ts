@@ -47,11 +47,11 @@ export const PRICED_LINES = () => [
   },
 ];
 
-export const pricingBody = (expectedVersion: number) => ({
+export const pricingBody = (expectedVersion: number, lines = PRICED_LINES()) => ({
   expectedVersion,
   supplyModel: "TOUR_PACKAGE_NO_ITC",
   isOverseasPackage: false,
-  lines: PRICED_LINES(),
+  lines,
 });
 
 /** The tests' view of "today" in the business time zone (Asia/Kolkata), as YYYY-MM-DD, plus an offset. */
@@ -164,7 +164,12 @@ async function versionOf(f: Fixture, id: string): Promise<number> {
 }
 
 /** Approved quotation of the enquiry (content, priced by COSTING, finalised; approved if it must be). */
-async function approvedQuotation(f: Fixture, enquiryId: string, title: string): Promise<string> {
+async function approvedQuotation(
+  f: Fixture,
+  enquiryId: string,
+  title: string,
+  lines = PRICED_LINES(),
+): Promise<string> {
   const it = await itineraryFor(f, enquiryId, title);
   const created = await call(f.sales, "post", Q, { itineraryId: it });
   if (created.status !== 201) throw new Error(`quotation failed ${created.status}`);
@@ -181,7 +186,7 @@ async function approvedQuotation(f: Fixture, enquiryId: string, title: string): 
     f.costs,
     "put",
     `${Q}/${id}/draft/pricing`,
-    pricingBody(await versionOf(f, id)),
+    pricingBody(await versionOf(f, id), lines),
   );
   if (priced.status !== 200) throw new Error(`pricing failed ${priced.status}`);
   const fin = await call(f.sales, "post", `${Q}/${id}/finalize`, {
@@ -201,9 +206,10 @@ async function approvedQuotation(f: Fixture, enquiryId: string, title: string): 
 export async function freshBooking(
   f: Fixture,
   name: string,
+  lines = PRICED_LINES(),
 ): Promise<{ bookingId: string; customerId: string; enquiryId: string; number: string }> {
   const { customerId, enquiryId } = await customerWithEnquiry(f, name);
-  const quotationId = await approvedQuotation(f, enquiryId, `${name} trip`);
+  const quotationId = await approvedQuotation(f, enquiryId, `${name} trip`, lines);
   const conv = await call(f.sales, "post", B, {
     quotationId,
     versionNo: 1,

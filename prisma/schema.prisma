@@ -208,6 +208,7 @@ model Organization {
   supplierPaymentReversals SupplierPaymentReversal[]
   paymentScheduleRevisions PaymentScheduleRevision[]
   paymentInstalments       PaymentInstalment[]
+  cancellationSettlements  CancellationSettlement[]
   paymentReminders         PaymentReminder[]
   paymentReminderSettings  PaymentReminderSettings?
 }
@@ -421,6 +422,7 @@ model Employee {
   gstRegistrationAddressesCreated  GstRegistrationAddress[]      @relation("GstRegistrationAddressCreatedBy")
   paymentSchedulesCreated          PaymentScheduleRevision[]     @relation("PaymentScheduleCreatedBy")
   paymentReturnsRecorded           CustomerPaymentReturn[]       @relation("PaymentReturnRecordedBy")
+  cancellationsSet                 CancellationSettlement[]      @relation("CancellationSetBy")
   supplierBillsCreated             SupplierBill[]                @relation("SupplierBillCreatedBy")
   supplierBillsCancelled           SupplierBill[]                @relation("SupplierBillCancelledBy")
   supplierPaymentsRecorded         SupplierPayment[]             @relation("SupplierPaymentRecordedBy")
@@ -1828,6 +1830,7 @@ model Booking {
   services                 BookingService[]
   payments                 CustomerPayment[]
   paymentReturns           CustomerPaymentReturn[]
+  cancellationSettlements  CancellationSettlement[]
   supplierBills            SupplierBill[]
   paymentScheduleRevisions PaymentScheduleRevision[]
   tasks                    Task[]
@@ -2085,6 +2088,31 @@ model PaymentInstalment {
 
   @@unique([id, organizationId])
   @@unique([organizationId, revisionId, seq])
+}
+
+// ---------------------------------------------------------------------------
+// FIN-006 (D-094): cancellation settlement of a CANCELLED booking. Migration 20261223030000_fin6_cancellation_settlement.
+// Append-only (triggers); revisions 1, 2, ... per booking, gapless (trigger).
+
+/// One cancellation charge of a booking. The latest revision applies; earlier ones stay as history.
+model CancellationSettlement {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @db.Uuid
+  bookingId      String   @db.Uuid
+  /// 1, 2, ... per booking, gapless (trigger: the next number is max + 1).
+  revision       Int
+  /// Integer paise, >= 0 (CHECK), at most the booking total (trigger).
+  chargePaise    BigInt
+  reason         String
+  setById        String   @db.Uuid
+  setAt          DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  booking      Booking      @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  setBy        Employee     @relation("CancellationSetBy", fields: [setById, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, bookingId, revision])
 }
 
 // ---------------------------------------------------------------------------

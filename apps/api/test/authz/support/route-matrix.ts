@@ -940,6 +940,14 @@ export const ROUTES: readonly RouteSpec[] = [
   }),
   route("GET", "/payments/:id/receipt", P("finance.view"), { idKind: "payment" }),
 
+  // ---- FIN-006-BE: cancellation settlement (D-094). Also needs sensitive.customer_payments. The sample booking is
+  // not CANCELLED, so a privileged call answers 422 booking_not_cancelled and no sample record changes.
+  route("POST", "/bookings/:id/cancellation-settlement", P("finance.approve"), {
+    idKind: "booking",
+    okStatus: 422,
+    body: () => ({ chargePaise: "0", reason, expectedRevision: 0 }),
+  }),
+
   // ---- FIN-002-BE: instalment schedules (D-080). Every route also needs sensitive.customer_payments. The sample
   // PUT names a revision that never matches (409 VERSION_CONFLICT), so the sample booking never changes.
   route("GET", "/bookings/:id/schedule", P("finance.view"), { idKind: "booking" }),

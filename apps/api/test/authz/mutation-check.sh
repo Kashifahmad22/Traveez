@@ -2,6 +2,7 @@
 # FIN-008 (supplier bills and payments, D-091: M128-M131). BOOK-002 (booking services, D-090: M124-M127). QUO-003 (self-approval of quotations, D-088: M120). SUP-4 (managed destinations: picker and management organisation filters, parent rank) and ORC-004/ORC-005/BE-006/CRM-1/CRM-3/CRM-4/CRM-5/SUP-1/ENG-1/ENG-2/QUO-001/QUO-002/BOOK-001/FIN-001/FIN-002/FIN-003 mutation check (security, ITC, solver, registration periods, dashboard scope,
 # customer scope, lookup visibility, phone deduplication, phone-probing budget and audit, owner candidates): each mutation deliberately weakens one security control in the source
 # and the ORC-004 suite MUST fail. Every file is restored afterwards (also on Ctrl-C or error).
+# FIN-006 (cancellation settlement, D-094: M139-M141) is also in this script, see the FIN-006 block below.
 # Usage (from apps/api, with DATABASE_URL pointing at a disposable test database):
 #   bash test/authz/mutation-check.sh
 #   MUTANT_FILTER='^M(9[4-9]|1[0-9][0-9])' bash test/authz/mutation-check.sh   # only the mutants whose name matches (extended regex)
@@ -690,6 +691,24 @@ add 'M138 credit-note rows not negated in the sales register (a credit note read
   '  const sign: bigint = d.kind === "CREDIT_NOTE" ? -1n : 1n;' \
   '  const sign: bigint = 1n;'
 
+# FIN-006-BE (cancellation settlement, D-094: M139-M141). The sensitive key of the settlement route, the refund cap
+# that keeps net received at or above the charge, and the expectedRevision check; each is killed by the FIN-006 DB spec
+# and the authz suite.
+add 'M139 sensitive.customer_payments check removed from the cancellation settlement (a finance.approve holder records a charge without the key)' \
+  src/payments/payments.service.ts \
+  '    if (!hasSensitive(p, SENSITIVE)) throw new PermissionDeniedException(SENSITIVE);
+    const b = await this.bookingFor(p, "finance.approve", bookingId);' \
+  '    if (false && !hasSensitive(p, SENSITIVE)) throw new PermissionDeniedException(SENSITIVE);
+    const b = await this.bookingFor(p, "finance.approve", bookingId);'
+add 'M140 exceeds_refund_due check removed (a refund may take net received below the cancellation charge)' \
+  src/payments/payments.service.ts \
+  '        if (net - BigInt(body.amountPaise) < settlement.chargePaise) {' \
+  '        if (false && net - BigInt(body.amountPaise) < settlement.chargePaise) {'
+add 'M141 expectedRevision check removed from the cancellation settlement (a stale write appends over a newer revision)' \
+  src/payments/payments.service.ts \
+  '      if (body.expectedRevision !== currentRevision) {' \
+  '      if (false && body.expectedRevision !== currentRevision) {'
+
 BACKUP=$(mktemp -d)
 restore() { for f in "${FILES[@]}"; do [ -f "$BACKUP/$(echo "$f" | tr / _)" ] && cp "$BACKUP/$(echo "$f" | tr / _)" "$f"; done; }
 trap restore EXIT INT TERM
@@ -714,7 +733,7 @@ for o, n in zip(olds, news):
 open(path, "w").write(s)
 PY
   out=$( {
-    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts
+    pnpm -s exec vitest run --bail=1 -c vitest.db.config.mts test/authz test/db/crm6-history.db.spec.ts test/db/crm6-handover.db.spec.ts test/db/crm6-exports.db.spec.ts test/db/crm6-enquiry-filters.db.spec.ts test/db/crm6-dashboard.db.spec.ts test/db/fin3-reminders.db.spec.ts test/db/pricing.db.spec.ts test/db/dashboard.db.spec.ts test/db/customers.db.spec.ts test/db/customer-access.db.spec.ts test/db/customer-owner-candidates.db.spec.ts test/db/customer-probing.db.spec.ts test/db/customer-timeline.db.spec.ts test/db/crm3-travellers.db.spec.ts test/db/crm3-preferences.db.spec.ts test/db/crm3-interactions.db.spec.ts test/db/crm3-notes.db.spec.ts test/db/crm3-archived-customer.db.spec.ts test/db/crm4-enquiries.db.spec.ts test/db/crm4-enquiry-timeline-notes.db.spec.ts test/db/crm5-tasks.db.spec.ts test/db/sup1-suppliers.db.spec.ts test/db/sup2-hotel-rates.db.spec.ts test/db/sup3-transport-rates.db.spec.ts test/db/sup4-destinations.db.spec.ts test/db/eng1-catalog.db.spec.ts test/db/eng2-itineraries.db.spec.ts test/db/eng3-itinerary-templates.db.spec.ts test/db/quo1-quotations.db.spec.ts test/db/quo2-pdf-sharing.db.spec.ts test/db/book1-bookings.db.spec.ts test/db/book2-booking-services.db.spec.ts test/db/fin1-payments.db.spec.ts test/db/fin2-schedules.db.spec.ts test/db/quo3-self-approval.db.spec.ts test/db/fin8-supplier-bills.db.spec.ts test/db/fin4-invoices.db.spec.ts test/db/fin5-exports.db.spec.ts test/db/fin6-cancellation.db.spec.ts
     pnpm -s exec vitest run --bail=1 test/invoice-rules.spec.ts test/pricing-engine.spec.ts test/reminders.spec.ts test/crm6-exports.spec.ts test/transport-rates-overlap.spec.ts test/finance-exports.spec.ts
   } 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
   code=$?

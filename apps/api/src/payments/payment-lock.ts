@@ -5,12 +5,15 @@
  * numbers). Receipt numbers are gapless: the counter moves in the same transaction as the RECEIVED write.
  */
 import { NotFoundException } from "@nestjs/common";
-import type { PaymentBusinessRuleCode } from "@ghar/contracts";
+import type { CancellationBusinessRuleCode, PaymentBusinessRuleCode } from "@ghar/contracts";
 import { BusinessRuleException } from "../access/exceptions";
 import type { Tx } from "../db/prisma.service";
 
 /** A 422 BUSINESS_RULE_VIOLATION with one field error (empty path). Codes come from the contract. */
-export function paymentRule(code: PaymentBusinessRuleCode, message: string): BusinessRuleException {
+export function paymentRule(
+  code: PaymentBusinessRuleCode | CancellationBusinessRuleCode,
+  message: string,
+): BusinessRuleException {
   return new BusinessRuleException([{ path: "", code, message }]);
 }
 

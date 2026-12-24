@@ -300,6 +300,9 @@ Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
 
 Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
 
+## FIN-006 cancellation settlement (contracts 0.27.0, D-094)
+Source of truth: `packages/contracts/src/cancellations.ts` (`CANCELLATION_ROUTES`: `POST /bookings/:id/cancellation-settlement` [finance.approve + sensitive.customer_payments] → `bookingPaymentsSchema`). The payments view gains `cancellation` and `canSettleCancellation`; 422 `CANCELLATION_BUSINESS_RULE_CODES`; 409 `VERSION_CONFLICT`; audit `BOOKING_CANCELLATION_SETTLED`.
+
 ## FIN-005 accountant exports (contracts 0.26.0, D-093)
 Source of truth: `packages/contracts/src/finance-exports.ts` (`FINANCE_EXPORT_ROUTES`, 4 routes `GET /finance/exports/{sales,receipts,purchase,supplier-payments}-register?from&to`, `finance.export` + `FINANCE_EXPORT_SENSITIVE_KEY`). CSV per `FINANCE_EXPORT_COLUMNS`; 422 `export_too_large`; audit `FINANCE_EXPORTED`.
 

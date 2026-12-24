@@ -220,13 +220,22 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | FIN-004-FE | Booking page "Invoice" section (issue, view, PDF, credit note), Finance › Invoices list and detail, settings: registration address | FE → O review | FIN-004-C | `apps/web/src/features/{invoices,bookings,settings}/**` | MSW tests; E2E: owner sets the address, accounts issues the draft invoice for the booking, a partial credit note, the PDF |
 
 ### FIN-005 — Accountant exports
-**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/fin-005-accountant-exports`, stacked on FIN-004 #50; D-093). Contracts 0.26.0. Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1103 passed; real-backend E2E 74 passed; M59–M63, M136–M138 killed.
+**Status:** built and verified locally, draft PR #51 awaiting owner review (branch `feature/fin-005-accountant-exports`, stacked on FIN-004 #50; D-093). Contracts 0.26.0. Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1103 passed; real-backend E2E 74 passed; M59–M63, M136–M138 killed.
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
 | FIN-005-C | Registers, columns, query, sensitive keys, file name, `minorToDecimalText` | O | — | `packages/contracts/src/{finance-exports,csv,admin}.ts` | Unit tests |
 | FIN-005-BE | 4 CSV routes, scoped rows, signed reversal/credit rows, row cap, audit | BE → O review | FIN-005-C | `apps/api/src/finance-exports/**`, `apps/api/test/**` | DB suites: exact CSV rows for a seeded month; 403 without finance.export or the sensitive key (AC-22); scope; mutants |
 | FIN-005-FE | Finance › Exports: date range, a download per register by keys | FE → O review | FIN-005-C | `apps/web/src/features/finance-exports/**` | MSW tests; E2E: accounts downloads the sales and purchase registers containing the draft invoice and the supplier bill |
+
+### FIN-006 — Cancellation settlement
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/fin-006-cancellation-settlement`, stacked on FIN-005 #51; D-094). Contracts 0.27.0. Local results 23 Dec 2026: `pnpm check` passed; PostgreSQL suites 1127 passed (T12 and T13 in `fin6-cancellation.db.spec.ts`); real-backend E2E 75 passed; M59–M63, M139–M141 killed. Known, pre-existing: the canceller's own payments section shows the old balance until reload (refetch missing on status change).
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| FIN-006-C | Settlement request/view, `cancellationSettlement`, rule codes, route | O | — | `packages/contracts/src/{cancellations,payments,admin}.ts` | Unit tests incl. T13 figures |
+| FIN-006-BE | Settlement revisions table, route, payments view, refund cap, REFUNDED status for cancelled bookings, audit | BE → O review | FIN-006-C | `apps/api/src/payments/**`, `prisma/**`, `apps/api/test/**` | DB suites: T13 end to end, revisions and 409, refund cap, reversal still allowed, 403/404; mutants |
+| FIN-006-FE | Cancellation settlement card and dialog on a cancelled booking's payments; refund dialog prefilled with the refund due | FE → O review | FIN-006-C | `apps/web/src/features/payments/**` | MSW tests; E2E: cancel, set the charge, refund the rest, settled |
 
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.

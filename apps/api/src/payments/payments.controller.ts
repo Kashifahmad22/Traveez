@@ -27,6 +27,8 @@ import {
   type FailPaymentRequest,
   type PaymentReturnRequest,
   type RecordPaymentRequest,
+  type SetCancellationSettlementRequest,
+  setCancellationSettlementRequestSchema,
 } from "@ghar/contracts";
 import { Requires } from "../access/decorators";
 import type { RequestAuth } from "../access/principal.service";
@@ -104,6 +106,23 @@ export class PaymentsController {
     const r = await this.svc.returnPayment(a.principal, id, b, requestMeta(req));
     if (!r.created) res.status(200);
     return paymentSchema.parse(r.payment);
+  }
+
+  /**
+   * FIN-006 (D-094): the cancellation charge of a CANCELLED booking, appended as the next revision (201). Answers
+   * the payments view. finance.approve here; sensitive.customer_payments is checked by the service (403 naming it).
+   */
+  @Post("bookings/:id/cancellation-settlement")
+  @Requires("finance.approve")
+  async settleCancellation(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Body(ZodPipe(setCancellationSettlementRequestSchema)) b: SetCancellationSettlementRequest,
+    @Req() req: Request,
+  ) {
+    return bookingPaymentsSchema.parse(
+      await this.svc.settleCancellation(a.principal, id, b, requestMeta(req)),
+    );
   }
 
   /** The receipt of a RECEIVED payment (application/pdf, attachment). Not cached. */

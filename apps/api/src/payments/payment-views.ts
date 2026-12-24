@@ -6,6 +6,8 @@
 import {
   type BookingPayments,
   type BookingStatus,
+  type CancellationSettlement,
+  cancellationSettlement,
   type Payment,
   type PaymentMethod,
   type PaymentReturnKind,
@@ -78,11 +80,43 @@ export function paymentOf(row: PaymentRow): Payment {
   });
 }
 
-/** The booking's collection page: summary (server formulas), ledger (oldest first) and the caller's rights. */
+/** The latest cancellation settlement row of a booking (FIN-006), as read from the database. */
+export interface SettlementRow {
+  revision: number;
+  chargePaise: bigint;
+  reason: string;
+  setAt: Date;
+  setBy: { id: string; name: string };
+}
+
+/**
+ * The settlement as the contract shows it: figures from the one pure `cancellationSettlement` (D-094), applied
+ * to the net received of the ledger. Nothing is stored; the view is recomputed on every read.
+ */
+export function cancellationOf(
+  row: SettlementRow,
+  netReceivedPaise: bigint,
+): CancellationSettlement {
+  const f = cancellationSettlement(netReceivedPaise, row.chargePaise);
+  return {
+    revision: row.revision,
+    chargePaise: row.chargePaise.toString(),
+    retainedPaise: f.retainedPaise.toString(),
+    refundDuePaise: f.refundDuePaise.toString(),
+    chargeDuePaise: f.chargeDuePaise.toString(),
+    status: f.status,
+    reason: row.reason,
+    setBy: { employeeId: row.setBy.id, name: row.setBy.name },
+    setAt: iso(row.setAt),
+  };
+}
+
+/** The booking's collection page: summary (server formulas), ledger (oldest first), settlement and rights. */
 export function bookingPaymentsOf(
   booking: { id: string; number: string; status: BookingStatus; totalPaise: bigint },
   rows: readonly PaymentRow[],
-  rights: { canRecord: boolean; canReturn: boolean },
+  rights: { canRecord: boolean; canReturn: boolean; canSettleCancellation: boolean },
+  settlement: SettlementRow | null,
 ): BookingPayments {
   const summary = collectionOf(
     booking.totalPaise,
@@ -102,8 +136,11 @@ export function bookingPaymentsOf(
     bookingStatus: booking.status,
     summary,
     payments: rows.map(paymentOf),
+    cancellation:
+      settlement === null ? null : cancellationOf(settlement, BigInt(summary.netReceivedPaise)),
     canRecord: rights.canRecord,
     canReturn: rights.canReturn,
+    canSettleCancellation: rights.canSettleCancellation,
   });
 }
 

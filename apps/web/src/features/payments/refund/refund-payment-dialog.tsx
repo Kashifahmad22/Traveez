@@ -1,5 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PAYMENT_METHODS, type Payment, type PaymentReturnRequest } from "@ghar/contracts";
+import {
+  PAYMENT_METHODS,
+  type CancellationSettlement,
+  type Payment,
+  type PaymentReturnRequest,
+} from "@ghar/contracts";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
@@ -12,17 +17,19 @@ import { paymentsApi } from "../api/payments-api";
 import { todayInIst } from "../dates";
 import { createSubmissionKeys } from "../idempotency";
 import { PAYMENT_METHOD_LABELS } from "../labels";
-import { formatPaiseInr } from "../money";
+import { formatPaiseInr, isPositivePaise } from "../money";
 import {
   ConfirmStepActions,
   PaymentField,
   PaymentMutationAlert,
 } from "../shared/payment-dialog-parts";
+import { hasRuleCode, refundExceedsDueMessage } from "../cancellation/cancellation-messages";
 import { usePaymentWrite } from "../use-payment-write";
 import {
   buildReturnBody,
   emptyRefundValues,
   refundFormSchema,
+  refundPrefillAmount,
   type RefundFormValues,
   type ReturnBody,
 } from "./refund-form";
@@ -30,7 +37,30 @@ import {
 export interface RefundPaymentDialogProps {
   bookingId: string;
   payment: Payment;
+  /** The booking's cancellation settlement (FIN-006), null when none is set. Figures are the server's. */
+  cancellation?: CancellationSettlement | null;
   onClose: () => void;
+}
+
+/** A refund refused by the cancellation settlement (422 exceeds_refund_due) gets its own copy. */
+function RefundMutationAlert({
+  error,
+  refundDuePaise,
+}: {
+  error: unknown;
+  refundDuePaise: string | undefined;
+}) {
+  if (error && refundDuePaise !== undefined && hasRuleCode(error, "exceeds_refund_due")) {
+    return (
+      <div
+        role="alert"
+        className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-danger"
+      >
+        {refundExceedsDueMessage(refundDuePaise)}
+      </div>
+    );
+  }
+  return <PaymentMutationAlert error={error} />;
 }
 
 /**
@@ -38,14 +68,22 @@ export interface RefundPaymentDialogProps {
  * reports) or a REVERSAL (the entry was wrong; the whole payment, offered only while it has no returns). Each
  * submission carries its own idempotency key; the same key is reused only for a retry of the same body.
  */
-export function RefundPaymentDialog({ bookingId, payment, onClose }: RefundPaymentDialogProps) {
+export function RefundPaymentDialog({
+  bookingId,
+  payment,
+  cancellation = null,
+  onClose,
+}: RefundPaymentDialogProps) {
   const [today] = useState(() => todayInIst());
   const [keys] = useState(() => createSubmissionKeys());
   const [review, setReview] = useState<ReturnBody | null>(null);
   const reversalAllowed = payment.returns.length === 0;
   const form = useForm<RefundFormValues>({
     resolver: zodResolver(refundFormSchema({ today, refundablePaise: payment.refundablePaise })),
-    defaultValues: emptyRefundValues(today),
+    defaultValues: {
+      ...emptyRefundValues(today),
+      amount: refundPrefillAmount(payment, cancellation),
+    },
   });
   const errors = form.formState.errors;
   const kind = useWatch({ control: form.control, name: "kind" });
@@ -77,7 +115,10 @@ export function RefundPaymentDialog({ bookingId, payment, onClose }: RefundPayme
               ? `Reverse the ${amount} entry (receipt ${payment.receiptNumber ?? "not issued"})? A reversal cannot be undone; the entry stays in the history.`
               : `Refund ${formatPaiseInr(review.amountPaise)} to the customer by ${PAYMENT_METHOD_LABELS[review.method]} on ${formatCalendarDate(review.returnedOn)}? The refund stays in the history with its reason.`}
           </p>
-          <PaymentMutationAlert error={write.isError ? write.error : undefined} />
+          <RefundMutationAlert
+            error={write.isError ? write.error : undefined}
+            refundDuePaise={cancellation?.refundDuePaise}
+          />
           <ConfirmStepActions
             submitLabel={review.kind === "REVERSAL" ? "Confirm reversal" : "Confirm refund"}
             pendingLabel="Saving..."
@@ -115,6 +156,14 @@ export function RefundPaymentDialog({ bookingId, payment, onClose }: RefundPayme
                   {formatPaiseInr(payment.refundablePaise)}
                 </span>
               </p>
+              {cancellation && isPositivePaise(cancellation.refundDuePaise) ? (
+                <p className="text-sm text-muted-foreground">
+                  Refund due under the cancellation settlement:{" "}
+                  <span className="font-medium text-foreground">
+                    {formatPaiseInr(cancellation.refundDuePaise)}
+                  </span>
+                </p>
+              ) : null}
               <PaymentField
                 id="refund-amount"
                 label="Amount to refund (₹)"

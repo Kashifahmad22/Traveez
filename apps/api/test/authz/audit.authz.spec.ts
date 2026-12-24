@@ -2056,6 +2056,33 @@ describe("AC-23: exactly the expected audit rows for every mutation", () => {
     );
   });
 
+  it("FIN-006: a cancellation settlement audits one row (revision, charge, reason) on a cancelled booking", async () => {
+    // The fully privileged non-owner: finance.approve and sensitive.customer_payments through its grants.
+    const actor = w.people.SUPER.userId;
+    const bk = w.A.booking;
+    const { version } = await w.prisma.booking.findUniqueOrThrow({
+      where: { id: bk },
+      select: { version: true },
+    });
+    const cancel = await send(o(), "post", `/api/v1/bookings/${bk}/status`, {
+      expectedVersion: version,
+      to: "CANCELLED",
+      reason: "Audit cancellation",
+    });
+    expect(cancel.status).toBe(200);
+    await audited(
+      "POST /bookings/:id/cancellation-settlement",
+      () =>
+        send(SUPER, "post", `/api/v1/bookings/${bk}/cancellation-settlement`, {
+          chargePaise: "0",
+          reason: "Audit cancellation charge",
+          expectedRevision: 0,
+        }),
+      [{ action: "BOOKING_CANCELLATION_SETTLED", entityId: bk }],
+      actor,
+    );
+  });
+
   it("covers every unsafe admin route of the matrix", () => {
     const unsafeAdmin = ROUTES.filter(
       (r) => r.method !== "GET" && r.guard.kind !== "public" && !r.path.startsWith("/auth/"),
