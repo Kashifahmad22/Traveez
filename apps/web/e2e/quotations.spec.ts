@@ -1366,3 +1366,199 @@ test("10. the owner cancels the booking; accounts settles the cancellation charg
   );
   expect(salesTry.status()).toBe(403);
 });
+
+test("11. an overseas package collects TCS on each receipt, shown before saving and in the TCS register", async () => {
+  // Setup through the API (customer, enquiry, itinerary), then the owner prices the quotation as an
+  // overseas package and converts it in the UI; accounts records the receipt and sees the TCS.
+  test.setTimeout(120_000);
+  const phone = `+919${randomInt(100_000_000, 1_000_000_000)}`;
+  const name = `E2E TCS Customer ${RUN}`;
+  const customer = await api(ownerPage, "POST", "/customers", {
+    type: "INDIVIDUAL",
+    displayName: name,
+    phone,
+  });
+  expect(customer.status()).toBe(201);
+  const tcsCustomerId = ((await customer.json()) as { id: string }).id;
+  const enquiry = await api(ownerPage, "POST", "/enquiries", {
+    customerId: tcsCustomerId,
+    destinations: ["Goa"],
+    travelStart: "2027-04-10",
+    travelEnd: "2027-04-12",
+    nights: 2,
+    adults: 2,
+    childAges: [],
+    infants: 0,
+  });
+  expect(enquiry.status()).toBe(201);
+  const tcsEnquiryId = ((await enquiry.json()) as { id: string }).id;
+  const itinerary = await api(ownerPage, "POST", "/itineraries", {
+    enquiryId: tcsEnquiryId,
+    title: "Overseas",
+    destinations: ["Goa"],
+    travelStart: "2027-04-10",
+    travelEnd: "2027-04-12",
+    nights: 2,
+    adults: 2,
+    childAges: [],
+    infants: 0,
+  });
+  expect(itinerary.status()).toBe(201);
+  const option = (await itinerary.json()) as { id: string; version: number };
+  const days = await api(ownerPage, "PUT", `/itineraries/${option.id}/days`, {
+    expectedVersion: option.version,
+    days: [
+      {
+        title: "Arrival",
+        items: [{ kind: "HOTEL_STAY", hotelId, nights: 2, rooms: 1, mealPlan: "CP" }],
+      },
+      { title: "Transfers", items: [{ kind: "VEHICLE", vehicleId }] },
+    ],
+  });
+  expect(days.status()).toBe(200);
+
+  await ownerPage.goto(`/sales/enquiries/${tcsEnquiryId}`);
+  await ownerPage.getByRole("button", { name: /^Create quotation for Option A/ }).click();
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: /^Quotation Q-\d{4}-\d{4,}$/ }),
+  ).toBeVisible();
+  idFromQuotationUrl(ownerPage);
+  await ownerPage.getByRole("button", { name: "Price" }).click();
+  const pricing = ownerPage.getByRole("form", { name: "Price quotation" });
+  await pricing.getByLabel("Unit cost amount").nth(0).fill("10,000");
+  await pricing.getByLabel("Markup value").nth(0).fill("20");
+  await pricing.getByLabel("Unit cost amount").nth(1).fill("5,000");
+  await pricing.getByLabel("Markup value").nth(1).fill("10");
+  await pricing.getByLabel("Supply model").selectOption("TOUR_PACKAGE_NO_ITC");
+  await pricing.getByLabel("Overseas package").check();
+  await pricing.getByRole("button", { name: "Save and price" }).click();
+  await expect(ownerPage.getByRole("status").filter({ hasText: "Pricing saved." })).toBeVisible();
+  await ownerPage.getByRole("button", { name: "Finalise" }).click();
+  await expect(
+    ownerPage.getByRole("status").filter({ hasText: "Finalised and approved." }),
+  ).toBeVisible();
+  await ownerPage.getByRole("button", { name: "Record acceptance and create booking" }).click();
+  const accept = ownerPage.getByRole("dialog", { name: "Record acceptance and create booking" });
+  await accept.getByLabel("How did the customer accept?").selectOption("WHATSAPP");
+  await accept
+    .getByRole("checkbox", { name: "The customer has confirmed they accept this version" })
+    .check();
+  await accept.getByRole("button", { name: "Record acceptance and create booking" }).click();
+  await expect(
+    ownerPage.getByRole("heading", { level: 1, name: /^Booking B-\d{4}-\d{4,}$/ }),
+  ).toBeVisible();
+  const match = /\/trips\/bookings\/([0-9a-f-]{36})$/.exec(ownerPage.url());
+  if (!match?.[1]) throw new Error(`Unexpected booking URL ${ownerPage.url()}`);
+  const tcsBookingId = match[1];
+
+  // Before any payment the ledger already says TCS applies, with nothing collected.
+  const page = accounts.page as Page;
+  const ledger = async () => {
+    const res = await api(page, "GET", `/bookings/${tcsBookingId}/payments`);
+    expect(res.status()).toBe(200);
+    return (await res.json()) as {
+      summary: Summary & {
+        totalPaise: string;
+        tcs: { collectedPaise: string; receiptsWithoutRule: number; estimate: boolean } | null;
+      };
+      payments: {
+        receiptNumber: string | null;
+        tcs: { status: string; tcsPaise?: string } | null;
+      }[];
+    };
+  };
+  const before = await ledger();
+  expect(before.summary.tcs).toEqual({
+    collectedPaise: "0",
+    receiptsWithoutRule: 0,
+    estimate: false,
+  });
+
+  // A whole-rupee advance of about 30 per cent; TCS at the seeded 2% rule (PENDING_CA: provisional).
+  const advance = ((BigInt(before.summary.totalPaise) * 3n) / 10n / 100n) * 100n;
+  const tcs = (advance * 200n + 5_000n) / 10_000n;
+  await page.goto(`/trips/bookings/${tcsBookingId}`);
+  const section = page.getByRole("region", { name: "Payments" });
+  await section.getByRole("button", { name: "Record payment" }).click();
+  const dialog = page.getByRole("dialog", { name: "Record payment" });
+  await dialog.getByLabel("Amount (₹)").fill(rupeesText(advance));
+  await dialog.getByLabel("Method").selectOption("BANK_TRANSFER");
+  await dialog.getByRole("radio", { name: "Received" }).check();
+  const preview = dialog.getByRole("region", { name: "TCS on this receipt" });
+  await expect(preview).toContainText("TCS (2%)");
+  await expect(preview).toContainText(`Collect ${inr(tcs)} TCS in addition to ${inr(advance)}.`);
+  await expect(preview).toContainText("Provisional rate, pending CA confirmation.");
+  await dialog.getByRole("button", { name: "Review entry" }).click();
+  await dialog.getByRole("button", { name: "Record payment" }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(section.getByText(`TCS ${inr(tcs)} (2%)`)).toBeVisible();
+  const tcsSummary = page.getByRole("region", { name: "TCS summary" });
+  await expect(tcsSummary).toContainText("TCS collected (in addition)");
+  await expect(tcsSummary).toContainText(inr(tcs));
+
+  const after = await ledger();
+  expect(after.summary).toMatchObject({
+    receivedPaise: advance.toString(),
+    outstandingPaise: (BigInt(after.summary.totalPaise) - advance).toString(),
+    tcs: { collectedPaise: tcs.toString(), receiptsWithoutRule: 0, estimate: true },
+  });
+  expect(after.payments[0]?.tcs).toMatchObject({ status: "COLLECTED", tcsPaise: tcs.toString() });
+  const receiptNumber = after.payments[0]?.receiptNumber ?? "";
+  expect(receiptNumber).toMatch(/^R-\d{4}-\d{4,}$/);
+
+  // The TCS register (provisional) lists the receipt.
+  await page.goto("/finance/exports");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download TCS register CSV" }).click(),
+  ]);
+  await expect(
+    page.getByRole("status").filter({ hasText: "TCS register downloaded." }),
+  ).toBeVisible();
+  const { readFile } = await import("node:fs/promises");
+  const rows = (await readFile(await download.path(), "utf8"))
+    .replace(/^\uFEFF/, "")
+    .trimEnd()
+    .split("\r\n");
+  expect(rows[0]).toBe(
+    "recordType,receiptNumber,date,booking,customer,base,ratePercent,tcs,ruleCode,estimate",
+  );
+  const row = rows.find((r) => r.includes(`,${receiptNumber},`));
+  expect(row, rows.join("\n")).toMatch(/^TCS,/);
+  expect(row).toContain(`,${rupeesTwo(advance)},`);
+  expect(row).toContain(`,${rupeesTwo(tcs)},TCS_OVERSEAS_PKG,true`);
+
+  // The preview and the register stay behind the customer payments key.
+  expect(
+    (
+      await api(
+        sales.page as Page,
+        "GET",
+        `/bookings/${tcsBookingId}/payments/tcs-preview?amountPaise=100&receivedOn=2026-12-01`,
+      )
+    ).status(),
+  ).toBe(403);
+  expect(
+    (
+      await api(
+        sales.page as Page,
+        "GET",
+        "/finance/exports/tcs-register?from=2026-04-01&to=2026-12-31",
+      )
+    ).status(),
+  ).toBe(403);
+});
+
+/** Paise → "₹1,23,456.78" (Indian grouping, bigint only), as the web app formats money. */
+function inr(paise: bigint): string {
+  const rupees = (paise / 100n).toString();
+  const last3 = rupees.slice(-3);
+  const rest = rupees.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  return `₹${rest ? `${rest},${last3}` : last3}.${(paise % 100n).toString().padStart(2, "0")}`;
+}
+
+/** Paise → "1234.50" (two decimals, as the CSV registers write money). */
+function rupeesTwo(paise: bigint): string {
+  return `${paise / 100n}.${(paise % 100n).toString().padStart(2, "0")}`;
+}
