@@ -266,7 +266,16 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | ANL-001-C | Performance schemas, query, routes, financial-key guard | O | — | `packages/contracts/src/reports.ts` | Unit tests |
 | ANL-001-BE | Both routes with the employee scope rule; figures per D-097; revenue only with the key | BE → O review | ANL-001-C | `apps/api/**` | DB tests per figure and per scope; AC-16 enabled in place of the `todo`; mutant |
 | ANL-001-FE | "Team performance" page (period picker, table, own-only view), revenue column only with the key | FE → O review | ANL-001-C | `apps/web/**` | MSW tests; E2E: owner sees the team, sales sees only themselves, 404 for a colleague |
-| Later | Department, revenue, conversion and profitability reports; FX gain/loss; automations | — | — | — | Detailed when ANL-001 is merged |
+| Later | Profitability (ANL-003), FX gain/loss, automations | — | — | — | Detailed in turn |
+
+### ANL-002 — Business summary (owner's monthly review)
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/anl-002-business-summary`, stacked on ANL-001 #55; D-098). Contracts 0.31.0. Local results 24 Dec 2026 on `5de5317`: `pnpm check` passed; PostgreSQL suites 1205 passed; real-backend E2E 78 passed; mutants M59–M63, M136, M137, M142–M150 killed (16/16).
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| ANL-002-C | Business summary schema, money-key guard, route | O | — | `packages/contracts/src/business-summary.ts` | Unit tests |
+| ANL-002-BE | Route with department/all reach; grouped aggregates; money only with the key | BE → O review | ANL-002-C | `apps/api/**` | DB tests per figure, reach and key; collected equals the receipts register for the period; mutants |
+| ANL-002-FE | "Business summary" page with period picker, department table and total row, money columns only with the key | FE → O review | ANL-002-C | `apps/web/**` | MSW tests; E2E: owner sees departments and money; own scope refused |
 
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.

@@ -12,6 +12,8 @@ export interface PeriodPickerProps {
   onApply: (period: Period) => void;
   /** The API's message for a rejected range (400), shown near the picker. */
   serverError?: string | undefined;
+  /** Prefix for the input ids, so two pickers never share an id. Default "performance" (ANL-001). */
+  idPrefix?: string;
 }
 
 /**
@@ -19,7 +21,12 @@ export interface PeriodPickerProps {
  * schema; Apply stays disabled while the draft is not a valid range. Quick periods apply at once.
  * Mount with `key` set to the committed period so the draft resets whenever the page's period changes.
  */
-export function PeriodPicker({ period, onApply, serverError }: PeriodPickerProps) {
+export function PeriodPicker({
+  period,
+  onApply,
+  serverError,
+  idPrefix = "performance",
+}: PeriodPickerProps) {
   const [draft, setDraft] = useState<Period>(period);
   const check = validatePeriod(draft.from, draft.to);
   const errors = check.ok ? {} : check.errors;
@@ -44,28 +51,28 @@ export function PeriodPicker({ period, onApply, serverError }: PeriodPickerProps
       <fieldset className="grid gap-4 sm:grid-cols-2 sm:max-w-xl">
         <legend className="mb-2 text-sm font-medium text-foreground">Period</legend>
         <div className="space-y-2">
-          <Label htmlFor="performance-from">From</Label>
+          <Label htmlFor={`${idPrefix}-from`}>From</Label>
           <Input
-            id="performance-from"
+            id={`${idPrefix}-from`}
             type="date"
             value={draft.from}
             aria-invalid={errors.from ? true : undefined}
-            aria-describedby={errors.from ? "performance-from-error" : undefined}
+            aria-describedby={errors.from ? `${idPrefix}-from-error` : undefined}
             onChange={(event) => setDraft((prev) => ({ ...prev, from: event.target.value }))}
           />
-          <FieldError id="performance-from-error" message={errors.from} />
+          <FieldError id={`${idPrefix}-from-error`} message={errors.from} />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="performance-to">To</Label>
+          <Label htmlFor={`${idPrefix}-to`}>To</Label>
           <Input
-            id="performance-to"
+            id={`${idPrefix}-to`}
             type="date"
             value={draft.to}
             aria-invalid={errors.to ? true : undefined}
-            aria-describedby={errors.to ? "performance-to-error" : undefined}
+            aria-describedby={errors.to ? `${idPrefix}-to-error` : undefined}
             onChange={(event) => setDraft((prev) => ({ ...prev, to: event.target.value }))}
           />
-          <FieldError id="performance-to-error" message={errors.to} />
+          <FieldError id={`${idPrefix}-to-error`} message={errors.to} />
         </div>
       </fieldset>
       <div className="flex flex-wrap items-center gap-2">
