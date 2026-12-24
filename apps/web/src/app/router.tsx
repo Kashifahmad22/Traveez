@@ -10,6 +10,7 @@ import { FINANCE_EXPORT_FEATURE_ROUTES } from "@/features/finance-exports/routes
 import { INVOICE_FEATURE_ROUTES } from "@/features/invoices/routes";
 import { ITINERARY_FEATURE_ROUTES } from "@/features/itineraries/routes";
 import { QUOTATION_FEATURE_ROUTES } from "@/features/quotations/routes";
+import { REPORT_FEATURE_ROUTES } from "@/features/reports/routes";
 import { SCHEDULE_FEATURE_ROUTES } from "@/features/schedules/routes";
 import { SUPPLIER_BILL_FEATURE_ROUTES } from "@/features/supplier-bills/routes";
 import { SETTINGS_FEATURE_ROUTES } from "@/features/settings/routes";
@@ -46,6 +47,7 @@ const FEATURE_ROUTES: Readonly<Record<string, RouteObject[]>> = {
   ...SUPPLIER_BILL_FEATURE_ROUTES,
   ...TASK_FEATURE_ROUTES,
   ...SETTINGS_FEATURE_ROUTES,
+  ...REPORT_FEATURE_ROUTES,
 };
 
 export function appRoutes(): RouteObject[] {
