@@ -1,6 +1,7 @@
 import {
   bookingPaymentsSchema,
   cancellationSettlementSchema,
+  tcsPreviewSchema,
   paymentSchema,
   type BookingPayments,
   type CancellationSettlement,
@@ -8,6 +9,10 @@ import {
   type Payment,
   type PaymentReturn,
   paymentReturnSchema,
+  paymentTcsSchema,
+  type TcsPreview,
+  type PaymentTcs,
+  type BookingTcsSummary,
 } from "@ghar/contracts";
 import { uid } from "./admin-fixtures";
 import { BOOKING_NUMBER, BOOKING_ONE } from "./booking-fixtures";
@@ -70,6 +75,7 @@ export function receivedPayment(overrides: Partial<Payment> = {}): Payment {
     failureReason: null,
     refundablePaise: "500000",
     returns: [],
+    tcs: null,
     ...overrides,
   });
 }
@@ -102,6 +108,7 @@ export function pendingPayment(overrides: Partial<Payment> = {}): Payment {
     recordedAt: "2026-12-09T04:00:00.000Z",
     refundablePaise: "0",
     returns: [],
+    tcs: null,
     ...overrides,
   });
 }
@@ -121,6 +128,7 @@ export function failedPayment(overrides: Partial<Payment> = {}): Payment {
     failureReason: "Entered against the wrong booking",
     refundablePaise: "0",
     returns: [],
+    tcs: null,
     ...overrides,
   });
 }
@@ -135,6 +143,7 @@ export function collectionSummary(overrides: Partial<CollectionSummary> = {}): C
     netReceivedPaise: "700000",
     outstandingPaise: "500000",
     status: "PARTIALLY_PAID",
+    tcs: null,
     ...overrides,
   };
 }
@@ -187,4 +196,113 @@ export function cancelledBookingPayments(
     payments: [receivedPayment()],
     ...overrides,
   });
+}
+
+// ---- FIN-007 (D-096): TCS on overseas-package receipts ----------------------------------------------------
+
+export const TCS_COLLECTED_ID = uid(0x8602);
+export const TCS_RULE_MISSING_ID = uid(0x8603);
+/** The TCS rule effective on the receipt date, provisional until the CA confirms it (PENDING_CA). */
+export const TCS_RULE_CODE = "TCS_OVERSEAS_TOUR_PACKAGE_2026";
+
+/** A COLLECTED TCS of ₹2,000.00 on a ₹1,00,000.00 receipt at 2%, estimate while the rule is PENDING_CA. */
+export function tcsCollected(overrides: Record<string, unknown> = {}): PaymentTcs {
+  return paymentTcsSchema.parse({
+    status: "COLLECTED",
+    ruleCode: TCS_RULE_CODE,
+    rateBps: 200,
+    basePaise: "10000000",
+    tcsPaise: "200000",
+    estimate: true,
+    ...overrides,
+  });
+}
+
+/** A RECEIVED TCS booking payment: ₹1,00,000.00 with its frozen TCS of ₹2,000.00. */
+export function overseasCollectedPayment(overrides: Partial<Payment> = {}): Payment {
+  return receivedPayment({
+    id: TCS_COLLECTED_ID,
+    receiptNumber: "R-2026-0003",
+    amountPaise: "10000000",
+    method: "BANK_TRANSFER",
+    reference: "UTR500100200300",
+    paidOn: "2026-12-05",
+    receivedOn: "2026-12-05",
+    recordedAt: "2026-12-05T05:00:00.000Z",
+    refundablePaise: "10000000",
+    returns: [],
+    tcs: tcsCollected(),
+    ...overrides,
+  });
+}
+
+/** A RECEIVED TCS booking payment with no TCS rule on its receipt date (RULE_NOT_CONFIGURED). */
+export function overseasRuleMissingPayment(overrides: Partial<Payment> = {}): Payment {
+  return receivedPayment({
+    id: TCS_RULE_MISSING_ID,
+    receiptNumber: "R-2026-0004",
+    amountPaise: "5000000",
+    method: "UPI",
+    reference: "UPI9988",
+    paidOn: "2026-12-06",
+    receivedOn: "2026-12-06",
+    recordedAt: "2026-12-06T05:00:00.000Z",
+    refundablePaise: "5000000",
+    returns: [],
+    tcs: { status: "RULE_NOT_CONFIGURED", basePaise: "5000000" },
+    ...overrides,
+  });
+}
+
+/** Overseas booking: ₹2,00,000.00 total, a COLLECTED and a RULE_NOT_CONFIGURED receipt. TCS is not in received. */
+export function overseasBookingPayments(
+  overrides: Partial<BookingPayments> = {},
+  tcs: Partial<BookingTcsSummary> = {},
+): BookingPayments {
+  const tcsSummary: BookingTcsSummary = {
+    collectedPaise: "200000",
+    receiptsWithoutRule: 1,
+    estimate: true,
+    ...tcs,
+  };
+  return bookingPaymentsSchema.parse({
+    bookingId: BOOKING_ONE,
+    bookingNumber: BOOKING_NUMBER,
+    bookingStatus: "CONFIRMED",
+    summary: {
+      totalPaise: "20000000",
+      receivedPaise: "15000000",
+      pendingPaise: "0",
+      refundedPaise: "0",
+      reversedPaise: "0",
+      netReceivedPaise: "15000000",
+      outstandingPaise: "5000000",
+      status: "PARTIALLY_PAID",
+      tcs: tcsSummary,
+    },
+    payments: [overseasCollectedPayment(), overseasRuleMissingPayment()],
+    canRecord: true,
+    canReturn: true,
+    cancellation: null,
+    canSettleCancellation: false,
+    ...overrides,
+  });
+}
+
+/** Preview answer for a TCS booking: applicable, COLLECTED, provisional. */
+export function tcsPreviewCollected(overrides: Record<string, unknown> = {}): TcsPreview {
+  return tcsPreviewSchema.parse({ applicable: true, tcs: tcsCollected(overrides) });
+}
+
+/** Preview answer for a TCS booking with no rule on the receipt date. */
+export function tcsPreviewRuleMissing(basePaise = "5000000"): TcsPreview {
+  return tcsPreviewSchema.parse({
+    applicable: true,
+    tcs: { status: "RULE_NOT_CONFIGURED", basePaise },
+  });
+}
+
+/** Preview answer for a booking that does not collect TCS. */
+export function tcsPreviewNotApplicable(): TcsPreview {
+  return tcsPreviewSchema.parse({ applicable: false, tcs: null });
 }

@@ -36,7 +36,7 @@ export function collectionOf(
   totalPaise: bigint,
   bookingStatus: BookingStatus,
   payments: readonly LedgerPayment[],
-): CollectionSummary {
+): Omit<CollectionSummary, "tcs"> {
   let received = 0n;
   let pending = 0n;
   let refunded = 0n;

@@ -116,6 +116,7 @@ function PaymentsBody({ bookingId, data }: { bookingId: string; data: BookingPay
         <RecordPaymentDialog
           bookingId={bookingId}
           bookingNumber={data.bookingNumber}
+          mayCollectTcs={data.summary.tcs !== null || data.payments.length === 0}
           onClose={close}
         />
       ) : null}

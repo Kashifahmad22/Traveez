@@ -300,6 +300,9 @@ Source: `packages/contracts/src/itineraries.ts` (`ITINERARY_ROUTES`).
 
 Errors: 404 for missing, foreign or out-of-scope itinerary or enquiry; 409 stale version; 400 `catalog_item_not_available` on a newly picked hotel or vehicle that is not selectable; 422 `enquiry_archived`, `record_archived`, `already_archived`, `not_archived`, `contains_unavailable_items`. Hotels and vehicles appear only as `{id, name, city|vehicleType, starCategory|seats, available}`. Audit: `ITINERARY_CREATED` (also for duplicates, with the source id), `_UPDATED`, `_DAYS_UPDATED`, `_ARCHIVED`, `_RESTORED`.
 
+## FIN-007 TCS on receipts (contracts 0.29.0, D-096)
+`packages/contracts/src/tcs.ts`: `paymentTcsSchema` (COLLECTED with rule, rate, base, amount, estimate; or RULE_NOT_CONFIGURED), `bookingTcsSummarySchema`, `GET /bookings/:id/payments/tcs-preview` [finance.create + sensitive.customer_payments]. `paymentSchema.tcs`, `collectionSummarySchema.tcs` (nullable), `receiptSnapshotSchema.tcs` (optional). New register `tcs-register` in `finance-exports.ts`.
+
 ## BOOK-003 payment status on bookings (contracts 0.28.0, D-095)
 Every booking summary and detail gains `paymentStatus` (`packages/contracts/src/payment-status.ts`: `bookingPaymentStatusSchema`, `paymentLeakKeys`). No new route.
 

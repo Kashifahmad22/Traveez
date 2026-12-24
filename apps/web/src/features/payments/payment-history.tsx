@@ -7,6 +7,7 @@ import { downloadBlob } from "@/features/quotations/share/pdf-actions";
 import { paymentsApi } from "./api/payments-api";
 import { paymentMutationMessage } from "./messages";
 import { formatPaiseInr, isPositivePaise } from "./money";
+import { PaymentTcsText } from "./tcs/tcs-ledger";
 import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
@@ -116,6 +117,11 @@ function PaymentRow({
                 {payment.failedBy.name}, {formatDateTime(payment.failedAt)}
               </span>
             ) : null}
+          </Field>
+        ) : null}
+        {payment.tcs ? (
+          <Field label="TCS">
+            <PaymentTcsText tcs={payment.tcs} />
           </Field>
         ) : null}
         {payment.note ? <Field label="Note">{payment.note}</Field> : null}

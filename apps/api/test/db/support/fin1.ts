@@ -47,11 +47,17 @@ export const PRICED_LINES = () => [
   },
 ];
 
-export const pricingBody = (expectedVersion: number, lines = PRICED_LINES()) => ({
+/** `extra` adds request fields (FIN-007: isOverseasPackage, targetGrandTotalPaise); the default is domestic. */
+export const pricingBody = (
+  expectedVersion: number,
+  lines = PRICED_LINES(),
+  extra: Record<string, unknown> = {},
+) => ({
   expectedVersion,
   supplyModel: "TOUR_PACKAGE_NO_ITC",
   isOverseasPackage: false,
   lines,
+  ...extra,
 });
 
 /** The tests' view of "today" in the business time zone (Asia/Kolkata), as YYYY-MM-DD, plus an offset. */
@@ -169,6 +175,7 @@ async function approvedQuotation(
   enquiryId: string,
   title: string,
   lines = PRICED_LINES(),
+  extra: Record<string, unknown> = {},
 ): Promise<string> {
   const it = await itineraryFor(f, enquiryId, title);
   const created = await call(f.sales, "post", Q, { itineraryId: it });
@@ -186,7 +193,7 @@ async function approvedQuotation(
     f.costs,
     "put",
     `${Q}/${id}/draft/pricing`,
-    pricingBody(await versionOf(f, id), lines),
+    pricingBody(await versionOf(f, id), lines, extra),
   );
   if (priced.status !== 200) throw new Error(`pricing failed ${priced.status}`);
   const fin = await call(f.sales, "post", `${Q}/${id}/finalize`, {
@@ -207,9 +214,10 @@ export async function freshBooking(
   f: Fixture,
   name: string,
   lines = PRICED_LINES(),
+  extra: Record<string, unknown> = {},
 ): Promise<{ bookingId: string; customerId: string; enquiryId: string; number: string }> {
   const { customerId, enquiryId } = await customerWithEnquiry(f, name);
-  const quotationId = await approvedQuotation(f, enquiryId, `${name} trip`, lines);
+  const quotationId = await approvedQuotation(f, enquiryId, `${name} trip`, lines, extra);
   const conv = await call(f.sales, "post", B, {
     quotationId,
     versionNo: 1,

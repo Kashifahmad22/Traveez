@@ -91,7 +91,7 @@ describe("accountant exports page", () => {
       await screen.findByRole("heading", { level: 1, name: "Accountant exports" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent(
-      "Draft invoices are included and marked as drafts. GSTR-1 and TCS files come after your CA signs off.",
+      "Draft invoices are included and marked as drafts. GSTR-1 files come after your CA signs off. The TCS register is provisional until your CA confirms the TCS rules.",
     );
   });
 
@@ -110,6 +110,36 @@ describe("accountant exports page", () => {
     expect(screen.queryByRole("heading", { name: "Purchase register" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Supplier payments register" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Download purchase register CSV" })).toBeNull();
+  });
+
+  it("shows the TCS register card for customer payments access, and not without it", async () => {
+    asUser(["finance.export"], [CUSTOMER]);
+    const { unmount } = renderApp(PAGE);
+    expect(await screen.findByRole("heading", { name: "TCS register" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download TCS register CSV" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "TCS collected on overseas-package receipts, with reversals. Provisional until your CA confirms the TCS rules.",
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    asUser(["finance.export"], [SUPPLIER]);
+    renderApp(PAGE);
+    await screen.findByRole("heading", { name: "Purchase register" });
+    expect(screen.queryByRole("heading", { name: "TCS register" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download TCS register CSV" })).toBeNull();
+  });
+
+  it("downloads the TCS register from its own path with the range", async () => {
+    const seen: URL[] = [];
+    asUser(["finance.export"], [CUSTOMER]);
+    serveExports(seen, "tcs-register", "2026-04-01", "2026-12-23");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp(PAGE);
+    await user.click(await screen.findByRole("button", { name: "Download TCS register CSV" }));
+    expect(await screen.findByText("TCS register downloaded.")).toBeInTheDocument();
+    expect(seen[0]?.pathname).toBe(`${API}/finance/exports/tcs-register`);
   });
 
   it("shows the supplier cards for supplier payments access", async () => {

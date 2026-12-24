@@ -5,6 +5,7 @@
  *   GET /finance/exports/receipts-register?from&to           [finance.export + sensitive.customer_payments]
  *   GET /finance/exports/purchase-register?from&to           [finance.export + sensitive.supplier_payments]
  *   GET /finance/exports/supplier-payments-register?from&to  [finance.export + sensitive.supplier_payments]
+ *   GET /finance/exports/tcs-register?from&to                [finance.export + sensitive.customer_payments]
  *
  * FINANCIAL_AND_GST_RULES §7: registers for the CA's accounting software; we export, we do not keep the
  * books (D-011). Every route answers text/csv built with csv.ts (UTF-8 BOM, CRLF, formula guard),
@@ -29,8 +30,12 @@
  * details, no free-text notes or reasons, no supplier cost or margin. Audit FINANCE_EXPORTED with the
  * register, the range and the row count, never row data.
  *
- * GSTR-1 sections (B2B / B2CL / B2CS / HSN) and the TCS register wait for the CA's answers (thresholds,
- * TCS base) and for production invoicing; a GSTR-1 file built from draft invoices would mislead.
+ *   tcs-register       (FIN-007, D-096) every RECEIVED payment of a TCS booking received in range (recordType
+ *                      TCS, or TCS_RULE_MISSING with empty rate and tcs), and every REVERSAL dated in range of
+ *                      such a payment as a negative row (recordType REVERSAL); `estimate` true while the rule is
+ *                      PENDING_CA. Booking scope as for receipts.
+ * GSTR-1 sections (B2B / B2CL / B2CS / HSN) wait for the CA's answers and for production invoicing; a
+ * GSTR-1 file built from draft invoices would mislead. The TCS register is provisional (D-096).
  */
 import { z } from "zod";
 import { calendarDateSchema } from "./common.js";
@@ -42,6 +47,7 @@ export const FINANCE_REGISTERS = [
   "receipts-register",
   "purchase-register",
   "supplier-payments-register",
+  "tcs-register",
 ] as const;
 export type FinanceRegister = (typeof FINANCE_REGISTERS)[number];
 
@@ -51,6 +57,7 @@ export const FINANCE_EXPORT_SENSITIVE_KEY: Readonly<Record<FinanceRegister, Sens
     "receipts-register": "sensitive.customer_payments",
     "purchase-register": "sensitive.supplier_payments",
     "supplier-payments-register": "sensitive.supplier_payments",
+    "tcs-register": "sensitive.customer_payments",
   });
 
 const MAX_RANGE_DAYS = 366;
@@ -121,6 +128,18 @@ export const FINANCE_EXPORT_COLUMNS = Object.freeze({
     "amount",
     "tds",
     "inrPaid",
+  ],
+  "tcs-register": [
+    "recordType",
+    "receiptNumber",
+    "date",
+    "booking",
+    "customer",
+    "base",
+    "ratePercent",
+    "tcs",
+    "ruleCode",
+    "estimate",
   ],
 } as const satisfies Record<FinanceRegister, readonly string[]>);
 

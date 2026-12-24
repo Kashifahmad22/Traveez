@@ -50,9 +50,13 @@ describe("accountant exports: navigation gate", () => {
 });
 
 describe("accountant exports: register permissions", () => {
-  it("lists sales and receipts for customer payments access only", () => {
+  it("lists sales, receipts and the TCS register for customer payments access only", () => {
     const user = makeGrantedUser(["finance.export"], { sensitive: [CUSTOMER] });
-    expect(downloadableRegisters(user)).toEqual(["sales-register", "receipts-register"]);
+    expect(downloadableRegisters(user)).toEqual([
+      "sales-register",
+      "receipts-register",
+      "tcs-register",
+    ]);
   });
 
   it("lists purchase and supplier payments registers for supplier payments access only", () => {

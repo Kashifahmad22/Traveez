@@ -15,7 +15,7 @@ import {
 } from "@ghar/contracts";
 import { parseMinor, parseRate } from "@ghar/money";
 import type { Principal } from "../access/access-core";
-import { PrismaService } from "../db/prisma.service";
+import { PrismaService, type Tx } from "../db/prisma.service";
 import type { FinancialSetting, TaxRule as DbTaxRule } from "../generated/prisma/client";
 import {
   type EngineInput,
@@ -38,6 +38,36 @@ export interface Resolved {
 
 function effectiveOn(r: DbTaxRule, day: Date): boolean {
   return r.effectiveFrom <= day && (r.effectiveTo === null || r.effectiveTo >= day);
+}
+
+/** The rule statuses that price (drafts and retired rules never do). */
+const PRICING_RULE_STATUSES = ["APPROVED", "PENDING_CA"] as const;
+
+/** TCS rules that apply to overseas tour packages (taxType TCS, appliesTo OVERSEAS_TOUR_PACKAGE). */
+function tcsCandidates(rules: DbTaxRule[]): DbTaxRule[] {
+  return rules.filter(
+    (r) => r.taxType === "TCS" && conditionsOf(r).appliesTo === "OVERSEAS_TOUR_PACKAGE",
+  );
+}
+
+/**
+ * The TCS rule of overseas packages effective on `day` (FIN-007, D-096), read by the same rule-by-date
+ * rules as the quotation engine (APPROVED preferred, PENDING_CA otherwise). Null when none applies.
+ * Several rules on one day → PricingError tax_rule_ambiguous (the caller decides what that means).
+ */
+export async function tcsRuleOn(
+  db: Pick<Tx, "taxRule">,
+  organizationId: string,
+  day: Date,
+): Promise<DbTaxRule | null> {
+  const rules = (
+    await db.taxRule.findMany({
+      where: { organizationId, status: { in: [...PRICING_RULE_STATUSES] } },
+    })
+  ).filter((r) => effectiveOn(r, day));
+  const candidates = tcsCandidates(rules);
+  if (candidates.length === 0) return null;
+  return pick(candidates, "receivedOn", "TCS on overseas packages");
 }
 
 function pick(candidates: DbTaxRule[], path: string, what: string): DbTaxRule {
@@ -93,7 +123,7 @@ export class PricingDataResolver {
 
     const rules = (
       await this.prisma.taxRule.findMany({
-        where: { organizationId: org, status: { in: ["APPROVED", "PENDING_CA"] } },
+        where: { organizationId: org, status: { in: [...PRICING_RULE_STATUSES] } },
       })
     ).filter((r) => effectiveOn(r, day));
 
@@ -241,9 +271,7 @@ export class PricingDataResolver {
       return { tcs: { status: "NOT_APPLICABLE", ruleCode: null, rateBps: null }, extraRules: [] };
     if (!settings.tcsEnabled)
       return { tcs: { status: "DISABLED", ruleCode: null, rateBps: null }, extraRules: [] };
-    const candidates = rules.filter(
-      (r) => r.taxType === "TCS" && conditionsOf(r).appliesTo === "OVERSEAS_TOUR_PACKAGE",
-    );
+    const candidates = tcsCandidates(rules);
     if (candidates.length === 0)
       return {
         tcs: { status: "RULE_NOT_CONFIGURED", ruleCode: null, rateBps: null },

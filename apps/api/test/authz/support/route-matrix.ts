@@ -940,6 +940,13 @@ export const ROUTES: readonly RouteSpec[] = [
   }),
   route("GET", "/payments/:id/receipt", P("finance.view"), { idKind: "payment" }),
 
+  // ---- FIN-007-BE: TCS on overseas-package receipts (D-096). The preview needs finance.create and the sensitive
+  // key; it stores nothing, so the sample preview is a read of the sample booking.
+  route("GET", "/bookings/:id/payments/tcs-preview", P("finance.create"), {
+    idKind: "booking",
+    query: () => "?amountPaise=100&receivedOn=2026-12-01",
+  }),
+
   // ---- FIN-006-BE: cancellation settlement (D-094). Also needs sensitive.customer_payments. The sample booking is
   // not CANCELLED, so a privileged call answers 422 booking_not_cancelled and no sample record changes.
   route("POST", "/bookings/:id/cancellation-settlement", P("finance.approve"), {
@@ -1036,6 +1043,9 @@ export const ROUTES: readonly RouteSpec[] = [
     query: () => "?from=2026-06-01&to=2026-06-30",
   }),
   route("GET", "/finance/exports/supplier-payments-register", P("finance.export"), {
+    query: () => "?from=2026-06-01&to=2026-06-30",
+  }),
+  route("GET", "/finance/exports/tcs-register", P("finance.export"), {
     query: () => "?from=2026-06-01&to=2026-06-30",
   }),
 

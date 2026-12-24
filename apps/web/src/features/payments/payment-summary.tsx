@@ -2,6 +2,7 @@ import type { CollectionSummary } from "@ghar/contracts";
 import { Badge } from "@/components/ui/badge";
 import { COLLECTION_STATUS_LABELS, COLLECTION_STATUS_TONES } from "./labels";
 import { formatPaiseInr, isPositivePaise } from "./money";
+import { TcsSummary } from "./tcs/tcs-ledger";
 
 function Item({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
@@ -41,6 +42,7 @@ export function PaymentSummary({ summary }: { summary: CollectionSummary }) {
         <Item label="Net received" value={formatPaiseInr(summary.netReceivedPaise)} />
         <Item label="Outstanding balance" value={formatPaiseInr(summary.outstandingPaise)} />
       </dl>
+      {summary.tcs ? <TcsSummary tcs={summary.tcs} /> : null}
     </div>
   );
 }

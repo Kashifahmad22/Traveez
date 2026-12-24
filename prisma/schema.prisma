@@ -1967,6 +1967,13 @@ enum PaymentStatus {
   FAILED
 }
 
+/// FIN-007 (D-096): the TCS frozen on a RECEIVED payment of a TCS booking. COLLECTED: a rule applied on receivedOn;
+/// RULE_NOT_CONFIGURED: no TCS rule on that date (the receipt is still recorded).
+enum PaymentTcsStatus {
+  COLLECTED
+  RULE_NOT_CONFIGURED
+}
+
 enum PaymentReturnKind {
   REFUND
   REVERSAL
@@ -2001,6 +2008,18 @@ model CustomerPayment {
   receiptNumber   String?
   /// Frozen at the moment the receipt number is given; the receipt PDF is rendered from it only.
   receiptSnapshot Json?
+  /// FIN-007 (D-096): TCS frozen when the payment becomes RECEIVED on a TCS booking; set once, never changed (trigger).
+  /// Null for PENDING, FAILED and non-TCS bookings. The tcs* columns are all set or all null (CHECK).
+  tcsStatus       PaymentTcsStatus?
+  /// COLLECTED only: the TCS rule code and rate (basis points) applied on receivedOn.
+  tcsRuleCode     String?
+  tcsRateBps      Int?
+  /// Base = the receipt amount as priced (GST-inclusive). Set for COLLECTED and RULE_NOT_CONFIGURED.
+  tcsBasePaise    BigInt?
+  /// COLLECTED only: applyBps(base, rate), half away from zero. Integer paise.
+  tcsPaise        BigInt?
+  /// COLLECTED only: true while the rule is not APPROVED (PENDING_CA).
+  tcsEstimate     Boolean?
 
   organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   booking      Booking                 @relation(fields: [bookingId, organizationId], references: [id, organizationId], onDelete: Restrict)

@@ -11,6 +11,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   StreamableFile,
@@ -29,6 +30,9 @@ import {
   type RecordPaymentRequest,
   type SetCancellationSettlementRequest,
   setCancellationSettlementRequestSchema,
+  type TcsPreviewQuery,
+  tcsPreviewQuerySchema,
+  tcsPreviewSchema,
 } from "@ghar/contracts";
 import { Requires } from "../access/decorators";
 import type { RequestAuth } from "../access/principal.service";
@@ -41,6 +45,17 @@ import { PaymentsService } from "./payments.service";
 @Controller()
 export class PaymentsController {
   constructor(@Inject(PaymentsService) private readonly svc: PaymentsService) {}
+
+  /** FIN-007 (D-096): the TCS a receipt of this amount and date would carry (nothing is stored). */
+  @Get("bookings/:id/payments/tcs-preview")
+  @Requires("finance.create")
+  async tcsPreview(
+    @Auth() a: RequestAuth,
+    @Param("id", uuidParam) id: string,
+    @Query(ZodPipe(tcsPreviewQuerySchema)) q: TcsPreviewQuery,
+  ) {
+    return tcsPreviewSchema.parse(await this.svc.tcsPreview(a.principal, id, q));
+  }
 
   @Get("bookings/:id/payments")
   @Requires("finance.view")

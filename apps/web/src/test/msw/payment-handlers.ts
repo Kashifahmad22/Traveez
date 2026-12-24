@@ -1,4 +1,5 @@
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
+import { tcsPreviewNotApplicable } from "../payment-fixtures";
 import { problem } from "./problems";
 
 const API = "/api/v1";
@@ -11,6 +12,10 @@ export function paymentDefaultHandlers() {
   return [
     http.get(`${API}/bookings/:bookingId/payments`, () =>
       problem(403, "FORBIDDEN", { requiredPermission: "finance.view" }),
+    ),
+    // FIN-007: a booking that does not collect TCS, unless a test serves its own preview.
+    http.get(`${API}/bookings/:bookingId/payments/tcs-preview`, () =>
+      HttpResponse.json(tcsPreviewNotApplicable()),
     ),
   ];
 }

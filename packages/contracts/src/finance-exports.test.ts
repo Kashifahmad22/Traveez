@@ -34,12 +34,13 @@ describe("FIN-005 accountant exports", () => {
     expect(financeExportQuerySchema.safeParse({ from: "2027-01-01" }).success).toBe(false);
   });
 
-  it("four registers, each with its route, finance.export and its sensitive key", () => {
+  it("five registers, each with its route, finance.export and its sensitive key", () => {
     expect(FINANCE_REGISTERS).toEqual([
       "sales-register",
       "receipts-register",
       "purchase-register",
       "supplier-payments-register",
+      "tcs-register",
     ]);
     expect(FINANCE_EXPORT_ROUTES.map((r) => [r.path, r.permission])).toEqual(
       FINANCE_REGISTERS.map((r) => [`/finance/exports/${r}`, "finance.export"]),
@@ -49,7 +50,23 @@ describe("FIN-005 accountant exports", () => {
       "receipts-register": "sensitive.customer_payments",
       "purchase-register": "sensitive.supplier_payments",
       "supplier-payments-register": "sensitive.supplier_payments",
+      "tcs-register": "sensitive.customer_payments",
     });
+  });
+
+  it("tcs-register (FIN-007, D-096): one row per receipt with TCS, reversals negative, estimate marked", () => {
+    expect(FINANCE_EXPORT_COLUMNS["tcs-register"]).toEqual([
+      "recordType",
+      "receiptNumber",
+      "date",
+      "booking",
+      "customer",
+      "base",
+      "ratePercent",
+      "tcs",
+      "ruleCode",
+      "estimate",
+    ]);
   });
 
   it("columns are fixed; no bank details, no free-text notes", () => {
