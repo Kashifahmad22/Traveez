@@ -90,7 +90,7 @@ Owner: Orchestrator. The source of truth is the Zod schemas in `packages/contrac
 
 ### Analytics — Phase 6
 - `GET /dashboard/summary`: moved to Phase 1 (BE-006, see below); Phase 6 adds sections to the same response
-- `GET /reports/employee-performance?employeeId=&from=&to=` (scope-checked; own by default) [reports.view]
+- `GET /employees/{id}/performance?from=&to=` and `GET /reports/employee-performance?from=&to=` [reports.view, employee scope] — ANL-001, contracts 0.30.0, `packages/contracts/src/reports.ts` (D-097)
 - `GET /reports/department?departmentId=` [reports.view department/all]
 - `GET /reports/revenue`, `/reports/profitability`, `/reports/conversion` [reports.view + sensitive.financial_reports / sensitive.profit]
 

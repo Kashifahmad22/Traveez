@@ -192,6 +192,17 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     ],
   },
   {
+    id: "reports",
+    label: "Reports",
+    items: [
+      {
+        to: "/reports/performance",
+        label: "Team performance",
+        requires: { key: permissionKey("reports", "view") },
+      },
+    ],
+  },
+  {
     id: "team",
     label: "Team",
     items: [

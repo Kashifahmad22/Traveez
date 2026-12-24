@@ -108,7 +108,15 @@ describe("navigation", () => {
     renderApp("/");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const groupHeadings = Array.from(nav.querySelectorAll("h2")).map((h) => h.textContent);
-    expect(groupHeadings).toEqual(["Sales", "Trips", "Catalog", "Finance", "Team", "Settings"]);
+    expect(groupHeadings).toEqual([
+      "Sales",
+      "Trips",
+      "Catalog",
+      "Finance",
+      "Reports",
+      "Team",
+      "Settings",
+    ]);
   });
 
   it("a user with only customers.view sees Customers and no other group", async () => {

@@ -801,6 +801,7 @@ export async function buildWorld(): Promise<World> {
       g("employees", "create", "department"),
       g("hotels", "view", "department"),
       g("hotels", "assign", "department"),
+      g("reports", "view", "department"),
     ]),
     SALES_OUT: await person(prisma, org, "salesout@ghar-a.test", "Sales Outsider", "SALES", [
       g("hotels", "view", "assigned"),
