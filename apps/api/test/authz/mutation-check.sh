@@ -301,8 +301,10 @@ add "M58 booking status route skips canTransitionBooking (COMPLETED and CANCELLE
 add "M59 sensitive.customer_payments check skipped on recording (any finance.create holder records payments)" \
   src/payments/payments.service.ts \
   '    assertSensitive(p);
-    const b = await this.bookingFor(p, "finance.create", bookingId);' \
-  '    const b = await this.bookingFor(p, "finance.create", bookingId);'
+    const b = await this.bookingFor(p, "finance.create", bookingId);
+    const out = await this.prisma' \
+  '    const b = await this.bookingFor(p, "finance.create", bookingId);
+    const out = await this.prisma'
 add "M60 overpayment limit skipped (a payment above the outstanding balance is recorded)" \
   src/payments/payments.service.ts \
   'if (amount > recordableOf(b.totalPaise, ledgerOf(rows))) {' \
