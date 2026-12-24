@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PAYMENT_METHODS, type RecordPaymentRequest } from "@ghar/contracts";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { paymentsApi } from "../api/payments-api";
 import { PAYMENT_METHOD_LABELS } from "../labels";
 import { todayInIst } from "../dates";
 import { formatPaiseInr } from "../money";
+import { TcsPreviewRegion } from "../tcs/tcs-preview-region";
 import { createSubmissionKeys } from "../idempotency";
 import { usePaymentWrite } from "../use-payment-write";
 import {
@@ -22,6 +23,7 @@ import {
 import {
   buildRecordBody,
   emptyRecordValues,
+  tcsPreviewArgs,
   recordFormSchema,
   type RecordBody,
   type RecordFormValues,
@@ -30,6 +32,8 @@ import {
 export interface RecordPaymentDialogProps {
   bookingId: string;
   bookingNumber: string;
+  /** FIN-007: the booking collects TCS, or no payment exists yet (then the server answers "not applicable"). */
+  mayCollectTcs: boolean;
   onClose: () => void;
 }
 
@@ -41,6 +45,7 @@ export interface RecordPaymentDialogProps {
 export function RecordPaymentDialog({
   bookingId,
   bookingNumber,
+  mayCollectTcs,
   onClose,
 }: RecordPaymentDialogProps) {
   const [today] = useState(() => todayInIst());
@@ -51,6 +56,13 @@ export function RecordPaymentDialog({
     defaultValues: emptyRecordValues(today),
   });
   const errors = form.formState.errors;
+  const [watchedAmount, watchedPaidOn, watchedStatus] = useWatch({
+    control: form.control,
+    name: ["amount", "paidOn", "status"],
+  });
+  const tcsArgs = mayCollectTcs
+    ? tcsPreviewArgs({ amount: watchedAmount, paidOn: watchedPaidOn, status: watchedStatus }, today)
+    : null;
   const write = usePaymentWrite(
     bookingId,
     (body: RecordPaymentRequest) => paymentsApi.record(bookingId, body),
@@ -138,6 +150,13 @@ export function RecordPaymentDialog({
               {...form.register("paidOn")}
             />
           </PaymentField>
+          {mayCollectTcs ? (
+            <TcsPreviewRegion
+              bookingId={bookingId}
+              amountPaise={tcsArgs?.amountPaise ?? null}
+              receivedOn={tcsArgs?.receivedOn ?? null}
+            />
+          ) : null}
           <PaymentField
             id="payment-reference"
             label="Reference (optional)"

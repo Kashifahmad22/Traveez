@@ -33,4 +33,10 @@ export const REGISTER_COPY: Readonly<Record<FinanceRegister, RegisterCopy>> = {
     name: "supplier payments register",
     description: "Supplier payments made in the range, with TDS and reversals as negative rows.",
   },
+  "tcs-register": {
+    title: "TCS register",
+    name: "TCS register",
+    description:
+      "TCS collected on overseas-package receipts, with reversals. Provisional until your CA confirms the TCS rules.",
+  },
 };

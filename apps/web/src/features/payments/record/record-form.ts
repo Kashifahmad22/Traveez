@@ -55,6 +55,21 @@ export function recordFormSchema(today: string) {
 }
 
 /**
+ * FIN-007: the amount and date to ask the TCS preview about, or null while they are not valid yet or the status is
+ * PENDING (TCS is taken when a payment becomes RECEIVED). Only shape checks; the server does the arithmetic.
+ */
+export function tcsPreviewArgs(
+  values: Pick<RecordFormValues, "amount" | "paidOn" | "status">,
+  today: string,
+): { amountPaise: string; receivedOn: string } | null {
+  if (values.status !== "RECEIVED") return null;
+  const amount = parseRupeesToPaise(values.amount);
+  if (!amount.ok || parseMinor(amount.value) === 0n) return null;
+  if (!isValidCalendarDate(values.paidOn) || values.paidOn > today) return null;
+  return { amountPaise: amount.value, receivedOn: values.paidOn };
+}
+
+/**
  * Builds the request body from values that already passed recordFormSchema. The amount is converted with the
  * shared string-only parser; an empty reference or note is left out of the body, never sent as "".
  */

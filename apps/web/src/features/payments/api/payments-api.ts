@@ -13,6 +13,10 @@ import {
   type PaymentReturnRequest,
   type RecordPaymentRequest,
   type SetCancellationSettlementRequest,
+  type TcsPreview,
+  type TcsPreviewQuery,
+  tcsPreviewQuerySchema,
+  tcsPreviewSchema,
 } from "@ghar/contracts";
 import type { ApiClient } from "@/lib/api/client";
 import { apiClient } from "@/lib/api/instance";
@@ -74,6 +78,24 @@ export function createPaymentsApi(client: ApiClient) {
         `/bookings/${encodeURIComponent(bookingId)}/cancellation-settlement`,
         setCancellationSettlementRequestSchema.parse(body),
         bookingPaymentsSchema,
+      );
+    },
+    /**
+     * GET /bookings/:id/payments/tcs-preview [finance.create + sensitive.customer_payments]. FIN-007 (D-096): what the
+     * server would collect on a receipt of this amount on this date. The browser shows it; it never works it out.
+     */
+    tcsPreview(
+      bookingId: string,
+      query: TcsPreviewQuery,
+      signal?: AbortSignal,
+    ): Promise<TcsPreview> {
+      const params = new URLSearchParams(tcsPreviewQuerySchema.parse(query));
+      return client.get(
+        `${forBooking(bookingId)}/tcs-preview?${params.toString()}`,
+        tcsPreviewSchema,
+        {
+          signal,
+        },
       );
     },
     /** GET /payments/:id/receipt [finance.view]: the receipt PDF of a RECEIVED payment, as a Blob. */

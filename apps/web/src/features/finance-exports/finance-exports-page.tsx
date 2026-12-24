@@ -12,7 +12,7 @@ import { REGISTER_COPY } from "./registers";
 import { RegisterCard, type RegisterStatus } from "./register-card";
 
 export const FINANCE_EXPORTS_NOTE =
-  "Draft invoices are included and marked as drafts. GSTR-1 and TCS files come after your CA signs off.";
+  "Draft invoices are included and marked as drafts. GSTR-1 files come after your CA signs off. The TCS register is provisional until your CA confirms the TCS rules.";
 
 /**
  * Accountant exports (FIN-005): a date range and one download per register the user may see. Each
