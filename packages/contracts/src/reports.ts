@@ -17,6 +17,8 @@
  * Attribution (provisional, the owner may ask for a different rule later):
  *   - Enquiries, quotations and bookings count for their CURRENT owner (ownerId), as every list and the
  *     dashboard do; a reassignment moves the record and its figures to the new owner.
+ *   - Archived records count (the report is about work done in the period; lists hide archived records).
+ *   - Too many rows: 422 BUSINESS_RULE_VIOLATION with field error code `report_too_large`, as other rules.
  *   - Cohort by creation date: enquiries.created = enquiries owned by the employee created in the period;
  *     won / lost / open = those of them whose status is now WON / LOST / any other.
  *     conversionBps = won × 10 000 / created, rounded half away from zero; null when created = 0.
