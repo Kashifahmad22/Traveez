@@ -248,7 +248,7 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | BOOK-003-A | `phase5.authz.spec.ts`: AC-15 and AC-22 (finance exports) on real records; T12/T13 cross-referenced; register update | O | BE | `apps/api/test/authz/**`, docs | Shown to fail when the status filter or export key check is removed |
 
 ### FIN-007 — TCS on overseas-package receipts (T5, T6)
-**Status:** in progress (branch `feature/fin-007-tcs-on-receipts`, stacked on BOOK-003 #53; D-096, provisional until the CA answers §9 Q5). Contracts 0.29.0.
+**Status:** built and verified locally, draft PR awaiting owner review (branch `feature/fin-007-tcs-on-receipts`, stacked on BOOK-003 #53; D-096, provisional until the CA answers §9 Q5). Contracts 0.29.0. Local results 24 Dec 2026: `pnpm check` passed; PostgreSQL suites 1164 passed; real-backend E2E 76 passed; mutants M59–M63, M136, M137, M142, M143 killed. Open for the CA/owner: PAN and the no-PAN rate, TCS base and timing on advances, the quarterly return; two TCS rules overlapping on one date are recorded as RULE_NOT_CONFIGURED (not refused).
 
 | ID | Objective | Agent | Depends | Files | Acceptance / tests |
 |---|---|---|---|---|---|
