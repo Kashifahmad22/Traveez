@@ -1,4 +1,9 @@
-import { permissionKey, type PermissionKey, type SensitivePermission } from "@ghar/contracts";
+import {
+  permissionKey,
+  type PermissionKey,
+  type Scope,
+  type SensitivePermission,
+} from "@ghar/contracts";
 
 /**
  * A nav item's gate. The same gate hides the item and guards its route (RequirePermission), so the
@@ -11,6 +16,8 @@ export type NavGate =
       sensitive?: SensitivePermission;
       /** At least one of these sensitive permissions must be held (e.g. accountant exports). */
       anySensitive?: readonly SensitivePermission[];
+      /** The key must be held at least at this scope (e.g. business summary: department or all). */
+      minScope?: Scope;
       ownerOnly?: never;
     }
   | {
@@ -199,6 +206,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         to: "/reports/performance",
         label: "Team performance",
         requires: { key: permissionKey("reports", "view") },
+      },
+      {
+        to: "/reports/business",
+        label: "Business summary",
+        requires: { key: permissionKey("reports", "view"), minScope: "department" },
       },
     ],
   },
