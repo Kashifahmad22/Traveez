@@ -256,6 +256,18 @@ Reminders by WhatsApp/email arrive with messaging (Phases 4–5); Phase 2 has in
 | FIN-007-BE | Freeze TCS on RECEIVED (record and confirm), rule by receipt date, summary, reversal cancels, preview, receipt PDF lines, TCS register | BE → O review | FIN-007-C | `apps/api/**`, `prisma/**` | T5 (₹3,00,000: ₹90,000 + ₹2,10,000 → TCS ₹1,800 + ₹4,200), T6 (31 Mar vs 1 Apr 2026 rule), no-rule case, reversal/refund, 403 without the sensitive key, mutant |
 | FIN-007-FE | TCS in the record dialog (server preview), ledger and summary, register in Accountant exports | FE → O review | FIN-007-C | `apps/web/**` | MSW tests; E2E on an overseas booking |
 
+## Phase 6 — Analytics (detailed 24 Dec 2026)
+
+### ANL-001 — Employee performance (AC-16)
+**Status:** in progress (branch `feature/anl-001-employee-performance`, stacked on FIN-007 #54; D-097). Contracts 0.30.0.
+
+| ID | Objective | Agent | Depends | Files | Acceptance / tests |
+|---|---|---|---|---|---|
+| ANL-001-C | Performance schemas, query, routes, financial-key guard | O | — | `packages/contracts/src/reports.ts` | Unit tests |
+| ANL-001-BE | Both routes with the employee scope rule; figures per D-097; revenue only with the key | BE → O review | ANL-001-C | `apps/api/**` | DB tests per figure and per scope; AC-16 enabled in place of the `todo`; mutant |
+| ANL-001-FE | "Team performance" page (period picker, table, own-only view), revenue column only with the key | FE → O review | ANL-001-C | `apps/web/**` | MSW tests; E2E: owner sees the team, sales sees only themselves, 404 for a colleague |
+| Later | Department, revenue, conversion and profitability reports; FX gain/loss; automations | — | — | — | Detailed when ANL-001 is merged |
+
 ## Working rules
 - **Contract first:** an FE task starts when its BE contract is merged in `packages/contracts`; FE component tests use MSW mocks built from it. MSW never replaces the real-backend E2E: authentication E2E (FE-001 onward) runs against the real API and PostgreSQL.
 - **Small prompts:** each delegation names the task ID, the files in scope, the doc sections to read and the test command. Never ask an agent to "review the whole app".
